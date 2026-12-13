@@ -6,6 +6,11 @@ Every file mirrors its source:
 
 - `gameplay_ux_prompts/plan-prompt/<name>.md` adapts `prompts/plan-prompt/<name>.md`.
 - `gameplay_ux_prompts/sales-prompts/<name>.md` adapts `prompts/sales-prompts/<name>.md`.
+- `gameplay_ux_prompts/scenario-prompts/<name>.md` adapts `prompts/scenario-prompts/<name>.md` (116 personas).
+- `gameplay_ux_prompts/environmental-prompts/<name>.md` adapts `prompts/environmental-prompts/<name>.md` (75 weather and environment scenarios).
+- `gameplay_ux_prompts/testing_prompts/<name>.md` adapts `prompts/testing_prompts/<name>.md` (58 adversarial and integrity probes).
+- `gameplay_ux_prompts/extra-prompts/<category>/<name>.md` adapts `prompts/extra-prompts/<category>/<name>.md` (105 system-contract audits).
+- `gameplay_ux_prompts/consequences/<subcategory>/<name>.md` adapts `prompts/consequences/<subcategory>/<name>.md` (58 neglect-and-recovery chains).
 
 The target experience is a Game-of-the-Year-quality farming management game for students, built on the scored FarmBench session. Guided Farm is the primary surface; Manual is the expert workspace; the AI cockpit is for watching models.
 
