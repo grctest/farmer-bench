@@ -41,10 +41,12 @@ import {
 } from './grazing.ts';
 import {
   auPerHeadForSpecies,
+  grazeablePastureAcres,
   overstockingConditionPenalty,
   overstockingMortalityUplift,
   RANGE_HEALTH_BONUS,
   stockingDensityAuHa,
+  sustainableAuPerHaForSpecies,
 } from './housing-grazing.ts';
 import { postLedgerEntry } from './ledger.ts';
 import type { LivestockGroup, LivestockUpdate } from './livestock.ts';
@@ -137,17 +139,6 @@ import type { FarmState, HerdState, NoticeState } from './state/types.ts';
 import type { TickSystemContext } from './tick.ts';
 import { waterSystemStatus } from './water-operations.ts';
 import type { DailyWeather } from './weather.ts';
-
-/** Sustainable stocking density (animal units per hectare) by species. */
-const SUSTAINABLE_AU_PER_HA: Readonly<Record<string, number>> = {
-  beef_cow_calf: 2,
-  dairy_cow: 2,
-  feedlot: 2,
-  sheep: 3,
-  layer: 4,
-  broiler: 4,
-  swine: 3,
-};
 
 const CALIBRATED_PEAK_YIELD_KG = calibratedPeakYieldKg();
 
@@ -1278,20 +1269,7 @@ export function advanceHerdForTick(
     // assigned acres with standing forage. When every assigned acre is eaten
     // bare, fall back to the assigned total so the herd is still read as
     // overstocked rather than escaping the penalty by exhausting the grass.
-    const assignedPastureAcres = fields.reduce(
-      (total, field) => total + Math.max(0, field.pastureAcres ?? 0),
-      0,
-    );
-    const grazeablePastureAcres = fields.reduce(
-      (total, field) =>
-        total +
-        ((field.pastureAcres ?? 0) > 0 && (field.forageKgHa ?? 0) > 0
-          ? (field.pastureAcres ?? 0)
-          : 0),
-      0,
-    );
-    const pastureAcres =
-      grazeablePastureAcres > 0 ? grazeablePastureAcres : assignedPastureAcres;
+    const pastureAcres = grazeablePastureAcres(fields);
     const { pastureFeedKgPerHead, fields: grazedFields } = pastureIntake({
       fields,
       speciesId: herd.speciesId,
@@ -1313,7 +1291,7 @@ export function advanceHerdForTick(
             pastureAcres,
           )
         : 0;
-    const sustainableAuHa = SUSTAINABLE_AU_PER_HA[herd.speciesId] ?? 2;
+    const sustainableAuHa = sustainableAuPerHaForSpecies(herd.speciesId);
     const grazingPenalty =
       grazingDensity > 0
         ? overstockingConditionPenalty(grazingDensity, sustainableAuHa)

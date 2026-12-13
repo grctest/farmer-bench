@@ -96,6 +96,7 @@ describe('waivers are scoped, expiring, and fail closed', () => {
 
   test('a scoped review covers the observed value until expiry', () => {
     expect(deviationReviewFor(result, [review], '2026-06-01')).not.toBeNull();
+    expect(deviationReviewFor(result, [review], '2027-01-01')).not.toBeNull();
     expect(deviationReviewFor(result, [review], '2028-01-01')).toBeNull();
     const outsideRange = evaluateCalibrationBand(b, {
       id: b.id,
@@ -103,6 +104,81 @@ describe('waivers are scoped, expiring, and fail closed', () => {
       unit: 'x',
     });
     expect(deviationReviewFor(outsideRange, [review], '2026-06-01')).toBeNull();
+  });
+
+  test('missing scope metadata is never a waiver', () => {
+    const scope = {
+      bandId: b.id,
+      sourceId: b.sourceId,
+      decision: 'accept' as const,
+      rationale: 'test sign-off',
+      owner: 'test',
+      issue: 'test',
+    };
+    const noSourceVersion: CalibrationDeviationReview = {
+      ...scope,
+      observedMin: 200,
+      observedMax: 210,
+      expiresOn: '2027-01-01',
+    };
+    const noObservedMin: CalibrationDeviationReview = {
+      ...scope,
+      sourceVersion: 'packet-v1',
+      observedMax: 210,
+      expiresOn: '2027-01-01',
+    };
+    const noObservedMax: CalibrationDeviationReview = {
+      ...scope,
+      sourceVersion: 'packet-v1',
+      observedMin: 200,
+      expiresOn: '2027-01-01',
+    };
+    const noExpiry: CalibrationDeviationReview = {
+      ...scope,
+      sourceVersion: 'packet-v1',
+      observedMin: 200,
+      observedMax: 210,
+    };
+    for (const candidate of [
+      noSourceVersion,
+      noObservedMin,
+      noObservedMax,
+      noExpiry,
+    ]) {
+      expect(deviationReviewFor(result, [candidate], '2026-06-01')).toBeNull();
+    }
+    expect(
+      calibrationAcceptanceGate([result], [noExpiry], '2026-06-01').ok,
+    ).toBe(false);
+  });
+
+  test('range bounds are inclusive and a null observation never matches', () => {
+    const atMin = evaluateCalibrationBand(b, {
+      id: b.id,
+      value: 200,
+      unit: 'x',
+    });
+    const atMax = evaluateCalibrationBand(b, {
+      id: b.id,
+      value: 210,
+      unit: 'x',
+    });
+    expect(deviationReviewFor(atMin, [review], '2026-06-01')).not.toBeNull();
+    expect(deviationReviewFor(atMax, [review], '2026-06-01')).not.toBeNull();
+    expect(
+      deviationReviewFor({ ...result, observed: null }, [review], '2026-06-01'),
+    ).toBeNull();
+  });
+
+  test('a wrong source version is not a waiver', () => {
+    const wrongSource: CalibrationDeviationReview = {
+      ...review,
+      sourceVersion: 'packet-v0',
+    };
+    expect(deviationReviewFor(result, [wrongSource], '2026-06-01')).toBeNull();
+    expect(
+      calibrationAcceptanceGate([result], [wrongSource], '2026-06-01').ok,
+    ).toBe(false);
   });
 
   test('acceptance blocks unreviewed and expired deviations', () => {
@@ -118,13 +194,19 @@ describe('waivers are scoped, expiring, and fail closed', () => {
   });
 
   test('evidence round-trips the waived flag into V8 metrics', () => {
-    const evidence = calibrationEvidence([result], [review]);
+    const evidence = calibrationEvidence([result], [review], '2026-06-01');
     const metric = evidence.metrics.find((entry) => entry.id === b.id);
     expect(metric?.waived).toBe(true);
     const parsed = parseCalibrationEvidence({
       v8: { metrics: evidence.metrics },
     });
     expect(parsed.find((entry) => entry.id === b.id)?.waived).toBe(true);
+  });
+
+  test('evidence judges expiry against the supplied artifact date', () => {
+    const expired = calibrationEvidence([result], [review], '2028-01-01');
+    expect(expired.metrics[0]?.waived).toBe(false);
+    expect(expired.rejected).toEqual([b.id]);
   });
 });
 

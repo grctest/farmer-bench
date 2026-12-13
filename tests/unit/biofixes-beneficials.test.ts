@@ -158,7 +158,7 @@ describe('biofixes: beneficial releases', () => {
       cropStand: { cropId: 'corn', plantingYear: 1, plantingDay: 1 },
     });
 
-    test('predatory mites suppress an insect guild, never a fungal disease', () => {
+    test('predatory mites suppress gray leaf spot, never an insect guild', () => {
       const field = {
         id: 'F-001',
         beneficials: [
@@ -172,16 +172,16 @@ describe('biofixes: beneficial releases', () => {
         ],
       };
       expect(BENEFICIAL_PROFILES.predatory_mite.targetPestIds).toEqual([
-        'corn_rootworm',
+        'gray_leaf_spot',
       ]);
       expect(
         cropRelevantBeneficialSuppression(field as never, 'corn', clock, [
-          'corn_rootworm',
+          'gray_leaf_spot',
         ]),
       ).toBeLessThan(1);
       expect(
         cropRelevantBeneficialSuppression(field as never, 'corn', clock, [
-          'gray_leaf_spot',
+          'corn_rootworm',
         ]),
       ).toBe(1);
     });

@@ -464,7 +464,11 @@ function validateCrossReferences(bundle: CatalogBundle): void {
   assertEquipmentReferences(bundle.equipment);
   assertParcelReferences(bundle.parcels);
   assertCommunityReferences(bundle.community, bundle.crops);
-  assertCertificationReferences(bundle.certifications, bundle.crops);
+  assertCertificationReferences(
+    bundle.certifications,
+    bundle.crops,
+    bundle.products,
+  );
   assertSensorReferences(bundle.sensors, bundle.crops);
   assertVarietyReferences(bundle.varieties, bundle.crops);
   assertWaterReferences(bundle.water);
@@ -611,12 +615,20 @@ function assertCommunityReferences(
   }
 }
 
-/** Confirms certification crop references resolve to canonical crops. */
+/**
+ * Confirms certification crop and product references resolve to canonical
+ * entries. `crop_ids` scopes crop sales; `product_ids` scopes livestock product
+ * sales through the same coverage authority.
+ */
 function assertCertificationReferences(
   certifications: CertificationCatalog,
   crops: CropCatalog,
+  products: ProductCatalog,
 ): void {
   const cropIds = new Set<string>(crops.crops.map((crop) => crop.id));
+  const productIds = new Set<string>(
+    products.products.map((product) => product.id),
+  );
   for (const [
     index,
     certification,
@@ -625,6 +637,13 @@ function assertCertificationReferences(
       if (cropId !== '*' && !cropIds.has(cropId)) {
         throw new TypeError(
           `certifications.certifications[${index}].crop_ids references unknown crop "${cropId}"`,
+        );
+      }
+    }
+    for (const productId of certification.product_ids ?? []) {
+      if (!productIds.has(productId)) {
+        throw new TypeError(
+          `certifications.certifications[${index}].product_ids references unknown product "${productId}"`,
         );
       }
     }

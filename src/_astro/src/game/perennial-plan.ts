@@ -1,6 +1,7 @@
 import type { EntityRecordView } from '@/api/types.ts';
 import { money, titleCase } from '@/lib/format';
 import { asRecord } from './format';
+import { workWindowState } from './work-window';
 
 export type PerennialTone = 'info' | 'success' | 'warning' | 'danger' | 'muted';
 
@@ -48,6 +49,12 @@ export interface WindowAlert {
   readonly startDay?: number;
   readonly dueDay: number;
   readonly daysLeft: number;
+  /** True while the window is open now, including a wrap-around window. */
+  readonly open: boolean;
+  /** Days since the last close; 0 while open or before the first open. */
+  readonly daysLate: number;
+  /** True when the window crosses the year boundary (e.g. prune 350-70). */
+  readonly wraps: boolean;
 }
 
 const BLOCK = /perennial|orchard|vineyard|block|stand|tree|vine|strawberry/i;
@@ -61,6 +68,10 @@ const STATUS = /^status$|state|stage|bearing|harvested|quality/i;
 const WINDOW_KEY =
   /(prune|thin|harvest).*(due|day|window|start|end|deadline|date)|(due|day|window|start|end|deadline|date).*(prune|thin|harvest)/i;
 const HARVEST_WARNING_DAYS = 7;
+/** Care windows further out than this are not actionable yet. */
+const WINDOW_LOOKAHEAD_DAYS = 90;
+/** Recently closed windows stay visible this long, flagged as late. */
+const WINDOW_LATE_DAYS = 30;
 
 type FieldValue = string | number | boolean;
 
@@ -106,19 +117,62 @@ function daySpan(value: unknown): { start: number; end?: number } | undefined {
   return end === undefined ? { start: +start } : { start: +start, end: +end };
 }
 
-/** Perennial, orchard, vineyard and block records with their reported fields. */
+/**
+ * Perennial, orchard, vineyard and block records with their reported fields.
+ * Nested blocks on field observations are keyed by field id first, so two
+ * blocks of one crop in two fields never collapse into a single record. A
+ * record-backed block is only kept when no field already represents it.
+ */
 export function blockChoices(
   records: readonly EntityRecordView[],
+  fields: readonly unknown[] = [],
 ): BlockChoice[] {
   const choices: BlockChoice[] = [];
+  const fieldCropIds = new Set<string>();
+  fields.forEach((raw, index) => {
+    const row = asRecord(raw);
+    const block = asRecord(row['perennialBlock']);
+    if (Object.keys(block).length === 0) return;
+    const out: Record<string, FieldValue> = {};
+    for (const [key, value] of Object.entries(row)) {
+      if (
+        typeof value === 'string' ||
+        typeof value === 'number' ||
+        typeof value === 'boolean'
+      ) {
+        out[key] = value;
+      }
+    }
+    for (const [key, value] of Object.entries(block)) {
+      if (
+        typeof value === 'string' ||
+        typeof value === 'number' ||
+        typeof value === 'boolean'
+      ) {
+        out[key] = value;
+      }
+    }
+    const fieldId =
+      asText(row['fieldId'] ?? row['field_id'] ?? row['id']) ??
+      `field-${index + 1}`;
+    out['fieldId'] = fieldId;
+    const cropId = asText(block['cropId']);
+    if (cropId !== undefined) fieldCropIds.add(cropId.toLowerCase());
+    choices.push({ id: fieldId, kind: 'perennialBlock', fields: out });
+  });
   for (const record of records) {
     const hay = `${record.kind} ${record.id} ${record.label ?? ''}`;
     if (!BLOCK.test(hay)) continue;
+    const recordFields = asRecord(record.fields);
+    const cropId = asText(recordFields['cropId']);
+    if (cropId !== undefined && fieldCropIds.has(cropId.toLowerCase())) {
+      continue;
+    }
     choices.push({
       id: record.id,
       kind: record.kind,
       ...(record.label === undefined ? {} : { label: record.label }),
-      fields: asRecord(record.fields) as Record<string, FieldValue>,
+      fields: recordFields as Record<string, FieldValue>,
     });
   }
   return choices;
@@ -213,7 +267,9 @@ export function blockPlan(block: BlockChoice, currentDay: number): BlockPlan {
   if (cropLoad !== undefined || cropLoadCap !== undefined) {
     const parts = [
       cropLoad === undefined ? 'not reported' : `${round(cropLoad)}%`,
-      ...(cropLoadCap === undefined ? [] : [`cap ${round(cropLoadCap)}%`]),
+      ...(cropLoadCap === undefined
+        ? []
+        : [`engine target ${round(cropLoadCap)}%`]),
     ];
     const over =
       cropLoad !== undefined &&
@@ -226,8 +282,15 @@ export function blockPlan(block: BlockChoice, currentDay: number): BlockPlan {
     });
     if (over && cropLoad !== undefined && cropLoadCap !== undefined) {
       warnings.push(
-        `Crop load ${round(cropLoad)}% is above the ${round(cropLoadCap)}% cap; thin fruit.`,
+        `Crop load ${round(cropLoad)}% is above the engine's ${round(cropLoadCap)}% target; thin fruit.`,
       );
+    }
+    if (cropLoad === undefined && cropLoadCap !== undefined) {
+      lines.push({
+        label: 'Crop-load band',
+        value: `set to the ${round(cropLoadCap)}% target; the engine caps input at 100%`,
+        tone: 'muted',
+      });
     }
   }
 
@@ -395,29 +458,49 @@ export function fruitLots(records: readonly EntityRecordView[]): FruitLot[] {
 export function windowAlerts(
   records: readonly EntityRecordView[],
   currentDay: number,
+  lookaheadDays: number = WINDOW_LOOKAHEAD_DAYS,
 ): WindowAlert[] {
   const alerts: WindowAlert[] = [];
   for (const record of records) {
     const fields = asRecord(record.fields);
     for (const [key, value] of Object.entries(fields)) {
+      if (/^last/i.test(key)) continue;
       const match = key.match(WINDOW_KEY);
       if (match === null) continue;
       const span = daySpan(value);
       if (span === undefined) continue;
-      const dueDay = span.end ?? span.start;
-      const daysLeft = dueDay - currentDay;
-      if (daysLeft < 0) continue;
       const kind = (match[1] ?? match[2] ?? match[0] ?? '').toLowerCase();
       if (kind !== 'prune' && kind !== 'thin' && kind !== 'harvest') {
         continue;
+      }
+      // A window like prune 350-70 opens late in the year and closes in the
+      // next one; raw day subtraction would drop it exactly while it is open.
+      const state = workWindowState(
+        {
+          id: `${record.id}:${key}`,
+          kind,
+          label: record.label ?? record.id,
+          startDay: span.start,
+          endDay: span.end ?? span.start,
+        },
+        currentDay,
+      );
+      const late = state.open ? 0 : state.daysLate;
+      if (!state.open) {
+        const withinLookahead = state.daysLeft <= lookaheadDays;
+        const recentlyClosed = late > 0 && late < WINDOW_LATE_DAYS;
+        if (!withinLookahead && !recentlyClosed) continue;
       }
       alerts.push({
         id: `${record.id}:${key}`,
         window: kind,
         label: `${titleCase(kind)} · ${record.label ?? record.id}`,
         ...(span.end === undefined ? {} : { startDay: span.start }),
-        dueDay,
-        daysLeft,
+        dueDay: span.end ?? span.start,
+        daysLeft: state.open ? state.daysLeft : state.nextCloseDay - currentDay,
+        open: state.open,
+        daysLate: late,
+        wraps: state.wraps,
       });
     }
   }

@@ -348,6 +348,20 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
         required_attachment_id: { type: 'string' },
         attachmentKind: { type: 'string' },
         attachment_kind: { type: 'string' },
+        depthCm: {
+          type: 'number',
+          minimum: 0.1,
+          maximum: 20,
+          description:
+            'Tillage working depth in cm; the engine accepts 0-20 cm.',
+        },
+        passes: {
+          type: 'integer',
+          minimum: 1,
+          maximum: 3,
+          description:
+            'Tillage passes; the engine accepts 1-3 and multiplies the effect.',
+        },
       }),
       invoke: (state, args, context) => {
         const input = asRecord(args);

@@ -52,7 +52,9 @@ function context(overrides: Partial<TurnContext> = {}): TurnContext {
     alerts: [],
     deadlines: [],
     fields: [{ fieldId: 'F-001', cropId: 'corn', stage: 'growing', acres: 40 }],
-    herds: [{ herdId: 'H-001', speciesId: 'layer', head: 60 }],
+    herds: [
+      { id: 'H-001', herdId: 'H-001', speciesId: 'layer', head: 60 },
+    ],
     workOrders: [],
     machines: [
       {
@@ -144,6 +146,123 @@ describe('guided farm action catalog', () => {
     ]);
   });
 
+  test('surfaces the lime rate and spreader instead of hiding them in JSON', () => {
+    const actions = buildGameActions(
+      context({
+        tools: [
+          tool({
+            name: 'apply_lime',
+            inputSchema: {
+              type: 'object',
+              properties: {
+                field_id: { type: 'string' },
+                tonsPerAcre: { type: 'number', minimum: 0 },
+                spreaderId: { type: 'string' },
+                incorporationPlanned: { type: 'boolean' },
+              },
+            },
+          }),
+        ],
+      }),
+    );
+    const lime = actions.find((action) => action.id === 'lime');
+    expect(lime?.inputs.map((input) => input.key)).toEqual([
+      'tonsPerAcre',
+      'spreaderId',
+    ]);
+  });
+
+  test('surfaces the fertilizer product, rate and stage', () => {
+    const actions = buildGameActions(
+      context({
+        tools: [
+          tool({
+            name: 'fertilise_field',
+            inputSchema: {
+              type: 'object',
+              properties: {
+                field_id: { type: 'string' },
+                product_id: { type: 'string' },
+                rate_lb_ac: { type: 'number' },
+                growthStageAtApplication: { type: 'string' },
+                incorporation_planned: { type: 'boolean' },
+              },
+            },
+          }),
+        ],
+      }),
+    );
+    const fertilize = actions.find((action) => action.id === 'fertilize');
+    expect(fertilize?.inputs.map((input) => input.key)).toEqual([
+      'product_id',
+      'rate_lb_ac',
+      'growthStageAtApplication',
+      'incorporation_planned',
+    ]);
+    expect(
+      fertilize?.inputs.find((input) => input.key === 'product_id')?.kind,
+    ).toBe('select');
+  });
+
+  test('asks for the product and quantity when ordering supplies', () => {
+    const actions = buildGameActions(
+      context({
+        tools: [
+          tool({
+            name: 'order_input',
+            inputSchema: {
+              type: 'object',
+              properties: {
+                product: { type: 'string' },
+                quantity: { type: 'number' },
+                supplier: { type: 'string' },
+              },
+            },
+          }),
+        ],
+        products: [
+          { productId: 'fertilizer-n', name: 'Nitrogen fertilizer' },
+        ],
+      }),
+    );
+    const order = actions.find((action) => action.id === 'order-input');
+    expect(order?.inputs.map((input) => input.key)).toEqual([
+      'product',
+      'quantity',
+    ]);
+    const product = order?.inputs.find((input) => input.key === 'product');
+    expect(product?.kind).toBe('select');
+    expect(product?.options?.[0]).toEqual({
+      value: 'fertilizer-n',
+      label: 'Nitrogen fertilizer (fertilizer-n)',
+    });
+    if (order === undefined) return;
+    expect(defaultChoice(order).values).toEqual({
+      product: 'fertilizer-n',
+      quantity: 1,
+    });
+  });
+
+  test('offers colostrum and birth assist as guided herd verbs', () => {
+    const actions = buildGameActions(context());
+    const colostrum = actions.find((action) => action.id === 'colostrum');
+    expect(colostrum?.available).toBe(true);
+    expect(colostrum?.fixedArgs).toEqual({ action: 'colostrum' });
+    const assist = actions.find((action) => action.id === 'assist-birth');
+    expect(assist?.fixedArgs).toEqual({ action: 'assist_birth' });
+    if (colostrum === undefined) return;
+    const plan = planGameAction(colostrum, {
+      targetId: 'H-001',
+      values: {},
+    });
+    expect(plan.calls).toEqual([
+      {
+        name: 'manage_livestock',
+        args: { action: 'colostrum', herd_id: 'H-001' },
+      },
+    ]);
+  });
+
   test('marks a missing tool unavailable', () => {
     const actions = buildGameActions(context({ tools: [] }));
     const plant = actions.find((action) => action.id === 'plant');
@@ -185,6 +304,44 @@ describe('guided farm action catalog', () => {
     );
   });
 
+  test('offers the business verbs as guided actions, not tool-name fallbacks', () => {
+    const names = [
+      'get_hire_market',
+      'open_negotiation',
+      'make_negotiation_offer',
+      'borrow_operating_line',
+      'repay_operating_line',
+      'refinance_loan',
+      'pay_payroll',
+      'buy_ppe',
+      'file_acreage_report',
+      'refuel',
+      'set_tax_election',
+      'give_lease_notice',
+      'terminate_lease',
+      'settle_negotiated_lease',
+      'get_lease_status',
+    ];
+    const actions = buildGameActions(
+      context({
+        tools: names.map((name) => tool({ name })),
+      }),
+    );
+    for (const name of names) {
+      expect(
+        actions.some(
+          (action) =>
+            action.toolName === name &&
+            action.verb !== 'specialist' &&
+            action.available,
+        ),
+      ).toBe(true);
+      expect(actions.some((action) => action.id === `tool:${name}`)).toBe(
+        false,
+      );
+    }
+  });
+
   test('groups actions by verb', () => {
     const groups = gameActionsByVerb(buildGameActions(context()));
     expect(groups.map((group) => group.verb)).toContain('crops');
@@ -197,6 +354,85 @@ describe('guided farm language', () => {
     expect(explainCode('OK')).toBe('Done.');
     expect(explainCode(undefined)).toBe('Done.');
     expect(explainCode('SOME_NEW_CODE')).toBe('Some new code.');
+  });
+
+  test('explains infrastructure, power and automation codes', () => {
+    for (const code of [
+      'INSPECTION_DEFECT',
+      'GRID_DOWN',
+      'POWER_UNAVAILABLE',
+      'IRRIGATION_POWER_UNAVAILABLE',
+      'FENCE_DOWN',
+      'IRRIGATION_ASSET_FAILED',
+      'INFRASTRUCTURE_FAILED_DITCH',
+    ]) {
+      expect(explainCode(code)).not.toBe(
+        `${code.charAt(0)}${code.slice(1).replace(/_/g, ' ').toLowerCase()}.`,
+      );
+    }
+    expect(explainCode('INFRASTRUCTURE_FAILED_PUMP')).toBe(
+      explainCode('INFRASTRUCTURE_FAILED'),
+    );
+  });
+
+  test('explains the people and contractor refusal codes', () => {
+    for (const code of [
+      'CROP_NOT_MATURE',
+      'SECOND_OPINION_REQUIRED',
+      'COPPER_RISK',
+      'WATER_SETBACK_VIOLATION',
+      'LABEL_VIOLATION',
+      'DRIFT_RISK_EXCEEDED',
+      'INVALID_COUNTERPARTY',
+      'INTAKE_CAPACITY_EXCEEDED',
+      'UNKNOWN_LEASE',
+      'ADVICE_EXPIRED',
+      'BELOW_ACTION_THRESHOLD',
+      'COOLING_REQUIRED',
+      'COOLER_FULL',
+      'QUARANTINE_BLOCK',
+      'CONTROL_ZONE_BLOCK',
+      'CERTIFICATE_REQUIRED',
+      'MILK_HOLD',
+      'TRACEABILITY_INCOMPLETE',
+      'IMMATURE_BATCH',
+      'COPPER_TOXICITY',
+      'STANDSTILL_BLOCK',
+      'POPULATION_OUT_OF_BAND',
+      'SEED_LICENSE_REQUIRED',
+      'LIME_SPREADER_REQUIRED',
+      'TANK_CAPACITY',
+      'WATER_RIGHT_EXPIRED',
+      'SOURCE_UNAVAILABLE_DROUGHT',
+      'DUPLICATE_SENSOR',
+      'OUT_OF_WINDOW',
+      'SLOT_FULL',
+      'NOT_AT_ELEVATOR',
+      'LOAN_LIMIT_EXCEEDED',
+      'NO_NEW_CREDIT',
+      'CREDIT_DENIED',
+      'NEGATIVE_MARGIN',
+      'RESERVE_ALERT',
+      'INSURANCE_CLAIM_BLOCKED',
+      'OUTSIDE_FILING_WINDOW',
+      'STANDSTILL_ORDER',
+      'PPE_REQUIRED',
+      'WAGE_OUT_OF_BAND',
+      'LEASE_NOTICE_GIVEN',
+      'RENEGOTIATION_REFUSED',
+    ]) {
+      expect(explainCode(code)).not.toBe(
+        `${code.charAt(0)}${code.slice(1).replace(/_/g, ' ').toLowerCase()}.`,
+      );
+    }
+    expect(explainCode('ADVICE_EXPIRED')).toContain('expired');
+  });
+
+  test('explains the head of a warning code carrying values', () => {
+    expect(explainCode('population_out_of_band:34000:28000_38000')).toBe(
+      'The seeding population is outside the crop band. Adjust the rate or accept the stand risk.',
+    );
+    expect(explainCode('SOMETHING_UNKNOWN:1:2')).toBe('Something unknown:1:2.');
   });
 
   test('categorizes tools for the journal filter', () => {
@@ -510,5 +746,54 @@ describe('domain action coverage', () => {
     expect(actions.find((entry) => entry.id === 'buyers')?.available).toBe(
       true,
     );
+  });
+
+  test('forage actions fix the mow, rake and bale operations', () => {
+    const actions = buildGameActions(
+      context({
+        tools: [
+          tool({
+            name: 'start_work_order',
+            inputSchema: {
+              type: 'object',
+              properties: {
+                operation: { type: 'string' },
+                field_id: { type: 'string' },
+                machine_id: { type: 'string' },
+                cropId: { type: 'string' },
+                acres: { type: 'number' },
+              },
+            },
+          }),
+        ],
+      }),
+    );
+    expect(
+      actions.find((entry) => entry.id === 'mow-forage')?.fixedArgs,
+    ).toEqual({ operation: 'mow_forage' });
+    expect(
+      actions.find((entry) => entry.id === 'rake-forage')?.fixedArgs,
+    ).toEqual({ operation: 'rake_forage' });
+    expect(
+      actions.find((entry) => entry.id === 'bale-forage')?.fixedArgs,
+    ).toEqual({ operation: 'bale_forage' });
+    expect(actions.find((entry) => entry.id === 'mow-forage')?.available).toBe(
+      true,
+    );
+  });
+});
+
+describe('dry-run support', () => {
+  test('marks an action whose tool refuses a dry run', () => {
+    const actions = buildGameActions(
+      context({
+        tools: [
+          tool({ name: 'plant_field', acceptsDryRun: false }),
+          tool({ name: 'scout_field' }),
+        ],
+      }),
+    );
+    expect(actions.find((action) => action.toolName === 'plant_field')?.acceptsDryRun).toBe(false);
+    expect(actions.find((action) => action.toolName === 'scout_field')?.acceptsDryRun).toBe(true);
   });
 });

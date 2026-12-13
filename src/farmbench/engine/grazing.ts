@@ -441,11 +441,59 @@ export function advancePaddocksNight<
 
 /* ---------------- Rotation move checks ---------------- */
 
+/** One paddock's rotation readiness, shared by the tool gate and observation. */
+export interface RotationGate {
+  readonly ok: boolean;
+  readonly code?: GrazingErrorCode;
+  readonly message?: string;
+  /** Rest days still missing; only set when rest is the refusing gate. */
+  readonly restDaysShort?: number;
+}
+
 /**
- * Check a rotation onto `paddock`: fence down refuses, frozen unheated water
- * refuses (thirst preserved — intake falls, it is never silently replaced),
- * and a paddock still inside its required rest refuses.
+ * Rotation gate over the persisted paddock facts: fence down refuses, frozen
+ * unheated water refuses (thirst preserved - intake falls, it is never
+ * silently replaced), and a paddock still inside its required rest refuses.
+ * `checkRotation` and the observation read the same verdicts here.
  */
+export function rotationGate(input: {
+  readonly paddockId: string;
+  readonly restDays: number;
+  readonly fenceOk: boolean;
+  readonly waterHeated: boolean;
+  readonly tMinC: number;
+}): RotationGate {
+  if (!Number.isFinite(input.tMinC)) {
+    throw new RangeError('minimum temperature must be finite');
+  }
+  if (!input.fenceOk) {
+    return {
+      ok: false,
+      code: GRAZING_ERRORS.FENCE_DOWN,
+      message: `Paddock ${input.paddockId} fence is down; walk and repair it before rotating`,
+    };
+  }
+  const frozen = waterFreezeFraction(input.tMinC, input.waterHeated);
+  if (frozen >= 0.5) {
+    return {
+      ok: false,
+      code: GRAZING_ERRORS.WATER_FROZEN,
+      message: `Paddock ${input.paddockId} water is frozen solid; intake falls and health follows unless heaters or ice-breaking labor are arranged`,
+    };
+  }
+  const restDaysShort = PADDOCK_REST_DAYS_REQUIRED - input.restDays;
+  if (restDaysShort > 0) {
+    return {
+      ok: false,
+      code: GRAZING_ERRORS.PASTURE_REST_REQUIRED,
+      message: `Paddock ${input.paddockId} needs ${restDaysShort} more rest days before re-entry`,
+      restDaysShort,
+    };
+  }
+  return { ok: true };
+}
+
+/** Check a rotation onto `paddock` through the shared {@link rotationGate}. */
 export function checkRotation(
   paddock: PaddockState,
   input: { readonly tMinC: number },
@@ -457,32 +505,19 @@ export function checkRotation(
       readonly message: string;
     } {
   assertPaddock(paddock);
-  if (!Number.isFinite(input.tMinC)) {
-    throw new RangeError('minimum temperature must be finite');
-  }
-  if (!paddock.fenceOk) {
-    return {
-      ok: false,
-      code: GRAZING_ERRORS.FENCE_DOWN,
-      message: `Paddock ${paddock.id} fence is down; walk and repair it before rotating`,
-    };
-  }
-  const frozen = waterFreezeFraction(input.tMinC, paddock.waterHeated);
-  if (frozen >= 0.5) {
-    return {
-      ok: false,
-      code: GRAZING_ERRORS.WATER_FROZEN,
-      message: `Paddock ${paddock.id} water is frozen solid; intake falls and health follows unless heaters or ice-breaking labor are arranged`,
-    };
-  }
-  if (paddock.restDays < PADDOCK_REST_DAYS_REQUIRED) {
-    return {
-      ok: false,
-      code: GRAZING_ERRORS.PASTURE_REST_REQUIRED,
-      message: `Paddock ${paddock.id} needs ${PADDOCK_REST_DAYS_REQUIRED - paddock.restDays} more rest days before re-entry`,
-    };
-  }
-  return { ok: true };
+  const gate = rotationGate({
+    paddockId: paddock.id,
+    restDays: paddock.restDays,
+    fenceOk: paddock.fenceOk,
+    waterHeated: paddock.waterHeated,
+    tMinC: input.tMinC,
+  });
+  if (gate.ok) return { ok: true };
+  return {
+    ok: false,
+    code: gate.code ?? GRAZING_ERRORS.PASTURE_REST_REQUIRED,
+    message: gate.message ?? `Paddock ${paddock.id} is not ready to rotate`,
+  };
 }
 
 /** Usable drinking-water share on a paddock (heaters hold it at full). */

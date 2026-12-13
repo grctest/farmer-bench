@@ -28,9 +28,14 @@ function firstString(facts: Facts, pattern: RegExp): string | undefined {
   return undefined;
 }
 
-function firstNumber(facts: Facts, pattern: RegExp): number | undefined {
+function firstNumber(
+  facts: Facts,
+  pattern: RegExp,
+  exclude?: RegExp,
+): number | undefined {
   for (const [key, value] of Object.entries(facts)) {
     if (!pattern.test(key)) continue;
+    if (exclude?.test(key) ?? false) continue;
     const parsed = toNumber(value);
     if (parsed !== undefined) return parsed;
   }
@@ -122,6 +127,10 @@ export interface CapacityDrawerRow {
   readonly owner?: string;
   readonly capacity?: number;
   readonly booked?: number;
+  /** Units the farm itself reserved; kept apart from the pooled NPC total. */
+  readonly farmBooked?: number;
+  /** Farm units as a percent of capacity, only when both are reported. */
+  readonly playerSharePct?: number;
   readonly available?: number;
   readonly crewDays?: number;
   readonly day?: number;
@@ -156,8 +165,20 @@ export function capacityDrawers(
           facts,
           /capacityUnits|^capacity$|capacity/i,
         );
-        const booked = firstNumber(facts, /booked/i);
-        const available = firstNumber(facts, /available/i);
+        const farmBooked = firstNumber(facts, /farmBooked/i);
+        const booked = firstNumber(facts, /booked/i, /farm/i);
+        const published = firstNumber(facts, /available/i);
+        const available =
+          published ??
+          (capacity === undefined || booked === undefined
+            ? undefined
+            : Math.max(0, capacity - booked - (farmBooked ?? 0)));
+        const playerSharePct =
+          capacity === undefined ||
+          capacity <= 0 ||
+          farmBooked === undefined
+            ? undefined
+            : Math.round((farmBooked / capacity) * 1000) / 10;
         const crewDays = firstNumber(facts, /crewDays|crew_days/i);
         const day = firstNumber(facts, /^day$|scheduledDay|startDay/i);
         return {
@@ -165,6 +186,8 @@ export function capacityDrawers(
           ...(owner === undefined ? {} : { owner }),
           ...(capacity === undefined ? {} : { capacity }),
           ...(booked === undefined ? {} : { booked }),
+          ...(farmBooked === undefined ? {} : { farmBooked }),
+          ...(playerSharePct === undefined ? {} : { playerSharePct }),
           ...(available === undefined ? {} : { available }),
           ...(crewDays === undefined ? {} : { crewDays }),
           ...(day === undefined ? {} : { day }),

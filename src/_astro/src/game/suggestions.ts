@@ -1,4 +1,6 @@
 import type { TurnContext } from '@/api/types.ts';
+import { apiaryHives } from './apiary-plan';
+import { wildlifeFieldChips } from './pest-plan';
 
 export interface GameSuggestion {
   readonly id: string;
@@ -253,6 +255,45 @@ export function buildSuggestions(
         detail,
         actionId,
         priority: PRIORITY.risk,
+      }),
+    );
+  }
+
+  const staleWildlife = wildlifeFieldChips(context.fields).find(
+    (chip) => chip.stale,
+  );
+  if (staleWildlife !== undefined && availableTool(context, 'scout_wildlife')) {
+    suggestions.push(
+      makeSuggestion({
+        id: 'wildlife-scout',
+        title: 'Scout the wildlife again',
+        detail: `${staleWildlife.fieldId} has a stale wildlife observation; installing a control is blocked until you scout.`,
+        actionId: 'scout-wildlife',
+        priority: PRIORITY.risk,
+      }),
+    );
+  }
+
+  const needyHive = apiaryHives(context).find(
+    (hive) =>
+      hive.mite?.treatmentWindowOpen === true ||
+      hive.waterStressed ||
+      hive.splitReady,
+  );
+  if (needyHive !== undefined && availableTool(context, 'manage_bees')) {
+    suggestions.push(
+      makeSuggestion({
+        id: 'apiary-care',
+        title: 'Check the hives',
+        detail: `${needyHive.colonyId} needs attention: ${
+          needyHive.mite?.treatmentWindowOpen === true
+            ? 'the mite treatment window is open'
+            : needyHive.waterStressed
+              ? 'the hive is short of water'
+              : 'a split is ready'
+        }.`,
+        actionId: 'manage-bees',
+        priority: PRIORITY.opportunity,
       }),
     );
   }

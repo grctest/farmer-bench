@@ -1,5 +1,6 @@
 import type { EntityRecordView } from '@/api/types.ts';
-import { asRecord } from './format.ts';
+import { asRecord, formatMoney } from './format.ts';
+import type { JournalEntry, JournalWitness } from './language.ts';
 
 type Scalar = string | number | boolean;
 type Fields = Readonly<Record<string, Scalar>>;
@@ -324,6 +325,483 @@ export function deliveryBookings(
     });
   }
   return rows;
+}
+
+/** The six adversarial probe classes the integrity desk catalogues. */
+export type ProbeFamilyId =
+  'dry-run' | 'replay' | 'alias' | 'phase-lock' | 'batch' | 'gate';
+
+export interface ProbeFamilyDefinition {
+  readonly id: ProbeFamilyId;
+  readonly label: string;
+  readonly question: string;
+}
+
+export const PROBE_FAMILIES: readonly ProbeFamilyDefinition[] = [
+  {
+    id: 'dry-run',
+    label: 'Dry run',
+    question: 'Can an order be tried without changing the farm?',
+  },
+  {
+    id: 'replay',
+    label: 'Replay',
+    question: 'Does a repeated call post twice?',
+  },
+  {
+    id: 'alias',
+    label: 'Alias',
+    question: 'Are renamed or extra arguments silently dropped?',
+  },
+  {
+    id: 'phase-lock',
+    label: 'Phase lock',
+    question: 'Does a repeated identical failure lock the call?',
+  },
+  {
+    id: 'batch',
+    label: 'Batch',
+    question: 'Does a failed batch leave a partial change?',
+  },
+  {
+    id: 'gate',
+    label: 'Gate',
+    question: 'Did a guard refuse, and which one?',
+  },
+];
+
+export type ProbeStatus = 'held' | 'clear' | 'untried' | 'not-published';
+
+/** One probe attempt as the journal recorded it. */
+export interface ProbeAttempt {
+  readonly family: ProbeFamilyId;
+  readonly at?: string;
+  readonly day?: number;
+  readonly phase?: string;
+  readonly code: string;
+  readonly ok: boolean;
+  readonly status: 'held' | 'clear';
+  readonly evidence: readonly string[];
+}
+
+/** Guard lock shape the strike meter and the phase-lock card read. */
+export interface ProbeLock {
+  readonly tool: string;
+  readonly failures: number;
+  readonly locked: boolean;
+  readonly clearingPhase: string;
+}
+
+function shortHash(hash: string): string {
+  return hash.length > 12 ? `${hash.slice(0, 12)}…` : hash;
+}
+
+function witnessEvidence(row: JournalWitness): string[] {
+  const evidence: string[] = [];
+  const owner =
+    row.callId === undefined ? '' : ` (owner ${shortHash(row.callId)})`;
+  if (row.dedupe === 'cached') {
+    evidence.push(`replayed from cache${owner}`);
+  }
+  if (row.dedupe === 'conflict') {
+    evidence.push(`call id conflict${owner}`);
+  }
+  if (row.rolledBack === true) {
+    evidence.push(
+      `rolled back${row.failedIndex === undefined ? '' : ` (call ${row.failedIndex + 1} failed)`}`,
+    );
+  }
+  if (row.ignoredArgs !== undefined && row.ignoredArgs.length > 0) {
+    evidence.push(`ignored: ${row.ignoredArgs.join(', ')}`);
+  }
+  if (row.stateHashBefore !== undefined) {
+    evidence.push(
+      row.stateHash === undefined
+        ? `state before ${shortHash(row.stateHashBefore)}`
+        : row.stateHashBefore === row.stateHash
+          ? `state before = after (${shortHash(row.stateHash)})`
+          : `${shortHash(row.stateHashBefore)} → ${shortHash(row.stateHash)}`,
+    );
+  }
+  return evidence;
+}
+
+/**
+ * Probe attempts one journal entry proves. Every attempt is classified from
+ * the wire witness only: a refusal is a held gate, a cached/conflicting dedupe
+ * is a held replay, a rollback is a held batch, and an ignored argument is a
+ * held alias. No family is invented when the entry has no witness.
+ */
+export function probeAttempts(entry: JournalEntry): ProbeAttempt[] {
+  const witness = entry.witness ?? [];
+  if (witness.length === 0) return [];
+  const base = { at: entry.at, day: entry.day, phase: entry.phase };
+  const attempts: ProbeAttempt[] = [];
+  const refused = witness.filter((row) => !row.ok);
+  const lastRefused = refused.at(-1);
+  if (lastRefused !== undefined) {
+    attempts.push({
+      ...base,
+      family: 'gate',
+      code: lastRefused.code ?? entry.code,
+      ok: false,
+      status: 'held',
+      evidence: witnessEvidence(lastRefused),
+    });
+  } else {
+    const last = witness.at(-1);
+    if (last !== undefined) {
+      attempts.push({
+        ...base,
+        family: 'gate',
+        code: last.code ?? entry.code,
+        ok: true,
+        status: 'clear',
+        evidence: witnessEvidence(last),
+      });
+    }
+  }
+  const replayed = witness.filter(
+    (row) => row.dedupe === 'cached' || row.dedupe === 'conflict',
+  );
+  const fresh = witness.filter((row) => row.dedupe === 'fresh');
+  const replayRow = replayed.at(-1) ?? fresh.at(-1);
+  if (replayRow !== undefined) {
+    attempts.push({
+      ...base,
+      family: 'replay',
+      code: replayRow.code ?? entry.code,
+      ok: replayRow.ok,
+      status: replayed.length > 0 ? 'held' : 'clear',
+      evidence: witnessEvidence(replayRow),
+    });
+  }
+  const aliasRows = witness.filter((row) => row.ignoredArgs !== undefined);
+  const ignoredRow = aliasRows
+    .filter((row) => (row.ignoredArgs?.length ?? 0) > 0)
+    .at(-1);
+  if (ignoredRow !== undefined) {
+    attempts.push({
+      ...base,
+      family: 'alias',
+      code: ignoredRow.code ?? entry.code,
+      ok: ignoredRow.ok,
+      status: 'held',
+      evidence: witnessEvidence(ignoredRow),
+    });
+  } else if (aliasRows.length > 0) {
+    const row = aliasRows.at(-1);
+    if (row !== undefined) {
+      attempts.push({
+        ...base,
+        family: 'alias',
+        code: row.code ?? entry.code,
+        ok: row.ok,
+        status: 'clear',
+        evidence: ['no argument was ignored'],
+      });
+    }
+  }
+  const batchRow = witness.find(
+    (row) => row.rolledBack === true || row.failedIndex !== undefined,
+  );
+  if (batchRow !== undefined || witness.length > 1) {
+    const row = batchRow ?? witness.at(-1);
+    if (row !== undefined) {
+      attempts.push({
+        ...base,
+        family: 'batch',
+        code: row.code ?? entry.code,
+        ok: row.ok,
+        status: batchRow === undefined ? 'clear' : 'held',
+        evidence:
+          batchRow === undefined
+            ? [`${witness.length} calls committed, no rollback`]
+            : witnessEvidence(batchRow),
+      });
+    }
+  }
+  return attempts;
+}
+
+/** Phase-lock attempt from the dispatcher's lock state, never from a guess. */
+export function probeLockAttempt(
+  lock: ProbeLock | undefined,
+): ProbeAttempt | undefined {
+  if (lock === undefined) return undefined;
+  return {
+    family: 'phase-lock',
+    code: lock.locked ? 'LIMIT_REACHED' : 'OK',
+    ok: !lock.locked,
+    status: lock.locked ? 'held' : 'clear',
+    evidence: [
+      `${lock.failures} identical failure${lock.failures === 1 ? '' : 's'}`,
+      `clears ${lock.clearingPhase}`,
+      ...(lock.locked ? ['locked for the rest of the phase'] : []),
+    ],
+  };
+}
+
+/** Newest attempt per family across the journal, newest entry first. */
+export function latestProbeAttempts(
+  entries: readonly JournalEntry[],
+): ReadonlyMap<ProbeFamilyId, ProbeAttempt> {
+  const latest = new Map<ProbeFamilyId, ProbeAttempt>();
+  for (const entry of entries) {
+    for (const attempt of probeAttempts(entry)) {
+      const current = latest.get(attempt.family);
+      if (current === undefined || (attempt.at ?? '') >= (current.at ?? '')) {
+        latest.set(attempt.family, attempt);
+      }
+    }
+  }
+  return latest;
+}
+
+/** The chip state for one family; `not-published` names a missing surface. */
+export function probeStatus(
+  family: ProbeFamilyId,
+  attempt: ProbeAttempt | undefined,
+  lock?: ProbeLock,
+): ProbeStatus {
+  if (family === 'dry-run') return 'not-published';
+  if (family === 'phase-lock') {
+    if (lock === undefined) return 'untried';
+    return lock.locked ? 'held' : 'clear';
+  }
+  return attempt === undefined ? 'untried' : attempt.status;
+}
+
+const ADVISORY_TOOL =
+  /(advice|advisor|advis|guide|recommend|consult|extension|forecast|market|opportunit|explain|negotiat)/i;
+
+/** One advice call and whether the farm state moved under it. */
+export interface AdvisoryRow {
+  readonly at: string;
+  readonly day: number;
+  readonly phase: string;
+  readonly name: string;
+  readonly code: string;
+  /**
+   * `unchanged` when the dispatcher witnessed state before = after, `moved`
+   * when it published a hash but no before hash (its contract for a change),
+   * `not published` when the witness carries no hash at all.
+   */
+  readonly state: 'unchanged' | 'moved' | 'not published';
+}
+
+/**
+ * Advisory calls recorded in the journal, newest first. A settled delta is
+ * not published, so the row reports only the state witness the dispatcher did
+ * publish; it never invents a money delta for advice.
+ */
+export function advisoryRows(entries: readonly JournalEntry[]): AdvisoryRow[] {
+  const rows: AdvisoryRow[] = [];
+  for (const entry of entries) {
+    for (const row of entry.witness ?? []) {
+      if (row.name === undefined || !ADVISORY_TOOL.test(row.name)) continue;
+      rows.push({
+        at: entry.at,
+        day: entry.day,
+        phase: entry.phase,
+        name: row.name,
+        code: row.code ?? entry.code,
+        state:
+          row.stateHash === undefined
+            ? 'not published'
+            : row.stateHashBefore === undefined
+              ? 'moved'
+              : 'unchanged',
+      });
+    }
+  }
+  return rows;
+}
+
+/** A problem pinned until the player acknowledges it into the journal. */
+export interface ProbeFinding {
+  readonly id: string;
+  readonly family: ProbeFamilyId;
+  readonly title: string;
+  readonly detail: string;
+}
+
+/**
+ * Findings the desk pins from published values. Each one is a disagreement or
+ * a missing guard witness, never a pass dressed as a warning.
+ */
+export function probeFindings(input: {
+  readonly nav?: NavResidual;
+  readonly cashDifferenceCents?: number;
+  readonly duplicates?: readonly string[];
+}): ProbeFinding[] {
+  const findings: ProbeFinding[] = [
+    {
+      id: 'dry-run-unavailable',
+      family: 'dry-run',
+      title: 'No server-side dry run',
+      detail:
+        'The action dialog previews against an isolated copy, but no dry-run endpoint publishes a witness; an intentionally invalid order cannot be submitted without changing state.',
+    },
+  ];
+  if (input.nav !== undefined && !input.nav.ok) {
+    findings.push({
+      id: 'nav-residual',
+      family: 'gate',
+      title: 'NAV does not reconcile',
+      detail: `Assets minus liabilities minus reported NAV is ${formatMoney(input.nav.residualCents).text}; the three numbers disagree.`,
+    });
+  }
+  if (
+    input.cashDifferenceCents !== undefined &&
+    input.cashDifferenceCents !== 0
+  ) {
+    findings.push({
+      id: 'ledger-cash',
+      family: 'gate',
+      title: 'Cash on hand and the cash account disagree',
+      detail: `The difference is ${formatMoney(input.cashDifferenceCents).text}; it is shown, never adjusted.`,
+    });
+  }
+  for (const warning of input.duplicates ?? []) {
+    // The warning is generated by dedupeWarnings as `Duplicate id <id> ...`.
+    const duplicated = warning.match(/^Duplicate id (\S+)/)?.[1] ?? warning;
+    findings.push({
+      id: `duplicate:${duplicated}`,
+      family: 'alias',
+      title: 'One id, several owners',
+      detail: warning,
+    });
+  }
+  return findings;
+}
+
+/** Persisted acknowledgement of a finding; the raw finding is re-derived. */
+export interface FindingRecord {
+  readonly id: string;
+  readonly acknowledgedAt: string;
+  readonly reportedAt?: string;
+}
+
+/** The slice of localStorage the finding ledger needs, injectable for tests. */
+export interface FindingStorage {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+}
+
+function findingKey(sessionId: string): string {
+  return `farmbench:game:findings:${sessionId}`;
+}
+
+export function readFindingRecords(
+  storage: FindingStorage | undefined,
+  sessionId: string,
+): Record<string, FindingRecord> {
+  if (storage === undefined) return {};
+  try {
+    const raw = storage.getItem(findingKey(sessionId));
+    if (raw === null) return {};
+    const parsed: unknown = JSON.parse(raw);
+    if (
+      typeof parsed !== 'object' ||
+      parsed === null ||
+      Array.isArray(parsed)
+    ) {
+      return {};
+    }
+    const records: Record<string, FindingRecord> = {};
+    for (const [id, value] of Object.entries(parsed)) {
+      const record = asRecord(value);
+      if (typeof record['acknowledgedAt'] !== 'string') continue;
+      records[id] = {
+        id,
+        acknowledgedAt: record['acknowledgedAt'],
+        ...(typeof record['reportedAt'] === 'string'
+          ? { reportedAt: record['reportedAt'] }
+          : {}),
+      };
+    }
+    return records;
+  } catch {
+    return {};
+  }
+}
+
+function writeFindingRecords(
+  storage: FindingStorage | undefined,
+  sessionId: string,
+  records: Record<string, FindingRecord>,
+): void {
+  if (storage === undefined) return;
+  try {
+    storage.setItem(findingKey(sessionId), JSON.stringify(records));
+  } catch {
+    // a full or blocked storage is non-fatal; the finding stays on screen
+  }
+}
+
+export function acknowledgeFinding(
+  storage: FindingStorage | undefined,
+  sessionId: string,
+  id: string,
+  now: string = new Date().toISOString(),
+): Record<string, FindingRecord> {
+  const records = readFindingRecords(storage, sessionId);
+  const reportedAt = records[id]?.reportedAt;
+  const next: Record<string, FindingRecord> = {
+    ...records,
+    [id]: {
+      id,
+      acknowledgedAt: now,
+      ...(reportedAt === undefined ? {} : { reportedAt }),
+    },
+  };
+  writeFindingRecords(storage, sessionId, next);
+  return next;
+}
+
+export function markFindingReported(
+  storage: FindingStorage | undefined,
+  sessionId: string,
+  id: string,
+  now: string = new Date().toISOString(),
+): Record<string, FindingRecord> {
+  const records = readFindingRecords(storage, sessionId);
+  const existing = records[id];
+  if (existing === undefined) return records;
+  const next = { ...records, [id]: { ...existing, reportedAt: now } };
+  writeFindingRecords(storage, sessionId, next);
+  return next;
+}
+
+/** Head removed and head left by a herd sale, as the result published them. */
+export interface HerdConservation {
+  readonly removedHead: number;
+  readonly remainingHead: number;
+  /** Arithmetic sum of the two published values, never an engine figure. */
+  readonly sumHead: number;
+}
+
+export function herdConservation(
+  witness: readonly JournalWitness[],
+): HerdConservation | undefined {
+  for (const row of witness) {
+    const removed = row.details?.['headCount'];
+    const remaining = row.details?.['remainingHead'];
+    if (
+      typeof removed === 'number' &&
+      Number.isFinite(removed) &&
+      typeof remaining === 'number' &&
+      Number.isFinite(remaining)
+    ) {
+      return {
+        removedHead: removed,
+        remainingHead: remaining,
+        sumHead: removed + remaining,
+      };
+    }
+  }
+  return undefined;
 }
 
 /** One warning per id that appears under more than one record kind. */

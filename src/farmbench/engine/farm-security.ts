@@ -78,6 +78,21 @@ export const THEFT_UPLIFT_BY_ASSET: Readonly<
 > = { fence: 0.35, gate: 0.2 };
 
 /**
+ * Realized theft uplift from one perimeter asset kind. Purpose: the gate card
+ * must show the same contribution the exposure factor applies instead of
+ * re-deriving it from condition. Owner: farm-security. Sync:
+ * `theftExposureFactor` multiplies `1 + this` for every published kind.
+ */
+export function theftUpliftForKind(
+  state: FarmState,
+  kind: InfrastructureAssetKind,
+): number {
+  const uplift = THEFT_UPLIFT_BY_ASSET[kind] ?? 0;
+  if (uplift === 0) return 0;
+  return uplift * (1 - infrastructureKindFactor(state, kind));
+}
+
+/**
  * Realized-loss multiplier from failed fence/gate infrastructure. Purpose:
  * one shared read for `theftDeterrenceFactor` and status/alerts so the theft
  * consequence and its disclosure cannot disagree. Owner: farm-security. Sync:
@@ -86,11 +101,7 @@ export const THEFT_UPLIFT_BY_ASSET: Readonly<
 export function theftExposureFactor(state: FarmState): number {
   const factor = (
     Object.keys(THEFT_UPLIFT_BY_ASSET) as InfrastructureAssetKind[]
-  ).reduce((total, kind) => {
-    const uplift = THEFT_UPLIFT_BY_ASSET[kind] ?? 0;
-    const service = infrastructureKindFactor(state, kind);
-    return total * (1 + uplift * (1 - service));
-  }, 1);
+  ).reduce((total, kind) => total * (1 + theftUpliftForKind(state, kind)), 1);
   return Math.round(Math.min(2, factor) * 1000) / 1000;
 }
 
@@ -495,9 +506,17 @@ export function theftDeterrenceFactor(
     const sincePatrol = now - (stamp.yearIndex * 365 + stamp.day);
     return sincePatrol >= 0 && sincePatrol <= 7;
   };
-  const patrolled =
-    siteId === undefined ? false : patrolFresh(security?.patrols?.[siteId]);
-  if (patrolled) factor *= 0.9;
+  const patrolStamp =
+    siteId !== undefined
+      ? security?.patrols?.[siteId]
+      : security?.lastPatrolYearIndex === undefined ||
+          security.lastPatrolDay === undefined
+        ? undefined
+        : {
+            yearIndex: security.lastPatrolYearIndex,
+            day: security.lastPatrolDay,
+          };
+  if (patrolFresh(patrolStamp)) factor *= 0.9;
   factor *= theftExposureFactor(state);
   return Math.max(0.05, Math.min(1, Math.round(factor * 1000) / 1000));
 }

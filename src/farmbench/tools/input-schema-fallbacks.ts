@@ -154,6 +154,7 @@ const CROSS_CUTTING_HANDLER_ARG_KEYS: Readonly<
   ],
   roll_forward_contract: ['positionId', 'position', 'side'],
   borrow_operating_line: ['consent', 'amountCents', 'amount'],
+  repay_term_loan: ['loanId', 'loan_id', 'amountCents', 'amount'],
   refinance_loan: ['loanId', 'loan_id', 'rating', 'primePct', 'consent'],
   request_credit: [
     'loanId',
@@ -1381,7 +1382,13 @@ export const COMMON_TOOL_ARG_KEYS: readonly string[] = [
  */
 const DEALER_HANDLER_ARG_KEYS: Readonly<Record<string, readonly string[]>> = {
   get_advice: ['sourceId', 'source_id', 'recommendationId'],
-  buy_machine: ['options', 'optionIds', 'option_ids', 'recommendationId'],
+  buy_machine: [
+    'options',
+    'optionIds',
+    'option_ids',
+    'recommendationId',
+    'used',
+  ],
   lease_machine: ['options', 'optionIds', 'option_ids'],
 };
 

@@ -1,5 +1,6 @@
 import type { TurnContext } from '@/api/types.ts';
 import { money } from '@/lib/format';
+import { fieldRisk, type RiskAuthority } from './crop-plan';
 
 function asRecord(value: unknown): Record<string, unknown> {
   return typeof value === 'object' && value !== null
@@ -29,12 +30,24 @@ function pickNumber(
   return undefined;
 }
 
+export interface FieldRiskTile {
+  readonly id: string;
+  readonly label: string;
+  readonly value: string;
+  readonly tone: 'info' | 'success' | 'warning' | 'danger' | 'muted';
+  readonly authority?: RiskAuthority;
+  readonly detail?: string;
+  readonly ratio?: number;
+}
+
 export interface FieldTile {
   readonly id: string;
   readonly label: string;
   readonly crop?: string;
   readonly stage?: string;
   readonly acres?: number;
+  /** Decision chips already published on the field observation. */
+  readonly risk?: readonly FieldRiskTile[];
 }
 
 export type HealthBand = 'critical' | 'poor' | 'fair' | 'good';
@@ -135,12 +148,22 @@ function fieldTiles(context: TurnContext | undefined): FieldTile[] {
     const crop = pickString(record, ['cropId', 'crop', 'cropName']);
     const stage = pickString(record, ['stage', 'growthStage', 'status']);
     const acres = pickNumber(record, ['acres', 'areaAcres', 'sizeAcres']);
+    const risk = fieldRisk(field).map((chip) => ({
+      id: chip.id,
+      label: chip.label,
+      value: chip.value,
+      tone: chip.tone,
+      ...(chip.authority === undefined ? {} : { authority: chip.authority }),
+      ...(chip.detail === undefined ? {} : { detail: chip.detail }),
+      ...(chip.ratio === undefined ? {} : { ratio: chip.ratio }),
+    }));
     return {
       id,
       label: pickString(record, ['name', 'label']) ?? id,
       ...(crop === undefined ? {} : { crop }),
       ...(stage === undefined ? {} : { stage }),
       ...(acres === undefined ? {} : { acres }),
+      ...(risk.length === 0 ? {} : { risk }),
     };
   });
 }

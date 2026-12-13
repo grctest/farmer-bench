@@ -1,12 +1,19 @@
 import { describe, expect, test } from 'bun:test';
 import type { EntityRecordView } from '../src/api/types.ts';
 import {
+  assetWatchRows,
+  blockedAccessRows,
   capacityStatus,
+  energySiteRows,
   droughtBand,
   irrigationEstimate,
+  irrigationPlanner,
+  irrigationSettlement,
   rightRenewal,
   sensorConfidence,
   stageWindow,
+  waterServiceView,
+  waterSourceOptions,
   waterSources,
   winterisation,
   winterisationChecklist,
@@ -352,5 +359,373 @@ describe('droughtBand', () => {
 
   test('is muted with no drought field', () => {
     expect(droughtBand([])).toEqual({ tone: 'muted' });
+  });
+});
+
+describe('waterServiceView', () => {
+  test('reads the engine water service block per field', () => {
+    expect(
+      waterServiceView([
+        {
+          fieldId: 'F-1',
+          waterService: {
+            sourceId: 'WR-F1',
+            kind: 'well',
+            flowPerHour: 4200,
+            tariffCentsPerUnit: 38,
+            tariffUnit: 'ML',
+            reliabilityPct: 90,
+            curtailment: { rightPct: 0, advisoryRisk: 'low' },
+            status: 'blocked',
+            nextRejectionCode: 'WATER_RIGHT_EXPIRED',
+            nextRejectionReason: 'The right expired.',
+            probeMm: 1,
+            pivotUniformityPct: null,
+            pivotUniformityFactor: 1,
+            pivotClogged: false,
+            droughtSeverity: 0.2,
+            priorityYear: 2014,
+            expiresYearIndex: null,
+            basis: 'advisory-projection',
+            settlementInput: false,
+            enablingTool: 'buy_water_right',
+          },
+        },
+        { fieldId: 'F-2', soilWaterMm: 34 },
+      ]),
+    ).toEqual([
+      {
+        fieldId: 'F-1',
+        sourceId: 'WR-F1',
+        kind: 'well',
+        flowPerHour: 4200,
+        tariffCentsPerUnit: 38,
+        tariffUnit: 'ML',
+        reliabilityPct: 90,
+        curtailmentRightPct: 0,
+        curtailmentAdvisoryRisk: 'low',
+        status: 'blocked',
+        nextRejectionCode: 'WATER_RIGHT_EXPIRED',
+        nextRejectionReason: 'The right expired.',
+        droughtSeverity: 0.2,
+        priorityYear: 2014,
+        enablingTool: 'buy_water_right',
+        basis: 'advisory-projection',
+        settlementInput: false,
+      },
+    ]);
+  });
+
+  test('keeps only published members and never invents a source', () => {
+    const [row] = waterServiceView([
+      { id: 'F-1', waterService: { status: 'ok' } },
+    ]);
+    expect(row).toEqual({ fieldId: 'F-1', sourceId: 'none', kind: 'unknown', status: 'ok' });
+  });
+
+  test('is empty when no field publishes the block', () => {
+    expect(waterServiceView([])).toEqual([]);
+    expect(waterServiceView([{ fieldId: 'F-1' }])).toEqual([]);
+  });
+});
+
+describe('waterSourceOptions', () => {
+  test('dedupes catalog sources and keeps drought-adjusted values', () => {
+    const sources = {
+      sources: [
+        {
+          id: 'src-well',
+          sourceType: 'groundwater',
+          reliabilityPct: 95,
+          availabilityFactor: 0.8,
+          reliableFlowLpm: 3000,
+          costCentsPerMl: 420,
+          recommended: false,
+        },
+        {
+          id: 'src-river',
+          sourceType: 'surface',
+          reliabilityPct: 55,
+          availabilityFactor: 0.4,
+          reliableFlowLpm: 900,
+          costCentsPerMl: 180,
+          recommended: true,
+        },
+      ],
+    };
+    expect(
+      waterSourceOptions([{ fieldId: 'F-1', waterBudget: sources }, { fieldId: 'F-2', waterBudget: sources }]),
+    ).toEqual([
+      {
+        id: 'src-well',
+        sourceType: 'groundwater',
+        reliableFlowLpm: 3000,
+        costCentsPerMl: 420,
+        reliabilityPct: 95,
+        availabilityFactor: 0.8,
+      },
+      {
+        id: 'src-river',
+        sourceType: 'surface',
+        reliableFlowLpm: 900,
+        costCentsPerMl: 180,
+        reliabilityPct: 55,
+        availabilityFactor: 0.4,
+        recommended: true,
+      },
+    ]);
+    expect(waterSourceOptions([{ fieldId: 'F-3' }])).toEqual([]);
+  });
+});
+
+describe('irrigationPlanner', () => {
+  test('sorts by stage weight then driest soil and joins the service', () => {
+    const rows = irrigationPlanner([
+      {
+        fieldId: 'F-1',
+        cropId: 'corn',
+        stage: 'emergence',
+        soilWaterMm: 40,
+        fieldCapacityMm: 60,
+        waterBudget: {
+          irrigationWindowAdvice: {
+            weight: 1,
+            inPeakWindow: false,
+            peakStages: ['flowering'],
+          },
+        },
+        waterService: {
+          sourceId: 'WR-F1',
+          kind: 'well',
+          tariffCentsPerUnit: 38,
+          status: 'ok',
+          pivotUniformityPct: 92,
+        },
+      },
+      {
+        fieldId: 'F-2',
+        cropId: 'corn',
+        stage: 'flowering',
+        soilWaterMm: 15,
+        fieldCapacityMm: 60,
+        waterBudget: {
+          irrigationWindowAdvice: {
+            weight: 1.5,
+            inPeakWindow: true,
+            peakStages: ['flowering'],
+          },
+        },
+        waterService: {
+          sourceId: 'WR-F2',
+          kind: 'river',
+          tariffCentsPerUnit: 20,
+          status: 'blocked',
+          nextRejectionCode: 'WATER_RIGHT_EXPIRED',
+          nextRejectionReason: 'Right expired.',
+        },
+      },
+      {
+        fieldId: 'F-3',
+        cropId: 'corn',
+        stage: 'flowering',
+        soilWaterMm: 10,
+        fieldCapacityMm: 60,
+        waterBudget: {
+          irrigationWindowAdvice: {
+            weight: 1.5,
+            inPeakWindow: true,
+            peakStages: ['flowering'],
+          },
+        },
+      },
+    ]);
+    expect(rows.map((row) => row.fieldId)).toEqual(['F-3', 'F-2', 'F-1']);
+    expect(rows[1]?.stageWeight).toBe(1.5);
+    expect(rows[1]?.inPeakWindow).toBe(true);
+    expect(rows[1]?.soilWaterPct).toBe(25);
+    expect(rows[1]?.nextRejectionCode).toBe('WATER_RIGHT_EXPIRED');
+    expect(rows[1]?.tariffCentsPerMl).toBe(20);
+    expect(rows[2]?.soilWaterPct).toBe(66.7);
+  });
+
+  test('leaves unpublished values absent', () => {
+    expect(irrigationPlanner([{ fieldId: 'F-9' }])).toEqual([{ fieldId: 'F-9' }]);
+    expect(irrigationPlanner([])).toEqual([]);
+  });
+});
+
+describe('assetWatchRows', () => {
+  test('keeps well-formed watch rows and their engine order', () => {
+    const rows = assetWatchRows([
+      {
+        assetId: 'IF-1',
+        kind: 'ditch',
+        condition: 12,
+        serviceState: 'blocked',
+        affects: ['field_access', 'drainage'],
+        enablingTool: 'repair_infrastructure_asset',
+        pausedWorkOrderIds: ['WO-1'],
+      },
+      {
+        assetId: 'IF-2',
+        kind: 'pump',
+        condition: 55,
+        serviceState: 'degraded',
+        affects: ['irrigation'],
+        pausedWorkOrderIds: [],
+      },
+    ]);
+    expect(rows).toEqual([
+      {
+        assetId: 'IF-1',
+        kind: 'ditch',
+        condition: 12,
+        serviceState: 'blocked',
+        affects: ['field_access', 'drainage'],
+        enablingTool: 'repair_infrastructure_asset',
+        pausedWorkOrderIds: ['WO-1'],
+      },
+      {
+        assetId: 'IF-2',
+        kind: 'pump',
+        condition: 55,
+        serviceState: 'degraded',
+        affects: ['irrigation'],
+        pausedWorkOrderIds: [],
+      },
+    ]);
+  });
+
+  test('drops rows without an id, condition or known service state', () => {
+    expect(
+      assetWatchRows([
+        { kind: 'ditch', condition: 10, serviceState: 'blocked' },
+        { assetId: 'IF-1', serviceState: 'blocked' },
+        { assetId: 'IF-2', condition: 10, serviceState: 'invented' },
+        { assetId: 'IF-3', condition: 10, serviceState: 'ok' },
+      ]).map((row) => row.assetId),
+    ).toEqual(['IF-3']);
+  });
+
+  test('is empty when the observation carries no watch list', () => {
+    expect(assetWatchRows(undefined)).toEqual([]);
+    expect(assetWatchRows({ rows: [] })).toEqual([]);
+  });
+
+  test('names only blocked rows that affect field access', () => {
+    const rows = assetWatchRows([
+      {
+        assetId: 'IF-1',
+        condition: 5,
+        serviceState: 'blocked',
+        affects: ['field_access'],
+      },
+      {
+        assetId: 'IF-2',
+        condition: 10,
+        serviceState: 'blocked',
+        affects: ['irrigation'],
+      },
+      {
+        assetId: 'IF-3',
+        condition: 60,
+        serviceState: 'degraded',
+        affects: ['field_access'],
+      },
+    ]);
+    expect(blockedAccessRows(rows).map((row) => row.assetId)).toEqual([
+      'IF-1',
+    ]);
+  });
+});
+
+describe('energySiteRows', () => {
+  test('reads a site and joins its structure condition by id', () => {
+    const rows = energySiteRows([
+      record('structure', 'ENERGY-1', {
+        condition: 82,
+        capacity: 40,
+        capacityUnit: 'acres',
+      }),
+      record('energySite', 'ENERGY-1', {
+        fieldId: 'F-1',
+        technology: 'solar',
+        acres: 40,
+        capacityKw: 120,
+        performanceRatio: 0.8,
+        capitalCents: 5_000_000,
+        annualRevenueCents: 900_000,
+        decommissionLiabilityCents: 250_000,
+        lastSettledKwhGenerated: 140_000,
+      }),
+    ]);
+    expect(rows).toEqual([
+      {
+        id: 'ENERGY-1',
+        technology: 'solar',
+        fieldId: 'F-1',
+        acres: 40,
+        capacityKw: 120,
+        performanceRatio: 0.8,
+        capitalCents: 5_000_000,
+        annualRevenueCents: 900_000,
+        decommissionLiabilityCents: 250_000,
+        conditionPct: 82,
+        lastSettledKwhGenerated: 140_000,
+      },
+    ]);
+  });
+
+  test('keeps absent fields absent instead of inventing them', () => {
+    const rows = energySiteRows([record('energySite', 'ENERGY-2', {})]);
+    expect(rows).toEqual([{ id: 'ENERGY-2' }]);
+    expect(rows[0]?.conditionPct).toBeUndefined();
+  });
+
+  test('ignores non-energy records', () => {
+    expect(
+      energySiteRows([
+        record('structure', 'ENERGY-3', { condition: 50 }),
+        record('waterRight', 'WR-1', { acres: 10 }),
+      ]),
+    ).toEqual([]);
+  });
+});
+
+describe('irrigation settlement', () => {
+  test('reads settled water, energy and cost from the field budget', () => {
+    expect(
+      irrigationSettlement([
+        {
+          fieldId: 'F-1',
+          waterBudget: {
+            irrigation: {
+              events: 2,
+              volumeMl: 1.5,
+              energyKwh: 12.5,
+              costCents: 13_750,
+              last: {
+                day: 180,
+                volumeMl: 0.75,
+                energyKwh: 6.25,
+                costCents: 6_875,
+                wastedWaterMm: 1.25,
+              },
+            },
+          },
+        },
+        { fieldId: 'F-2', waterBudget: { rightsMl: 100 } },
+      ]),
+    ).toEqual([
+      {
+        fieldId: 'F-1',
+        events: 2,
+        volumeMl: 1.5,
+        energyKwh: 12.5,
+        costCents: 13_750,
+        lastDay: 180,
+        lastWastedMm: 1.25,
+      },
+    ]);
   });
 });

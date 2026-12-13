@@ -418,6 +418,7 @@ const EXPECTED_TOOL_NAMES = [
   'repair_structure',
   'repair_tile',
   'repay_operating_line',
+  'repay_term_loan',
   'report_crop_loss',
   'report_grid_outage',
   'report_task_blocker',

@@ -94,7 +94,10 @@ import {
 import { runCalibrationSweep } from '../../src/farmbench/validity/calibration.ts';
 import {
   comparePerformanceProfile,
+  comparePerformanceProfileStrict,
+  PERFORMANCE_BASELINE,
   type PerformanceProfile,
+  performanceBaselineRows,
 } from '../../src/farmbench/validity/performance.ts';
 
 function nav(total: number) {
@@ -255,6 +258,17 @@ describe('todo v3 contracts', () => {
   });
 
   test('performance baseline and run-derived calibration evidence are exposed', async () => {
+    const sample = {
+      label: 'scoring_full',
+      p50Ms: 1,
+      p95Ms: 2,
+      maxMs: 3,
+      samplesMs: [1, 2, 3],
+      cpuUserMs: 1,
+      cpuSystemMs: 0,
+      heapDeltaBytes: 0,
+      category: 'engine' as const,
+    };
     const profile: PerformanceProfile = {
       schemaVersion: 1,
       generatedAt: '2026-01-01T00:00:00.000Z',
@@ -262,21 +276,51 @@ describe('todo v3 contracts', () => {
       nodeVersion: 'test',
       warmupSamples: 1,
       timedSamples: 2,
-      samples: [
-        {
-          label: 'scoring_full',
-          p50Ms: 1,
-          p95Ms: 2,
-          maxMs: 3,
-          samplesMs: [1, 2, 3],
-          cpuUserMs: 1,
-          cpuSystemMs: 0,
-          heapDeltaBytes: 0,
-          category: 'engine',
-        },
-      ],
+      samples: [sample],
     };
     expect(comparePerformanceProfile(profile).pass).toBe(true);
+    const baselineP95Ms = PERFORMANCE_BASELINE.expectedP95Ms.scoring_full;
+    const rows = performanceBaselineRows(profile);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      label: 'scoring_full',
+      p50Ms: 1,
+      p95Ms: 2,
+      baselineP95Ms,
+      limitMs: Math.ceil(
+        baselineP95Ms * PERFORMANCE_BASELINE.toleranceMultiplier,
+      ),
+      deltaMs: 2 - baselineP95Ms,
+      unit: 'ms',
+      state: 'within',
+    });
+    const exceeded = performanceBaselineRows({
+      ...profile,
+      samples: [{ ...sample, p95Ms: 10_000 }],
+    });
+    expect(exceeded[0]?.state).toBe('exceeded');
+    expect(
+      comparePerformanceProfile({
+        ...profile,
+        samples: [{ ...sample, p95Ms: 10_000 }],
+      }).pass,
+    ).toBe(false);
+    const noBaseline = performanceBaselineRows({
+      ...profile,
+      samples: [{ ...sample, label: 'unbudgeted' }],
+    });
+    expect(noBaseline[0]).toMatchObject({
+      baselineP95Ms: null,
+      limitMs: null,
+      deltaMs: null,
+      state: 'no-baseline',
+    });
+    expect(
+      comparePerformanceProfileStrict({
+        ...profile,
+        samples: [{ ...sample, label: 'unbudgeted' }],
+      }).pass,
+    ).toBe(false);
     const sweep = await runCalibrationSweep({
       seeds: ['contract-seed'],
       days: 2,

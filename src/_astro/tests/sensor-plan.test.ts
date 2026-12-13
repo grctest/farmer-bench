@@ -1,11 +1,13 @@
 import { describe, expect, test } from 'bun:test';
 import type { EntityRecordView } from '../src/api/types.ts';
 import {
+  adviceSourceRows,
   coverageMatrix,
   forecastSkill,
   readBands,
   sensorRows,
   stripTrial,
+  subscriptionPlans,
   subscriptionStatus,
 } from '../src/game/sensor-plan.ts';
 
@@ -104,6 +106,106 @@ describe('subscription status', () => {
     expect(rows[1]?.daysLeft).toBe(-100);
     expect(rows[1]?.active).toBe(false);
     expect(rows[2]).toEqual({ id: 'SUB-3', active: true });
+  });
+
+  test('joins the plan catalogue for the term the record does not carry', () => {
+    const plans = subscriptionPlans({
+      availableSubscriptions: [
+        {
+          id: 'market_news',
+          costCents: 24000,
+          noiseMultiplier: 0.65,
+          durationDays: 365,
+          coveredSourceIds: ['market_analyst'],
+          enablingTool: 'subscribe',
+        },
+      ],
+    });
+    expect(plans).toEqual([
+      {
+        id: 'market_news',
+        costCents: 24000,
+        noiseMultiplier: 0.65,
+        durationDays: 365,
+        coveredSourceIds: ['market_analyst'],
+        enablingTool: 'subscribe',
+      },
+    ]);
+    const rows = subscriptionStatus(
+      [
+        sensor({
+          kind: 'subscriptionRecord',
+          id: 'market_news',
+          fields: { expiresDay: 210, lagReductionDays: 1, noiseMultiplier: 0.65 },
+        }),
+      ],
+      200,
+      plans,
+    );
+    expect(rows[0]).toEqual({
+      id: 'market_news',
+      term: 365,
+      expiresDay: 210,
+      daysLeft: 10,
+      active: true,
+      lagReductionDays: 1,
+      noiseMultiplier: 0.65,
+    });
+  });
+
+  test('keeps an unpublished term honest instead of guessing one', () => {
+    const plans = subscriptionPlans({ availableSubscriptions: [] });
+    const rows = subscriptionStatus(
+      [sensor({ kind: 'subscription', id: 'SUB-9', fields: {} })],
+      200,
+      plans,
+    );
+    expect(rows[0]).toEqual({ id: 'SUB-9', active: true });
+    expect(subscriptionPlans(undefined)).toEqual([]);
+  });
+});
+
+describe('advice sources', () => {
+  test('keeps published terms and drops nameless rows', () => {
+    const rows = adviceSourceRows({
+      adviceSources: [
+        {
+          id: 'crop_consultant',
+          kind: 'agronomist',
+          accuracy: 0.86,
+          bias: 0.12,
+          costCents: 15000,
+          lagDays: 1,
+          ownerHours: 1,
+          sellsRecommendation: true,
+        },
+        { kind: 'analyst', accuracy: 0.6 },
+      ],
+    });
+    expect(rows).toEqual([
+      {
+        id: 'crop_consultant',
+        kind: 'agronomist',
+        accuracy: 0.86,
+        bias: 0.12,
+        costCents: 15000,
+        lagDays: 1,
+        ownerHours: 1,
+        sellsRecommendation: true,
+      },
+    ]);
+  });
+
+  test('never fills an absent term with a default', () => {
+    const [row] = adviceSourceRows({
+      adviceSources: [{ id: 'neighbour_coffee' }],
+    });
+    expect(row).toEqual({
+      id: 'neighbour_coffee',
+      kind: 'advisor',
+      sellsRecommendation: false,
+    });
+    expect(adviceSourceRows(undefined)).toEqual([]);
   });
 });
 

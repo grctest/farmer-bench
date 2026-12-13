@@ -4,8 +4,11 @@ import type { ReactElement } from 'react';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import {
+  AlertRow,
+  BasisChip,
   CalendarStrip,
   DateWindow,
+  DeskKpiHeader,
   EntityPicker,
   LedgerTable,
   MetricGauge,
@@ -44,6 +47,36 @@ describe('game ui primitives', () => {
     expect(text).toContain('Open');
   });
 
+  test('alert row keeps the event identity, severity and way out', () => {
+    const text = textOf(
+      createElement(AlertRow, {
+        id: 'crop:hail:F-1',
+        kind: 'event',
+        message: 'Hail damage on F-1',
+        severity: 'high',
+        enablingTool: 'get_field_microclimate',
+      }),
+    );
+    expect(text).toContain('event:crop:hail:F-1');
+    expect(text).toContain('high');
+    expect(text).toContain('Hail damage on F-1');
+    expect(text).toContain('get_field_microclimate');
+  });
+
+  test('alert row offers an Open button for the enabling tool', () => {
+    const window = render(
+      createElement(AlertRow, {
+        id: 'crop:hail:F-1',
+        kind: 'event',
+        message: 'Hail damage on F-1',
+        enablingTool: 'get_field_microclimate',
+        onOpenTool: () => undefined,
+      }),
+    );
+    const button = window.document.querySelector('button');
+    expect(button?.textContent).toContain('Open get_field_microclimate');
+  });
+
   test('metric gauge exposes an aria value', () => {
     const window = render(
       createElement(MetricGauge, {
@@ -57,6 +90,28 @@ describe('game ui primitives', () => {
     expect(bar?.getAttribute('aria-label')).toBe('Moisture');
     expect(bar?.getAttribute('value')).toBe('14.5');
     expect(bar?.getAttribute('max')).toBe('20');
+  });
+
+  test('band gauge names its markers and tags an estimate', () => {
+    const window = render(
+      createElement(MetricGauge, {
+        label: 'Soil water',
+        value: 61,
+        max: 120,
+        unit: ' mm',
+        min: 30,
+        target: 80,
+        estimate: true,
+      }),
+    );
+    const bar = window.document.querySelector('progress');
+    expect(bar?.getAttribute('aria-valuetext')).toBe(
+      '61 mm of 120 (min 30 mm, target 80 mm) estimate',
+    );
+    const text = window.document.body.textContent ?? '';
+    expect(text).toContain('min 30 mm');
+    expect(text).toContain('target 80 mm');
+    expect(text).toContain('est.');
   });
 
   test('money value marks estimates', () => {
@@ -275,5 +330,42 @@ describe('desk layout primitives', () => {
     expect(text).toContain('$123.45');
     expect(text).toContain('yes');
     expect(text).toContain('$5.00');
+  });
+});
+
+describe('desk KPI header', () => {
+  test('labels each figure with its basis and keeps absent values explicit', () => {
+    const text = textOf(
+      createElement(DeskKpiHeader, {
+        items: [
+          { label: 'Cash', value: '$1,200.00', basis: 'settled' },
+          {
+            label: 'Covenant headroom',
+            value: 'Not published',
+            basis: 'not-published',
+            detail: 'The lender slice publishes no headroom.',
+          },
+          { label: 'Drying cost', value: '~$40.00', basis: 'estimate' },
+        ],
+      }),
+    );
+    expect(text).toContain('Cash');
+    expect(text).toContain('Settled');
+    expect(text).toContain('Covenant headroom');
+    expect(text).toContain('Not published');
+    expect(text).toContain('The lender slice publishes no headroom.');
+    expect(text).toContain('Estimate');
+  });
+
+  test('basis chips name the three bases', () => {
+    expect(textOf(createElement(BasisChip, { basis: 'settled' }))).toBe(
+      'Settled',
+    );
+    expect(textOf(createElement(BasisChip, { basis: 'estimate' }))).toBe(
+      'Estimate',
+    );
+    expect(textOf(createElement(BasisChip, { basis: 'not-published' }))).toBe(
+      'Not published',
+    );
   });
 });

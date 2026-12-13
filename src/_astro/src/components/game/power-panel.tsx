@@ -4,18 +4,30 @@ import {
   StatusCard,
 } from '@/components/common/game-ui';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import {
   backupBadges,
+  GENERATOR_LOW_RESERVE_NIGHTS,
   LOW_FUEL_PCT,
   type OutageRisk,
   outageRisk,
   type PowerAlert,
   type PowerAsset,
+  type PowerSeamReadout,
   type PowerSummary,
   powerAlerts,
   powerAssets,
+  powerSeamReadout,
   powerSummary,
 } from '@/game/power-plan';
+
+/** Minimal guided-action shape the power card needs to offer a verb. */
+export interface PowerVerbAction {
+  readonly id: string;
+  readonly label: string;
+  readonly toolName: string;
+  readonly available: boolean;
+}
 
 const MUTED = 'text-muted-foreground';
 const HEADING =
@@ -109,12 +121,136 @@ function AssetRow({ asset }: { asset: PowerAsset }) {
   );
 }
 
+function PowerSeamBlock({
+  seam,
+  actions,
+  onOpenAction,
+}: {
+  seam: PowerSeamReadout | undefined;
+  actions?: readonly PowerVerbAction[];
+  onOpenAction?: (id: string) => void;
+}) {
+  if (seam === undefined) {
+    return (
+      <div>
+        <h4 className={HEADING}>Grid &amp; backup</h4>
+        <p className={`text-xs ${MUTED}`}>
+          Not published - this observation carries no power seam (grid state,
+          outage days, generator fuel or reserve hours). The machine records
+          below are all that is reported.
+        </p>
+      </div>
+    );
+  }
+  const refuel = actions?.find(
+    (action) => action.toolName === 'refuel_generator' && action.available,
+  );
+  const reportOutage = actions?.find(
+    (action) => action.toolName === 'report_grid_outage' && action.available,
+  );
+  const nights = seam.nightsLeft;
+  const gaugeMax =
+    nights === undefined
+      ? GENERATOR_LOW_RESERVE_NIGHTS * 2
+      : Math.max(GENERATOR_LOW_RESERVE_NIGHTS * 2, Math.ceil(nights));
+  return (
+    <div className="space-y-1">
+      <h4 className={HEADING}>Grid &amp; backup</h4>
+      <div className="flex flex-wrap items-center gap-2 text-xs">
+        <RiskBadge level={seam.gridUp ? 'low' : 'high'} />
+        <span className="font-medium">
+          {seam.gridUp ? 'Grid up' : 'Grid DOWN'}
+        </span>
+        {seam.cause === undefined ? null : (
+          <Badge variant="outline">{seam.cause}</Badge>
+        )}
+        <span className={MUTED}>
+          {seam.gridUp
+            ? 'no outage reported'
+            : `${seam.outageDaysRemaining} day(s) remaining`}
+        </span>
+      </div>
+      <dl className="grid grid-cols-2 gap-x-3 gap-y-0.5 text-xs tabular-nums">
+        <dt className={MUTED}>Generator fuel (engine)</dt>
+        <dd className="text-right">{seam.generatorFuelL} L</dd>
+        <dt className={MUTED}>Automation load</dt>
+        <dd className="text-right">{seam.installedAutomationLoadKw} kW</dd>
+        <dt className={MUTED}>Reserve at this load</dt>
+        <dd className="text-right">{seam.generatorReserveHours} h</dd>
+      </dl>
+      {nights === undefined ? (
+        <p className={`text-xs ${MUTED}`}>
+          Nights of backup: Not published - reserve hours are zero (no fuel or
+          no installed load).
+        </p>
+      ) : (
+        <MetricGauge
+          label="Backup reserve"
+          value={nights}
+          max={gaugeMax}
+          unit=" nights"
+          tone={
+            seam.lowReserve
+              ? 'danger'
+              : nights < GENERATOR_LOW_RESERVE_NIGHTS * 2
+                ? 'warning'
+                : 'success'
+          }
+          target={GENERATOR_LOW_RESERVE_NIGHTS}
+          estimate
+        />
+      )}
+      <div>
+        <p className={MUTED}>Automation paused by power</p>
+        {seam.pausedAutomation.length === 0 ? (
+          <p className="text-xs">
+            None - every serviced automation asset has usable power.
+          </p>
+        ) : (
+          <ul className="flex flex-wrap gap-1.5">
+            {seam.pausedAutomation.map((asset) => (
+              <li key={asset.assetId}>
+                <Badge variant="destructive" className="gap-1">
+                  <span className="font-mono">{asset.assetId}</span>
+                  <span>{asset.kind}</span>
+                  <span className="tabular-nums">{asset.loadKw} kW</span>
+                </Badge>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+      {refuel === undefined && reportOutage === undefined ? null : (
+        <div className="flex flex-wrap gap-2">
+          {refuel === undefined || onOpenAction === undefined ? null : (
+            <Button size="sm" variant="outline" onClick={() => onOpenAction(refuel.id)}>
+              Refuel generator
+            </Button>
+          )}
+          {reportOutage === undefined || onOpenAction === undefined ? null : (
+            <Button size="sm" variant="outline" onClick={() => onOpenAction(reportOutage.id)}>
+              Report outage
+            </Button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function PowerPanel({
   machines,
   records,
+  powerSeam,
+  actions,
+  onOpenAction,
 }: {
   machines: readonly unknown[];
   records: readonly unknown[];
+  /** The observation's authoritative power seam, when one is published. */
+  powerSeam?: unknown;
+  actions?: readonly PowerVerbAction[];
+  onOpenAction?: (id: string) => void;
 }) {
   const assets = powerAssets(machines, records);
   const summary = powerSummary(assets);
@@ -125,16 +261,18 @@ export function PowerPanel({
     .map((asset) => asset.id);
   const backups = [...new Set([...recordBackups, ...assetBackups])];
   const risk = outageRisk(summary, alerts);
+  const seam = powerSeamReadout(powerSeam);
   const empty =
     assets.length === 0 &&
     alerts.length === 0 &&
     backups.length === 0 &&
     summary.totalKw === undefined &&
-    summary.fuelL === undefined;
+    summary.fuelL === undefined &&
+    seam === undefined;
 
   return (
     <StatusCard
-      title="Power & outage"
+      title="Power & backup"
       status={empty ? 'no data' : `${assets.length} power assets`}
       tone={
         empty
@@ -157,6 +295,12 @@ export function PowerPanel({
         </p>
       ) : (
         <>
+          <PowerSeamBlock
+            seam={seam}
+            {...(actions === undefined ? {} : { actions })}
+            {...(onOpenAction === undefined ? {} : { onOpenAction })}
+          />
+
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <span className={MUTED}>Installed power</span>
             <span className="font-medium tabular-nums">
@@ -190,6 +334,12 @@ export function PowerPanel({
 
           <div>
             <h4 className={HEADING}>Backup & transfer</h4>
+            <p className={`mb-1 text-[11px] ${MUTED}`}>
+              The generator makes the power; the transfer switch decides
+              whether it reaches the farm. A generator without a transfer
+              switch cannot carry the load, and a switch without a generator
+              has nothing to switch to.
+            </p>
             {backups.length === 0 ? (
               <p className={`text-xs ${MUTED}`}>
                 No backup, standby or transfer-switch assets reported.

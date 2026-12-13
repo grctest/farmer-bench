@@ -1,4 +1,6 @@
 /** Adapts the opencode OpenAI-compatible inference API to the benchmark's agent-provider contract. */
+
+import { requestMessages, toOpenAiMessages } from './messages.ts';
 import { withProviderTimeout } from './transport.ts';
 import {
   classifyProviderError,
@@ -9,7 +11,7 @@ import {
   type ProviderPreflight,
   type ProviderRequest,
   type ProviderResponse,
-  promptFingerprint,
+  requestFingerprint,
   splitUsage,
 } from './types.ts';
 
@@ -142,7 +144,7 @@ export class OpencodeProvider implements ProviderAdapter {
         toolCalls: normalizeToolCalls(
           message['tool_calls'] ?? message['toolCalls'],
         ),
-        promptFingerprint: promptFingerprint(request.prompt),
+        promptFingerprint: requestFingerprint(request),
       };
     } catch (error) {
       if (error instanceof ProviderError) throw error;
@@ -229,7 +231,7 @@ export class OpencodeProvider implements ProviderAdapter {
 function chatRequestBody(request: ProviderRequest): Record<string, unknown> {
   return {
     model: request.model,
-    messages: [{ role: 'user', content: request.prompt }],
+    messages: toOpenAiMessages(requestMessages(request)),
     ...(request.maxTokens === undefined
       ? {}
       : { max_tokens: request.maxTokens }),

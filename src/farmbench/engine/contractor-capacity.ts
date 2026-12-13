@@ -491,6 +491,18 @@ export function applyContractorBookings(
 }
 
 /**
+ * Published standing multiplier applied to the regional contractor pool.
+ * Purpose: one number the UI can show instead of re-deriving the 0.8-1.2x
+ * band from the raw score. Neutral (50) is 1.0; the ends are 0.8 and 1.2.
+ */
+export function contractorAllocationFactor(contractorScore: number): number {
+  const score = Number.isFinite(contractorScore)
+    ? Math.max(0, Math.min(100, contractorScore))
+    : 50;
+  return 0.8 + score / 250;
+}
+
+/**
  * Adjusts the share of a regional contractor pool available to this farm from
  * its contractor reputation. Neutral (50) is unchanged; this is a
  * priority/allocation signal, so callers such as bookContractor cap the
@@ -503,10 +515,7 @@ export function reputationAdjustedContractorCapacityPct(
   if (!Number.isFinite(remainingCapacityPct)) {
     throw new RangeError('remaining capacity must be finite');
   }
-  const score = Number.isFinite(contractorScore)
-    ? Math.max(0, Math.min(100, contractorScore))
-    : 50;
-  const factor = 0.8 + score / 250;
+  const factor = contractorAllocationFactor(contractorScore);
   return Math.max(
     0,
     Math.min(100, Math.round(remainingCapacityPct * factor * 100) / 100),

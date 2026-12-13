@@ -1313,6 +1313,12 @@ export interface ConsultationAlert {
   readonly severity: 'low' | 'medium' | 'high';
   readonly enablingTool?: string;
   readonly deadlineDay?: number;
+  /** Published specialist face, so the reply card never parses the message. */
+  readonly specialistId: SpecialistId;
+  readonly specialistLabel: string;
+  readonly topic: ConsultTopic;
+  /** Where the reply is in its lifecycle; the card shows the matching state. */
+  readonly replyState: 'pending' | 'ready' | 'expired';
   readonly arrivalDay: number;
   readonly arrivalYearIndex: number;
   readonly briefQuality: number;
@@ -1324,6 +1330,17 @@ export interface ConsultationAlert {
   readonly maxPerSpecialist: number;
   readonly suggestion?: string | undefined;
   readonly confidence?: number | undefined;
+  /** First stale day for a resolved reply, when the engine stamps one. */
+  readonly expiresDay?: number | undefined;
+  /** Reconciled second-opinion state, when the record carries one. */
+  readonly secondOpinion?:
+    | {
+        readonly sourceIds: readonly string[];
+        readonly cleared: boolean;
+        readonly confidence: number;
+        readonly reconciled: boolean;
+      }
+    | undefined;
 }
 
 /** Outstanding and ready consultations for the agent. */
@@ -1335,6 +1352,9 @@ export function consultationAlerts(
   const perSpecialist = (id: string): number =>
     requests.filter((request) => request.specialistId === id).length;
   const shared = (request: ConsultationRecord) => ({
+    specialistId: request.specialistId,
+    specialistLabel: SPECIALISTS[request.specialistId].label,
+    topic: request.topic,
     arrivalDay: request.arrivalDay,
     arrivalYearIndex: request.arrivalYearIndex,
     briefQuality: request.briefQuality,
@@ -1345,6 +1365,21 @@ export function consultationAlerts(
     perSpecialist: perSpecialist(request.specialistId),
     maxPerSpecialist: MAX_CONSULTS_PER_SPECIALIST,
     deadlineDay: request.arrivalDay,
+    ...(request.expiresDay === undefined
+      ? {}
+      : { expiresDay: request.expiresDay }),
+    ...(request.secondOpinion === undefined
+      ? {}
+      : {
+          secondOpinion: {
+            sourceIds: request.secondOpinion.sourceIds ?? [
+              request.secondOpinion.sourceId,
+            ],
+            cleared: request.secondOpinion.cleared,
+            confidence: request.secondOpinion.confidence,
+            reconciled: request.secondOpinion.reconciled === true,
+          },
+        }),
   });
   const pending = requests
     .filter((request) => request.suggestion === undefined)
@@ -1360,6 +1395,7 @@ export function consultationAlerts(
           : `Consult requested from ${request.specialistId}; reply day ${request.arrivalDay}, brief quality ${request.briefQuality}`,
         severity: arrived ? 'medium' : 'low',
         enablingTool,
+        replyState: 'pending',
         ...shared(request),
       };
     });
@@ -1379,6 +1415,7 @@ export function consultationAlerts(
         enablingTool,
         suggestion: request.suggestion,
         confidence: request.confidence,
+        replyState: 'ready',
         ...shared(request),
       };
     });
@@ -1397,6 +1434,7 @@ export function consultationAlerts(
         message: `CONSULT_REPLY_EXPIRED: union-rep advice ${request.id} is stale; rebook before relying on it`,
         severity: 'medium',
         enablingTool: 'manage_consultation action=request',
+        replyState: 'expired',
         ...shared(request),
       }),
     );

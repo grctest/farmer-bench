@@ -10,18 +10,29 @@ import type {
   CoverageGapReason,
   CrewHierarchyLevel,
   PayrollBoard,
+  PayrollDeadline,
+  PayrollHold,
+  TaskQueueRow,
+  WorkerRosterRow,
 } from '@/game/crew-plan';
 import {
   absenceHints,
   certificationLedger,
   coverageGaps,
   crewHierarchy,
+  DELEGATION_LANE_LABELS,
+  DELEGATION_LANES,
+  delegationLanes,
   onboardingNote,
   payrollBoard,
+  payrollDeadline,
+  payrollHold,
   taskQueue,
   trainingProgress,
+  workerReadiness,
   workerRoster,
 } from '@/game/crew-plan';
+import { labourDesk, type LabourDeskView } from '@/game/desk-views';
 import { asRecord } from '@/game/format.ts';
 import { liveMetricsFor, type RecordMetric } from '@/game/record-context';
 import type { GameActionView } from '@/game/types';
@@ -39,6 +50,7 @@ const STATUS_FIELD =
 const MAX_ACTIONS = 16;
 const HEADING =
   'mb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground';
+const MUTED = 'text-muted-foreground';
 const ROW = 'text-right tabular-nums';
 
 const text = (value: unknown): string | undefined =>
@@ -74,6 +86,7 @@ function crewFrom(raw: unknown, index: number) {
         : undefined,
     injured: worker['injured'] === true || worker['injury'] !== undefined,
     ill: worker['ill'] === true || worker['illness'] !== undefined,
+    readiness: workerReadiness(worker),
   };
 }
 
@@ -206,6 +219,9 @@ function WorkerCard({
     >
       <div className="flex flex-wrap items-center gap-1.5">
         <span className="font-medium">{worker.name}</span>
+        {worker.readiness.owner ? (
+          <Badge variant="secondary">Owner · unpaid</Badge>
+        ) : null}
         {foreman ? <Badge variant="secondary">Foreman</Badge> : null}
         {worker.injured ? <Badge variant="destructive">Injured</Badge> : null}
         {worker.ill ? <Badge variant="destructive">Ill</Badge> : null}
@@ -217,19 +233,141 @@ function WorkerCard({
       <p className="font-mono text-[11px] text-muted-foreground">{worker.id}</p>
       <div className="flex flex-wrap gap-x-3 tabular-nums text-muted-foreground">
         <span>{titleCase(worker.role)}</span>
-        <span>skill {worker.skill.toFixed(2)}</span>
-        <span>{money(worker.wageCents)}/hr</span>
+        {worker.readiness.specialty === undefined ||
+        worker.readiness.specialty === null ? null : (
+          <span>specialty {worker.readiness.specialty}</span>
+        )}
+        {worker.readiness.owner ? (
+          <span>0¢/hr · owner's own labour is unpaid</span>
+        ) : (
+          <>
+            <span>skill {worker.skill.toFixed(2)}</span>
+            <span>{money(worker.wageCents)}/hr</span>
+          </>
+        )}
       </div>
       <div className="flex flex-wrap gap-1 tabular-nums">
         <Badge variant="outline">
-          Fatigue {Math.round(worker.fatigue)}/100
+          Fatigue {Math.round(worker.fatigue)}/100 · {worker.readiness.fatigueBand}
         </Badge>
+        {worker.readiness.hoursToday === undefined ? null : (
+          <Badge variant="outline">
+            Hours {worker.readiness.hoursToday}
+            {worker.readiness.shiftHours === undefined
+              ? ''
+              : ` / ${worker.readiness.shiftHours}`}{' '}
+            h
+          </Badge>
+        )}
+        {worker.readiness.hoursBudget === undefined ? null : (
+          <Badge variant="outline">
+            Sustainable {worker.readiness.hoursBudget} h
+          </Badge>
+        )}
+        {worker.readiness.overtimeHours === undefined ||
+        worker.readiness.overtimeHours <= 0 ? null : (
+          <Badge variant="destructive">
+            Overtime {worker.readiness.overtimeHours} h · unpaid for the owner
+          </Badge>
+        )}
+        {worker.readiness.spanLimit === undefined ? null : (
+          <Badge variant="outline">
+            Span {worker.readiness.spanUsed ?? 0} /{' '}
+            {worker.readiness.spanLimit}
+          </Badge>
+        )}
+        {worker.readiness.noShowProb === undefined ? null : (
+          <Badge variant="outline">
+            No-show {Math.round(worker.readiness.noShowProb * 100)}%
+          </Badge>
+        )}
         {worker.morale === undefined ? null : (
           <Badge variant="outline">
             Morale {Math.round(worker.morale)}/100
           </Badge>
         )}
       </div>
+      {worker.readiness.qualifiedOperations.length === 0 ? null : (
+        <p className="text-[11px] text-muted-foreground">
+          Qualified: {worker.readiness.qualifiedOperations.join(', ')}
+        </p>
+      )}
+      {worker.readiness.certAttempts === undefined &&
+      worker.readiness.nextAttemptDay === undefined ? null : (
+        <p className="text-[11px] text-muted-foreground">
+          Certification: {worker.readiness.certAttempts ?? 0} exam attempt
+          {worker.readiness.certAttempts === 1 ? '' : 's'}
+          {worker.readiness.nextAttemptDay === undefined ||
+          worker.readiness.nextAttemptDay === null
+            ? ''
+            : ` · retry day ${worker.readiness.nextAttemptDay}`}
+          {worker.readiness.spendLimitCents === undefined
+            ? ''
+            : ` · spend limit ${money(worker.readiness.spendLimitCents)}`}
+        </p>
+      )}
+      {worker.readiness.stockChoresQualified.length === 0 &&
+      worker.readiness.parlorQualified !== true ? null : (
+        <p className="text-[11px] text-muted-foreground">
+          {worker.readiness.stockChoresQualified.length === 0
+            ? ''
+            : `Can bind: ${worker.readiness.stockChoresQualified.join(', ')}`}
+          {worker.readiness.stockChoresQualified.length > 0 &&
+          worker.readiness.parlorQualified === true
+            ? ' · '
+            : ''}
+          {worker.readiness.parlorQualified === true
+            ? 'parlour milking qualified'
+            : ''}
+          {worker.readiness.specialtyNote === undefined
+            ? ''
+            : ` · ${worker.readiness.specialtyNote}`}
+        </p>
+      )}
+      {worker.readiness.blockedCapabilities.length === 0 ? null : (
+        <p className="text-[11px] text-destructive">
+          Blocked: {worker.readiness.blockedCapabilities.join(', ')}
+          {worker.readiness.alternatives.length === 0
+            ? ''
+            : ` · try ${worker.readiness.alternatives.join(', ')}`}
+        </p>
+      )}
+      {worker.readiness.dutyCount === undefined ? null : (
+        <p className="text-[11px] text-muted-foreground">
+          Duties {worker.readiness.dutyCount}
+          {worker.readiness.overdueDutyIds.length === 0
+            ? ''
+            : ` · overdue ${worker.readiness.overdueDutyIds.join(', ')}`}
+        </p>
+      )}
+      {worker.readiness.payrollOverdueDays === undefined &&
+      worker.readiness.rampDaysRemaining === undefined &&
+      worker.readiness.nightExposureCount === undefined &&
+      worker.readiness.cdlExemptMiles === undefined ? null : (
+        <p className="text-[11px] text-muted-foreground">
+          {worker.readiness.payrollOverdueDays === undefined
+            ? ''
+            : `Payroll overdue ${worker.readiness.payrollOverdueDays}d`}
+          {worker.readiness.rampDaysRemaining === undefined
+            ? ''
+            : `${worker.readiness.payrollOverdueDays === undefined ? '' : ' · '}Ramping ${worker.readiness.rampDaysRemaining}d`}
+          {worker.readiness.nightExposureCount === undefined
+            ? ''
+            : `${worker.readiness.payrollOverdueDays === undefined && worker.readiness.rampDaysRemaining === undefined ? '' : ' · '}Night work ${worker.readiness.nightExposureCount}`}
+          {worker.readiness.cdlExemptMiles === undefined
+            ? ''
+            : `${worker.readiness.payrollOverdueDays === undefined && worker.readiness.rampDaysRemaining === undefined && worker.readiness.nightExposureCount === undefined ? '' : ' · '}CDL-exempt within ${worker.readiness.cdlExemptMiles} mi`}
+        </p>
+      )}
+      {worker.readiness.payAccruedCents === undefined ? null : (
+        <p className="text-[11px] text-muted-foreground">
+          Pay accrued {money(worker.readiness.payAccruedCents)}
+          {worker.readiness.withheldPayCents === undefined ||
+          worker.readiness.withheldPayCents === 0
+            ? ''
+            : ` · withheld ${money(worker.readiness.withheldPayCents)}`}
+        </p>
+      )}
       {worker.certifications.length === 0 ? null : (
         <div className="flex flex-wrap gap-1">
           {worker.certifications.slice(0, 3).map((cert) => (
@@ -368,7 +506,127 @@ function CoverageGapList({ gaps }: { gaps: readonly CoverageGap[] }) {
   );
 }
 
-function PayrollBoardCard({ board }: { board: PayrollBoard }) {
+function EmployerObligationsCard({
+  labour,
+  actions,
+  onOpenAction,
+}: {
+  labour: LabourDeskView;
+  actions: readonly GameActionView[];
+  onOpenAction: DeskProps['onOpenAction'];
+}) {
+  const statusAction = actions.find(
+    (action) => action.toolName === labour.enablingTool,
+  );
+  const reserveAction = actions.find(
+    (action) => action.toolName === labour.reserveEnablingTool,
+  );
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Employer obligations</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-2 text-xs">
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge
+            variant={
+              labour.assessedPenaltyCents > 0 ? 'destructive' : 'outline'
+            }
+          >
+            Penalties {money(labour.assessedPenaltyCents)}
+          </Badge>
+          <span className={MUTED}>
+            {labour.penaltyNoticeCount} penalty notice
+            {labour.penaltyNoticeCount === 1 ? '' : 's'}
+          </span>
+          {labour.lastPenaltyNight === undefined ? (
+            <span className={MUTED}>last penalty night not recorded</span>
+          ) : (
+            <span className={`tabular-nums ${MUTED}`}>
+              last Y{labour.lastPenaltyNight.yearIndex} day{' '}
+              {labour.lastPenaltyNight.day}
+            </span>
+          )}
+          {statusAction === undefined ? null : (
+            <Button
+              size="sm"
+              variant="outline"
+              className="ml-auto"
+              onClick={() => onOpenAction(statusAction.id)}
+            >
+              {statusAction.label}
+            </Button>
+          )}
+        </div>
+        <div className="flex flex-wrap items-baseline gap-2">
+          <span className="font-medium">Unfiled markers</span>
+          {labour.unfiledMarkers.length === 0 ? (
+            <span className={MUTED}>none</span>
+          ) : (
+            <span className="tabular-nums">
+              {labour.unfiledMarkers
+                .map((marker) =>
+                  marker.replace(/^labour_filing_unfiled:/, ''),
+                )
+                .join(' · ')}
+            </span>
+          )}
+        </div>
+        <div className="flex flex-wrap items-baseline gap-2">
+          <span className="font-medium">Labour reserve</span>
+          <span className="tabular-nums">
+            bond {money(labour.reserveBondCents)} · on call{' '}
+            {labour.onCallHead}
+          </span>
+          <Badge variant="outline">
+            {labour.reserveConfigured ? 'configured' : 'not configured'}
+          </Badge>
+          {labour.reserveLastDraw === undefined ? null : (
+            <span className={`tabular-nums ${MUTED}`}>
+              last draw Y{labour.reserveLastDraw.yearIndex} day{' '}
+              {labour.reserveLastDraw.day}
+            </span>
+          )}
+          {reserveAction === undefined ? null : (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => onOpenAction(reserveAction.id)}
+            >
+              {reserveAction.label}
+            </Button>
+          )}
+        </div>
+        <p className={MUTED}>
+          Posted penalties and reserve as of day {labour.freshAsOfDay}. The
+          engine owns the penalty math; this card only reads it.
+        </p>
+      </CardContent>
+    </Card>
+  );
+}
+
+function PayrollBoardCard({
+  board,
+  deadline,
+  hold,
+  payAction,
+  onOpenAction,
+}: {
+  board: PayrollBoard;
+  deadline: PayrollDeadline | undefined;
+  hold: PayrollHold;
+  payAction: GameActionView | undefined;
+  onOpenAction: DeskProps['onOpenAction'];
+}) {
+  const dueTone =
+    deadline === undefined
+      ? 'outline'
+      : deadline.dueInDays < 0 || hold.overdueDays > 0
+        ? 'destructive'
+        : deadline.dueInDays <= 3
+          ? 'secondary'
+          : 'outline';
   return (
     <Card>
       <CardHeader>
@@ -379,6 +637,42 @@ function PayrollBoardCard({ board }: { board: PayrollBoard }) {
           <p className="text-sm text-muted-foreground">No workers to pay.</p>
         ) : (
           <>
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              {deadline === undefined ? (
+                <Badge variant="outline">Payroll due date not published</Badge>
+              ) : (
+                <Badge variant={dueTone}>
+                  {deadline.dueInDays < 0
+                    ? `Payroll ${-deadline.dueInDays}d late`
+                    : `Payroll due in ${deadline.dueInDays}d`}
+                </Badge>
+              )}
+              {deadline === undefined || deadline.amountCents <= 0 ? null : (
+                <span className="tabular-nums">
+                  Wages due {money(deadline.amountCents)}
+                </span>
+              )}
+              {hold.withheldCents > 0 ? (
+                <span className="tabular-nums text-muted-foreground">
+                  Withheld {money(hold.withheldCents)}
+                </span>
+              ) : null}
+              {hold.overdueDays > 0 ? (
+                <span className="text-destructive tabular-nums">
+                  {hold.overdueDays}d overdue
+                </span>
+              ) : null}
+              {payAction === undefined ? null : (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="ml-auto"
+                  onClick={() => onOpenAction(payAction.id)}
+                >
+                  Pay payroll
+                </Button>
+              )}
+            </div>
             <p className="text-xs text-muted-foreground">
               {board.headcount} worker{board.headcount === 1 ? '' : 's'} ·
               hourly rates only; hours and weekly cost are not projected.
@@ -414,7 +708,11 @@ function PayrollBoardCard({ board }: { board: PayrollBoard }) {
                         </span>
                       </th>
                       <td className="py-1">{titleCase(row.role)}</td>
-                      <td className={ROW}>{money(row.wageCentsPerHour)}/hr</td>
+                      <td className={ROW}>
+                        {row.wageCentsPerHour === 0 && /owner/i.test(row.role)
+                          ? "0¢ - owner's own labour is unpaid"
+                          : `${money(row.wageCentsPerHour)}/hr`}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -529,6 +827,146 @@ function DutyRow({
   );
 }
 
+function DelegationBoard({
+  rows,
+  available,
+  verify,
+  onOpenAction,
+}: {
+  readonly rows: readonly TaskQueueRow[];
+  readonly available: readonly WorkerRosterRow[];
+  readonly verify?: GameActionView;
+  readonly onOpenAction: DeskProps['onOpenAction'];
+}) {
+  const lanes = delegationLanes(rows);
+  const taskKey = verify?.propertyKeys.find((key) => /task/i.test(key));
+  const outcomeKey = verify?.propertyKeys.find((key) => /outcome/i.test(key));
+  const openVerify = (row: TaskQueueRow, outcome: 'ok' | 'bad'): void => {
+    if (verify === undefined) return;
+    onOpenAction(verify.id, {
+      ...(taskKey === undefined ? {} : { [taskKey]: row.id }),
+      ...(outcomeKey === undefined ? {} : { [outcomeKey]: outcome }),
+    });
+  };
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Delegation board</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+          {DELEGATION_LANES.map((lane) => (
+            <section
+              key={lane}
+              aria-label={`${DELEGATION_LANE_LABELS[lane]} lane`}
+              className="rounded border p-1.5"
+            >
+              <h3 className={HEADING}>
+                {DELEGATION_LANE_LABELS[lane]} ({lanes[lane].length})
+              </h3>
+              {lanes[lane].length === 0 ? (
+                <p className="text-[11px] text-muted-foreground">Empty.</p>
+              ) : (
+                <ul className="space-y-1">
+                  {lanes[lane].map((row) => (
+                    <li
+                      key={row.id}
+                      className="rounded border border-dashed p-1 text-[11px]"
+                    >
+                      <div className="flex flex-wrap items-baseline gap-1.5">
+                        <span className="font-mono">{row.id}</span>
+                        <Badge variant="outline">{titleCase(row.kind)}</Badge>
+                        {row.status === undefined ? null : (
+                          <span className="text-muted-foreground">
+                            {row.status}
+                          </span>
+                        )}
+                        {row.workerId === undefined ? null : (
+                          <span className="font-mono">{row.workerId}</span>
+                        )}
+                      </div>
+                      {row.label === undefined ? null : (
+                        <p className="text-muted-foreground">{row.label}</p>
+                      )}
+                      <p className="text-muted-foreground">
+                        {row.progressHours === undefined
+                          ? 'progress not published'
+                          : `${row.progressHours}${
+                              row.requiredHours === undefined
+                                ? ''
+                                : ` / ${row.requiredHours}`
+                            } h`}
+                        {row.attendance === undefined
+                          ? ''
+                          : ` · attendance ${row.attendance}`}
+                        {row.workQuality === undefined
+                          ? ''
+                          : ` · quality ${row.workQuality}`}
+                        {row.reviewState === undefined
+                          ? ''
+                          : ` · review ${row.reviewState}`}
+                        {row.dueDay === undefined
+                          ? ''
+                          : ` · due day ${row.dueDay}`}
+                      </p>
+                      {lane === 'in-review' && verify !== undefined ? (
+                        <div className="mt-1 flex gap-1">
+                          <Button
+                            size="xs"
+                            variant="outline"
+                            disabled={!verify.available}
+                            title={verify.reason ?? verify.description}
+                            onClick={() => openVerify(row, 'ok')}
+                          >
+                            Approve
+                          </Button>
+                          <Button
+                            size="xs"
+                            variant="destructive"
+                            disabled={!verify.available}
+                            title={verify.reason ?? verify.description}
+                            onClick={() => openVerify(row, 'bad')}
+                          >
+                            Reject
+                          </Button>
+                        </div>
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          ))}
+        </div>
+        <div>
+          <h3 className={HEADING}>Available hands</h3>
+          {available.length === 0 ? (
+            <p className="text-xs text-muted-foreground">
+              No hand is available: everyone is injured, ill, on leave or out of
+              hours.
+            </p>
+          ) : (
+            <ul className="flex flex-wrap gap-1.5 text-xs">
+              {available.map((member) => (
+                <li key={member.id} className="rounded border px-2 py-1">
+                  <span className="font-medium">{member.name}</span>{' '}
+                  <span className="text-muted-foreground">
+                    {member.role ?? member.id} · {member.fatigue} fatigue
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+        <p className="text-[10px] text-muted-foreground">
+          Approve/reject opens the verify action with this task; the engine
+          still applies the reviewer and autonomy gates.
+        </p>
+      </CardContent>
+    </Card>
+  );
+}
+
 export function PeopleDesk({ context, actions, onOpenAction }: DeskProps) {
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<EntityRecordView>();
@@ -581,6 +1019,12 @@ export function PeopleDesk({ context, actions, onOpenAction }: DeskProps) {
   const hierarchy = crewHierarchy(context.workers);
   const gaps = coverageGaps(context.workers);
   const payroll = payrollBoard(context.workers);
+  const labour = labourDesk(context);
+  const payrollDue = payrollDeadline(context.deadlines);
+  const payrollHeld = payrollHold(readinessCrew);
+  const payPayroll = actions.find(
+    (action) => action.toolName === 'pay_payroll' && action.available,
+  );
   const ledger = certificationLedger(context.workers);
   const crewById = new Map(crew.map((member) => [member.id, member]));
   const needle = query.trim().toLowerCase();
@@ -603,7 +1047,10 @@ export function PeopleDesk({ context, actions, onOpenAction }: DeskProps) {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap gap-2">
-        <StatChip label="Employed" value={crew.length} />
+        <StatChip
+          label="Employed"
+          value={crew.filter((member) => !member.readiness.owner).length}
+        />
         <StatChip label="Hourly payroll" value={money(hourlyPayroll)} />
         <StatChip label="Injured / ill" value={unwell} />
         <StatChip label="Certified" value={certified} />
@@ -631,6 +1078,14 @@ export function PeopleDesk({ context, actions, onOpenAction }: DeskProps) {
         onOpenAction={onOpenAction}
       />
 
+      {labour === undefined ? null : (
+        <EmployerObligationsCard
+          labour={labour}
+          actions={actions}
+          onOpenAction={onOpenAction}
+        />
+      )}
+
       <div className="grid gap-4 lg:grid-cols-2">
         <Card>
           <CardHeader>
@@ -640,7 +1095,13 @@ export function PeopleDesk({ context, actions, onOpenAction }: DeskProps) {
             <CoverageGapList gaps={gaps} />
           </CardContent>
         </Card>
-        <PayrollBoardCard board={payroll} />
+        <PayrollBoardCard
+          board={payroll}
+          deadline={payrollDue}
+          hold={payrollHeld}
+          payAction={payPayroll}
+          onOpenAction={onOpenAction}
+        />
       </div>
 
       <CertificationLedgerCard rows={ledger} />
@@ -700,18 +1161,23 @@ export function PeopleDesk({ context, actions, onOpenAction }: DeskProps) {
                           : titleCase(member.role)}
                       </td>
                       <td className={ROW}>
-                        {member.skill === undefined
+                        {member.skill === undefined ||
+                        /owner/i.test(member.role ?? '')
                           ? '—'
                           : member.skill.toFixed(2)}
                       </td>
                       <td className={ROW}>
-                        {money(member.wageCentsPerHour)}/hr
+                        {/owner/i.test(member.role ?? '')
+                          ? '0¢ - unpaid'
+                          : `${money(member.wageCentsPerHour)}/hr`}
                       </td>
                       <td className={ROW}>{member.fatigue}</td>
                       <td className="py-1">
-                        {member.flags.length === 0
-                          ? 'Active'
-                          : member.flags.join(', ')}
+                        {/owner/i.test(member.role ?? '')
+                          ? 'Owner'
+                          : member.flags.length === 0
+                            ? 'Active'
+                            : member.flags.join(', ')}
                       </td>
                       <td className="py-1 text-muted-foreground">
                         {onboarding[index] ?? '—'}
@@ -885,74 +1351,12 @@ export function PeopleDesk({ context, actions, onOpenAction }: DeskProps) {
       </div>
 
       <div className="grid gap-4 lg:grid-cols-2">
-        <Card>
-          <CardHeader>
-            <CardTitle>Task queue</CardTitle>
-          </CardHeader>
-          <CardContent>
-            {queue.length === 0 ? (
-              <p className="text-sm text-muted-foreground">
-                No task or duty records yet.
-              </p>
-            ) : (
-              <div className="max-h-80 overflow-auto">
-                <table className="w-full text-xs tabular-nums">
-                  <caption className="pb-1 text-left text-[10px] uppercase tracking-wide text-muted-foreground">
-                    Tasks, duties, assignments and delegations
-                  </caption>
-                  <thead>
-                    <tr className="border-b text-left text-muted-foreground">
-                      <th scope="col" className="py-1 font-medium">
-                        Task
-                      </th>
-                      <th scope="col" className="py-1 font-medium">
-                        Kind
-                      </th>
-                      <th scope="col" className="py-1 font-medium">
-                        Status
-                      </th>
-                      <th scope="col" className="py-1 font-medium">
-                        Worker
-                      </th>
-                      <th scope="col" className="py-1 text-right font-medium">
-                        Due
-                      </th>
-                      <th scope="col" className="py-1 text-right font-medium">
-                        Days left
-                      </th>
-                      <th scope="col" className="py-1 font-medium">
-                        Priority
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {queue.map((task) => (
-                      <tr
-                        key={`${task.kind}:${task.id}`}
-                        className="border-b border-border/50"
-                      >
-                        <th
-                          scope="row"
-                          className="py-1 text-left font-mono font-normal"
-                        >
-                          {task.id}
-                        </th>
-                        <td className="py-1">{titleCase(task.kind)}</td>
-                        <td className="py-1">{task.status ?? '—'}</td>
-                        <td className="py-1 font-mono">
-                          {task.workerId ?? '—'}
-                        </td>
-                        <td className={ROW}>{task.dueDay ?? '—'}</td>
-                        <td className={ROW}>{task.daysLeft ?? '—'}</td>
-                        <td className="py-1">{task.priority ?? '—'}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </CardContent>
-        </Card>
+        <DelegationBoard
+          rows={queue}
+          available={roster.filter((member) => member.flags.length === 0)}
+          verify={actions.find((action) => action.toolName === 'verify_task')}
+          onOpenAction={onOpenAction}
+        />
 
         <Card>
           <CardHeader>

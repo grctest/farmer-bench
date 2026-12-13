@@ -13,6 +13,7 @@ import {
   buyAutomationAsset,
   installedSecurityCameras,
   isAutomationAssetKind,
+  scaleForAsset,
   sellAutomationAsset,
   serviceAutomationAsset,
 } from '../../engine/automation-assets.ts';
@@ -682,17 +683,28 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
         if (!isAutomationAssetKind(kind)) {
           return { state, code: 'UNKNOWN_PRODUCT', data: { kind } };
         }
+        const linkedId = stringArgAny(input, 'linkedId') || undefined;
+        const profile = AUTOMATION_ASSET_PROFILES[kind];
         const result = buyAutomationAsset(
           state,
           kind,
-          stringArgAny(input, 'linkedId') || undefined,
+          linkedId,
           state.clock,
         );
         return result.ok
           ? {
               state: result.state,
               code: 'OK',
-              data: { costCents: result.costCents },
+              data: {
+                costCents: result.costCents,
+                assetKind: kind,
+                capitalCents: profile.capitalCents,
+                annualMaintenanceCents: profile.annualMaintenanceCents,
+                powerKw: profile.powerKw,
+                hoursSavedPerDay: profile.hoursSavedPerDay,
+                hoursStillRequiredPerDay:
+                  profile.labourHoursStillRequiredPerDay,
+              },
             }
           : {
               state,
@@ -704,11 +716,15 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
                   : result.code,
               data: {
                 kind,
+                reason: result.code,
+                capitalCents: profile.capitalCents,
+                annualMaintenanceCents: profile.annualMaintenanceCents,
+                powerKw: profile.powerKw,
+                minScale: profile.minScale,
+                scaleBasis: profile.scaleBasis,
+                currentScale: scaleForAsset(state, kind, linkedId),
                 ...(result.code === 'ALREADY_INSTALLED'
-                  ? {
-                      reason: 'ALREADY_INSTALLED',
-                      enablingTool: 'get_automation_status',
-                    }
+                  ? { enablingTool: 'get_automation_status' }
                   : {}),
               },
             };
@@ -729,14 +745,40 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
       }),
       invoke: (state, args) => {
         const assetId = stringArgAny(asRecord(args), 'assetId', 'asset_id');
+        const asset = (
+          state.extendedSystems?.automationAssets?.assets ?? []
+        ).find((candidate) => candidate.id === assetId);
+        const profile =
+          asset === undefined
+            ? undefined
+            : AUTOMATION_ASSET_PROFILES[asset.kind];
         const result = sellAutomationAsset(state, assetId, state.clock);
         return result.ok
           ? {
               state: result.state,
               code: 'OK',
-              data: { assetId, proceedsCents: result.costCents },
+              data: {
+                assetId,
+                proceedsCents: result.costCents,
+                ...(asset === undefined ? {} : { assetKind: asset.kind }),
+                ...(asset === undefined
+                  ? {}
+                  : { conditionPct: asset.conditionPct }),
+                ...(profile === undefined
+                  ? {}
+                  : { capitalCents: profile.capitalCents }),
+              },
             }
-          : { state, code: result.code, data: { assetId } };
+          : {
+              state,
+              code: result.code,
+              data: {
+                assetId,
+                ...(asset === undefined
+                  ? { reason: 'UNKNOWN_ASSET' }
+                  : { reason: result.code }),
+              },
+            };
       },
     },
   },
@@ -755,11 +797,22 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
         const asset = (
           state.extendedSystems?.automationAssets?.assets ?? []
         ).find((candidate) => candidate.id === assetId);
+        const annualMaintenanceCents =
+          asset === undefined
+            ? undefined
+            : AUTOMATION_ASSET_PROFILES[asset.kind]?.annualMaintenanceCents;
         if (asset !== undefined && asset.conditionPct >= 100) {
           return {
             state,
             code: 'PRECONDITION_FAILED',
-            data: { assetId, reason: 'NO_REPAIR_NEEDED' },
+            data: {
+              assetId,
+              reason: 'NO_REPAIR_NEEDED',
+              conditionPct: asset.conditionPct,
+              ...(annualMaintenanceCents === undefined
+                ? {}
+                : { annualMaintenanceCents }),
+            },
           };
         }
         const result = serviceAutomationAsset(state, assetId, state.clock);
@@ -767,9 +820,20 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
           ? {
               state: result.state,
               code: 'OK',
-              data: { costCents: result.costCents },
+              data: {
+                assetId,
+                costCents: result.costCents,
+                ...(asset === undefined
+                  ? {}
+                  : { conditionBefore: asset.conditionPct }),
+                conditionAfter: 100,
+                serviceDueThresholdPct: AUTOMATION_SERVICE_DUE_CONDITION_PCT,
+                ...(annualMaintenanceCents === undefined
+                  ? {}
+                  : { annualMaintenanceCents }),
+              },
             }
-          : { state, code: result.code, data: {} };
+          : { state, code: result.code, data: { assetId } };
       },
     },
   },

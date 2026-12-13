@@ -6,7 +6,7 @@ import {
   type ProviderPreflight,
   type ProviderRequest,
   type ProviderResponse,
-  promptFingerprint,
+  requestFingerprint,
 } from './types.ts';
 
 // @lat: [[providers#Providers#Adapters]]
@@ -37,7 +37,7 @@ export class MockProvider implements ProviderAdapter {
       latencyMs: 0,
       finishReason: 'stop',
       toolCalls: [],
-      promptFingerprint: promptFingerprint(request.prompt),
+      promptFingerprint: requestFingerprint(request),
     };
   }
 

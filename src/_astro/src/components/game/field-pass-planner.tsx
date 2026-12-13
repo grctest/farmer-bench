@@ -207,9 +207,9 @@ export function FieldPassPlanner({
   onOpen?: (id: string, prefill: Record<string, unknown>) => void;
 }) {
   const rows = fields.map(asRecord);
-  const stones = rows
-    .map(stoneSurvey)
-    .filter((survey) => survey.verdict !== 'unknown');
+  // A field without a survey still gets a row: hiding it made the planner
+  // look complete while a field was silently missing.
+  const stones = rows.map(stoneSurvey);
   const weeds = rows
     .map(weedPassPlan)
     .filter(

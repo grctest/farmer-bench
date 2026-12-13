@@ -97,6 +97,30 @@ export function SeasonRecap({
           />
         </section>
 
+        <section aria-labelledby="season-recap-weather" className="mt-4">
+          <h3 id="season-recap-weather" className={SECTION_HEADING}>
+            Weather and environment
+          </h3>
+          <Rows rows={recap.weather} />
+        </section>
+
+        <section aria-labelledby="season-recap-inputs" className="mt-4">
+          <h3 id="season-recap-inputs" className={SECTION_HEADING}>
+            Inputs and water
+          </h3>
+          <Rows rows={recap.inputs} />
+        </section>
+
+        <section aria-labelledby="season-recap-spatial" className="mt-4">
+          <h3 id="season-recap-spatial" className={SECTION_HEADING}>
+            Spatial evidence
+          </h3>
+          <p className="text-xs text-muted-foreground">
+            Pass, fail or unavailable - a missing value is not a pass.
+          </p>
+          <Rows rows={recap.spatial} />
+        </section>
+
         <section aria-labelledby="season-recap-settled" className="mt-4">
           <h3 id="season-recap-settled" className={SECTION_HEADING}>
             Money · settled

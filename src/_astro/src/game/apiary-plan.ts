@@ -1,0 +1,574 @@
+import type { TurnContext } from '@/api/types.ts';
+import { asRecord } from './format';
+import { type HealthBand, healthBand } from './view-model';
+
+export type HiveTone = 'info' | 'success' | 'warning' | 'danger' | 'muted';
+
+export interface BloomWindow {
+  readonly startDay: number;
+  readonly endDay: number;
+  readonly active: boolean;
+}
+
+export interface NectarWindowReadout {
+  readonly bloomActive: boolean;
+  readonly cutBlackoutUntilDay: number | null;
+  readonly basis?: string;
+}
+
+export interface DriftGeometryReadout {
+  readonly placement: string | null;
+  readonly nearestTargetDistanceKm: number | null;
+  readonly exposureFactor: number;
+  readonly basis?: string;
+}
+
+export interface MiteDynamicsReadout {
+  readonly accumulatedMiteGrowth?: number;
+  readonly predictedThresholdDay: number | null;
+  readonly treatmentWindowOpen: boolean;
+  readonly withdrawalUntilTick: number | null;
+}
+
+export interface HoldCountdownReadout {
+  readonly holdUntilTick: number | null;
+  readonly ticksRemaining: number | null;
+}
+
+export interface ApiaryHive {
+  readonly colonyId: string;
+  readonly healthPct?: number;
+  readonly healthBand?: HealthBand;
+  readonly population?: number;
+  readonly honeyKg?: number;
+  readonly miteLevel?: number;
+  readonly varroaSeasonFactor?: number;
+  readonly queenStatus?: string;
+  readonly feedEtaTicks?: number;
+  readonly withdrawalActive: boolean;
+  readonly buyerStanding?: string;
+  readonly placement?: string;
+  readonly inBloom: boolean;
+  readonly forageIndex?: number;
+  readonly waterL?: number;
+  readonly waterStressed: boolean;
+  readonly smokeTaintPct?: number;
+  readonly sitingHazardFactor?: number;
+  readonly driftExposureFactor?: number;
+  readonly storedGrade?: string;
+  readonly storageLossPct?: number;
+  readonly storageTempC?: number;
+  readonly storageHumidityPct?: number;
+  readonly winterRisk?: string;
+  readonly splitReady: boolean;
+  readonly splitBlockers: readonly string[];
+  readonly starvationTicks?: number;
+  readonly syrupReserveKg?: number;
+  readonly winterFeedDeficitKg?: number;
+  readonly springSurvivors?: number;
+  readonly bloomOverlapDays?: number;
+  readonly deliveryBasis?: string;
+  readonly settlementRisk?: string;
+  readonly hold?: HoldCountdownReadout;
+  readonly taintGrade?: string | null;
+  readonly mite?: MiteDynamicsReadout;
+  readonly nectarWindow?: NectarWindowReadout;
+  readonly drift?: DriftGeometryReadout;
+  readonly bloomCalendar: readonly BloomWindow[];
+}
+
+export interface HiveNeed {
+  readonly id: string;
+  readonly label: string;
+  readonly tone: HiveTone;
+  readonly rank: number;
+}
+
+export interface ApiarySummary {
+  readonly hives: number;
+  readonly inBloom: number;
+  readonly honeyKg: number;
+  readonly withdrawals: number;
+  readonly waterStressed: number;
+  readonly needsAttention: number;
+  readonly winterHighRisk: number;
+  readonly forageMeanPct?: number;
+}
+
+export interface FieldBloomRow {
+  readonly fieldId: string;
+  readonly cropId?: string;
+  readonly bloomActive: boolean;
+  readonly cutBlackoutUntilDay: number | null;
+  readonly blackoutDaysLeft?: number;
+  readonly basis?: string;
+}
+
+export interface ForageWeather {
+  readonly tMaxC?: number;
+  readonly tMinC?: number;
+  readonly windMs?: number;
+  readonly precipMm?: number;
+  readonly relativeHumidityPct?: number;
+  readonly smokeIndex?: number;
+}
+
+export interface PollinationRow {
+  readonly colonyId: string;
+  readonly bloomOverlapDays?: number;
+  readonly deliveryBasis?: string;
+  readonly settlementRisk?: string;
+}
+
+export const TICKS_PER_DAY = 4;
+
+const RANK: Readonly<Record<HiveTone, number>> = {
+  danger: 3,
+  warning: 2,
+  info: 1,
+  success: 0,
+  muted: 0,
+};
+
+function num(record: Record<string, unknown>, key: string): number | undefined {
+  const value = record[key];
+  return typeof value === 'number' && Number.isFinite(value)
+    ? value
+    : undefined;
+}
+
+function str(record: Record<string, unknown>, key: string): string | undefined {
+  const value = record[key];
+  return typeof value === 'string' && value.length > 0 ? value : undefined;
+}
+
+function bool(record: Record<string, unknown>, key: string): boolean {
+  return record[key] === true;
+}
+
+function records(value: unknown): Record<string, unknown>[] {
+  return Array.isArray(value)
+    ? value
+        .filter((entry) => typeof entry === 'object' && entry !== null)
+        .map((entry) => entry as Record<string, unknown>)
+    : [];
+}
+
+function hiveRows(source: unknown): Record<string, unknown>[] {
+  if (Array.isArray(source)) return records(source);
+  const record = asRecord(source);
+  for (const key of ['hives', 'colonies', 'apiary']) {
+    const rows = records(record[key]);
+    if (rows.length > 0) return rows;
+  }
+  return [];
+}
+
+function bloomWindowsOf(record: Record<string, unknown>): BloomWindow[] {
+  return records(record['bloomCalendar']).flatMap((entry) => {
+    const startDay = num(entry, 'startDay');
+    const endDay = num(entry, 'endDay');
+    if (startDay === undefined || endDay === undefined) return [];
+    return [{ startDay, endDay, active: bool(entry, 'active') }];
+  });
+}
+
+function nectarWindowOf(
+  record: Record<string, unknown>,
+): NectarWindowReadout | undefined {
+  const raw = asRecord(record['nectarWindow']);
+  if (Object.keys(raw).length === 0) return undefined;
+  const until = num(raw, 'cutBlackoutUntilDay');
+  return {
+    bloomActive: bool(raw, 'bloomActive'),
+    cutBlackoutUntilDay: until ?? null,
+    ...(str(raw, 'basis') === undefined ? {} : { basis: str(raw, 'basis') }),
+  };
+}
+
+function driftOf(
+  record: Record<string, unknown>,
+): DriftGeometryReadout | undefined {
+  const raw = asRecord(record['driftGeometry']);
+  if (Object.keys(raw).length === 0) return undefined;
+  const placement = str(raw, 'placement');
+  const nearest = num(raw, 'nearestTargetDistanceKm');
+  return {
+    placement: placement ?? null,
+    nearestTargetDistanceKm: nearest ?? null,
+    exposureFactor: num(raw, 'exposureFactor') ?? 1,
+    ...(str(raw, 'basis') === undefined ? {} : { basis: str(raw, 'basis') }),
+  };
+}
+
+function miteOf(
+  record: Record<string, unknown>,
+): MiteDynamicsReadout | undefined {
+  const raw = asRecord(record['miteDynamics']);
+  if (Object.keys(raw).length === 0) return undefined;
+  return {
+    ...(num(raw, 'accumulatedMiteGrowth') === undefined
+      ? {}
+      : { accumulatedMiteGrowth: num(raw, 'accumulatedMiteGrowth') }),
+    predictedThresholdDay: num(raw, 'predictedThresholdDay') ?? null,
+    treatmentWindowOpen: bool(raw, 'treatmentWindowOpen'),
+    withdrawalUntilTick: num(raw, 'withdrawalUntilTick') ?? null,
+  };
+}
+
+function holdOf(
+  record: Record<string, unknown>,
+): HoldCountdownReadout | undefined {
+  const raw = asRecord(record['holdCountdown']);
+  if (Object.keys(raw).length === 0) return undefined;
+  return {
+    holdUntilTick: num(raw, 'holdUntilTick') ?? null,
+    ticksRemaining: num(raw, 'ticksRemaining') ?? null,
+  };
+}
+
+function parseHive(record: Record<string, unknown>): ApiaryHive | undefined {
+  const colonyId = str(record, 'colonyId') ?? str(record, 'id');
+  if (colonyId === undefined) return undefined;
+  const healthPct = num(record, 'healthPct');
+  const taint = asRecord(record['taintReadout']);
+  const taintGrade =
+    typeof taint['grade'] === 'string'
+      ? taint['grade']
+      : taint['grade'] === null
+        ? null
+        : undefined;
+  return {
+    colonyId,
+    ...(healthPct === undefined ? {} : { healthPct }),
+    ...(healthBand(healthPct) === undefined
+      ? {}
+      : { healthBand: healthBand(healthPct) }),
+    ...(num(record, 'population') === undefined
+      ? {}
+      : { population: num(record, 'population') }),
+    ...(num(record, 'honeyKg') === undefined
+      ? {}
+      : { honeyKg: num(record, 'honeyKg') }),
+    ...(num(record, 'miteLevel') === undefined
+      ? {}
+      : { miteLevel: num(record, 'miteLevel') }),
+    ...(num(record, 'varroaSeasonFactor') === undefined
+      ? {}
+      : { varroaSeasonFactor: num(record, 'varroaSeasonFactor') }),
+    ...(str(record, 'queenStatus') === undefined
+      ? {}
+      : { queenStatus: str(record, 'queenStatus') }),
+    ...(num(record, 'feedEtaTicks') === undefined
+      ? {}
+      : { feedEtaTicks: num(record, 'feedEtaTicks') }),
+    withdrawalActive: bool(record, 'withdrawalActive'),
+    ...(str(record, 'buyerStanding') === undefined
+      ? {}
+      : { buyerStanding: str(record, 'buyerStanding') }),
+    ...(str(record, 'placement') === undefined
+      ? {}
+      : { placement: str(record, 'placement') }),
+    inBloom: bool(record, 'inBloom'),
+    ...(num(record, 'forageIndex') === undefined
+      ? {}
+      : { forageIndex: num(record, 'forageIndex') }),
+    ...(num(record, 'waterL') === undefined
+      ? {}
+      : { waterL: num(record, 'waterL') }),
+    waterStressed: bool(record, 'waterStressed'),
+    ...(num(record, 'smokeTaintPct') === undefined
+      ? {}
+      : { smokeTaintPct: num(record, 'smokeTaintPct') }),
+    ...(num(record, 'sitingHazardFactor') === undefined
+      ? {}
+      : { sitingHazardFactor: num(record, 'sitingHazardFactor') }),
+    ...(num(record, 'driftExposureFactor') === undefined
+      ? {}
+      : { driftExposureFactor: num(record, 'driftExposureFactor') }),
+    ...(str(record, 'storedGrade') === undefined
+      ? {}
+      : { storedGrade: str(record, 'storedGrade') }),
+    ...(num(record, 'storageLossPct') === undefined
+      ? {}
+      : { storageLossPct: num(record, 'storageLossPct') }),
+    ...(num(record, 'storageTempC') === undefined
+      ? {}
+      : { storageTempC: num(record, 'storageTempC') }),
+    ...(num(record, 'storageHumidityPct') === undefined
+      ? {}
+      : { storageHumidityPct: num(record, 'storageHumidityPct') }),
+    ...(str(record, 'winterRisk') === undefined
+      ? {}
+      : { winterRisk: str(record, 'winterRisk') }),
+    splitReady: bool(record, 'splitReady'),
+    splitBlockers: Array.isArray(record['splitBlockers'])
+      ? record['splitBlockers']
+          .filter((entry): entry is string => typeof entry === 'string')
+          .slice(0, 8)
+      : [],
+    ...(num(record, 'starvationTicks') === undefined
+      ? {}
+      : { starvationTicks: num(record, 'starvationTicks') }),
+    ...(num(record, 'syrupReserveKg') === undefined
+      ? {}
+      : { syrupReserveKg: num(record, 'syrupReserveKg') }),
+    ...(num(record, 'winterFeedDeficitKg') === undefined
+      ? {}
+      : { winterFeedDeficitKg: num(record, 'winterFeedDeficitKg') }),
+    ...(num(record, 'springSurvivors') === undefined
+      ? {}
+      : { springSurvivors: num(record, 'springSurvivors') }),
+    ...(num(record, 'bloomOverlapDays') === undefined
+      ? {}
+      : { bloomOverlapDays: num(record, 'bloomOverlapDays') }),
+    ...(str(record, 'deliveryBasis') === undefined
+      ? {}
+      : { deliveryBasis: str(record, 'deliveryBasis') }),
+    ...(str(record, 'settlementRisk') === undefined
+      ? {}
+      : { settlementRisk: str(record, 'settlementRisk') }),
+    ...(holdOf(record) === undefined ? {} : { hold: holdOf(record) }),
+    ...(taintGrade === undefined ? {} : { taintGrade }),
+    ...(miteOf(record) === undefined ? {} : { mite: miteOf(record) }),
+    ...(nectarWindowOf(record) === undefined
+      ? {}
+      : { nectarWindow: nectarWindowOf(record) }),
+    ...(driftOf(record) === undefined ? {} : { drift: driftOf(record) }),
+    bloomCalendar: bloomWindowsOf(record),
+  };
+}
+
+export function apiaryHives(context: TurnContext | undefined): ApiaryHive[] {
+  return hiveRows(context?.desks?.apiary)
+    .map(parseHive)
+    .filter((hive): hive is ApiaryHive => hive !== undefined)
+    .sort((left, right) => left.colonyId.localeCompare(right.colonyId));
+}
+
+export function ticksToDays(ticks: number): number {
+  return Math.round((ticks / TICKS_PER_DAY) * 10) / 10;
+}
+
+export function hiveNeeds(hive: ApiaryHive): HiveNeed[] {
+  const needs: HiveNeed[] = [];
+  const push = (id: string, label: string, tone: HiveTone): void => {
+    needs.push({ id, label, tone, rank: RANK[tone] });
+  };
+  if ((hive.starvationTicks ?? 0) > 0) {
+    push(
+      'starvation',
+      `Starving · ${hive.starvationTicks ?? 0} ticks without forage`,
+      'danger',
+    );
+  }
+  if ((hive.winterFeedDeficitKg ?? 0) > 0) {
+    push(
+      'winter-feed',
+      `Winter feed short ${hive.winterFeedDeficitKg ?? 0} kg`,
+      'warning',
+    );
+  }
+  const holdTicks = hive.hold?.ticksRemaining;
+  const holdDays =
+    holdTicks === undefined || holdTicks === null
+      ? undefined
+      : ticksToDays(holdTicks);
+  if (hive.withdrawalActive || (hive.hold?.ticksRemaining ?? 0) > 0) {
+    push(
+      'withdrawal',
+      holdDays === undefined
+        ? 'Treatment withdrawal'
+        : `Treatment withdrawal · ${holdDays} days left`,
+      'warning',
+    );
+  }
+  if (hive.waterStressed) push('water', 'Water stressed', 'warning');
+  if (hive.mite?.treatmentWindowOpen === true) {
+    push('mite-window', 'Varroa treatment window open', 'warning');
+  }
+  if (hive.winterRisk === 'high') {
+    push('winter-high', 'Winter risk high', 'warning');
+  } else if (hive.winterRisk === 'medium') {
+    push('winter-medium', 'Winter risk medium', 'info');
+  }
+  if (hive.healthBand === 'critical') {
+    push('health-critical', `Health ${hive.healthPct ?? 0}%`, 'danger');
+  } else if (hive.healthBand === 'poor') {
+    push('health-poor', `Health ${hive.healthPct ?? 0}%`, 'warning');
+  }
+  if (hive.queenStatus !== undefined && hive.queenStatus !== 'queenright') {
+    push('queen', `Queen: ${hive.queenStatus}`, 'danger');
+  }
+  if (hive.feedEtaTicks !== undefined && hive.feedEtaTicks <= 0) {
+    push('feed-empty', 'Feed exhausted', 'danger');
+  }
+  if (hive.splitReady) push('split', 'Split ready', 'info');
+  return needs.sort((left, right) => right.rank - left.rank);
+}
+
+export function hiveNeedRank(hive: ApiaryHive): number {
+  return hiveNeeds(hive).reduce((top, need) => Math.max(top, need.rank), 0);
+}
+
+export function apiarySummary(hives: readonly ApiaryHive[]): ApiarySummary {
+  const honeyKg =
+    Math.round(
+      hives.reduce((total, hive) => total + (hive.honeyKg ?? 0), 0) * 10,
+    ) / 10;
+  const forageValues = hives.flatMap((hive) =>
+    hive.forageIndex === undefined ? [] : [hive.forageIndex],
+  );
+  const forageMeanPct =
+    forageValues.length === 0
+      ? undefined
+      : Math.round(
+          (forageValues.reduce((sum, value) => sum + value, 0) /
+            forageValues.length) *
+            100,
+        );
+  return {
+    hives: hives.length,
+    inBloom: hives.filter((hive) => hive.inBloom).length,
+    honeyKg,
+    withdrawals: hives.filter(
+      (hive) => hive.withdrawalActive || (hive.hold?.ticksRemaining ?? 0) > 0,
+    ).length,
+    waterStressed: hives.filter((hive) => hive.waterStressed).length,
+    needsAttention: hives.filter((hive) => hiveNeedRank(hive) >= 2).length,
+    winterHighRisk: hives.filter((hive) => hive.winterRisk === 'high').length,
+    ...(forageMeanPct === undefined ? {} : { forageMeanPct }),
+  };
+}
+
+export function bloomWindows(hives: readonly ApiaryHive[]): BloomWindow[] {
+  const seen = new Set<string>();
+  const windows: BloomWindow[] = [];
+  for (const hive of hives) {
+    for (const window of hive.bloomCalendar) {
+      const key = `${window.startDay}-${window.endDay}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      windows.push(window);
+    }
+  }
+  return windows.sort((left, right) => left.startDay - right.startDay);
+}
+
+export function nextBloomWindow(
+  windows: readonly BloomWindow[],
+  today: number,
+): BloomWindow | undefined {
+  return windows
+    .filter((window) => window.endDay >= today && !window.active)
+    .sort((left, right) => left.startDay - right.startDay)[0];
+}
+
+function fieldIdOf(record: Record<string, unknown>, index: number): string {
+  for (const key of ['id', 'fieldId', 'field_id']) {
+    const value = record[key];
+    if (typeof value === 'string' && value.length > 0) return value;
+  }
+  return `field-${index + 1}`;
+}
+
+function cropOf(record: Record<string, unknown>): string | undefined {
+  for (const key of ['cropId', 'crop', 'cropName']) {
+    const value = record[key];
+    if (typeof value === 'string' && value.length > 0) return value;
+  }
+  const crop = asRecord(record['crop']);
+  return typeof crop['id'] === 'string' ? crop['id'] : undefined;
+}
+
+export function fieldBloomRows(
+  context: TurnContext | undefined,
+): FieldBloomRow[] {
+  const today = context?.session.day;
+  return (context?.fields ?? []).flatMap((raw, index) => {
+    const record = asRecord(raw);
+    const window = asRecord(record['nectarWindow']);
+    if (Object.keys(window).length === 0) return [];
+    const until = num(window, 'cutBlackoutUntilDay');
+    return [
+      {
+        fieldId: fieldIdOf(record, index),
+        ...(cropOf(record) === undefined ? {} : { cropId: cropOf(record) }),
+        bloomActive: bool(window, 'bloomActive'),
+        cutBlackoutUntilDay: until ?? null,
+        ...(until === undefined || today === undefined
+          ? {}
+          : { blackoutDaysLeft: Math.max(0, until - today) }),
+        ...(str(window, 'basis') === undefined
+          ? {}
+          : { basis: str(window, 'basis') }),
+      },
+    ];
+  });
+}
+
+export function forageWeather(context: TurnContext | undefined): ForageWeather {
+  const today = asRecord(context?.weather.today);
+  const pick = (key: string): number | undefined => num(today, key);
+  return {
+    ...(pick('tMaxC') === undefined ? {} : { tMaxC: pick('tMaxC') }),
+    ...(pick('tMinC') === undefined ? {} : { tMinC: pick('tMinC') }),
+    ...(pick('windMs') === undefined ? {} : { windMs: pick('windMs') }),
+    ...(pick('precipMm') === undefined ? {} : { precipMm: pick('precipMm') }),
+    ...(pick('relativeHumidityPct') === undefined
+      ? {}
+      : { relativeHumidityPct: pick('relativeHumidityPct') }),
+    ...(pick('smokeIndex') === undefined
+      ? {}
+      : { smokeIndex: pick('smokeIndex') }),
+  };
+}
+
+export function pollinationRows(
+  hives: readonly ApiaryHive[],
+): PollinationRow[] {
+  return hives.flatMap((hive) => {
+    if (
+      hive.bloomOverlapDays === undefined &&
+      hive.deliveryBasis === undefined &&
+      hive.settlementRisk === undefined
+    ) {
+      return [];
+    }
+    return [
+      {
+        colonyId: hive.colonyId,
+        ...(hive.bloomOverlapDays === undefined
+          ? {}
+          : { bloomOverlapDays: hive.bloomOverlapDays }),
+        ...(hive.deliveryBasis === undefined
+          ? {}
+          : { deliveryBasis: hive.deliveryBasis }),
+        ...(hive.settlementRisk === undefined
+          ? {}
+          : { settlementRisk: hive.settlementRisk }),
+      },
+    ];
+  });
+}
+
+export function foragePct(hive: ApiaryHive): number | undefined {
+  return hive.forageIndex === undefined
+    ? undefined
+    : Math.round(hive.forageIndex * 100);
+}
+
+export function hiveTone(hive: ApiaryHive): HiveTone {
+  const rank = hiveNeedRank(hive);
+  if (rank >= 3) return 'danger';
+  if (rank === 2) return 'warning';
+  if (rank === 1) return 'info';
+  return 'success';
+}
+
+export function winterRiskTone(band: string | undefined): HiveTone {
+  if (band === 'high') return 'danger';
+  if (band === 'medium') return 'warning';
+  if (band === 'low') return 'success';
+  return 'muted';
+}

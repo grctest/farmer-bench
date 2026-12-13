@@ -670,3 +670,139 @@ export function adjustedRiskRate(
     baseRate,
   );
 }
+
+/** A held knowledge flag as the town board and flag shelf show it. */
+export interface KnowledgeFlagReadout {
+  readonly flagId: string;
+  /** Event that grants the flag, when the published catalogue lists one. */
+  readonly sourceEventId: string | null;
+  /** Published fractional reduction, or null when the flag is not in the table. */
+  readonly reduction: number | null;
+  /**
+   * The engine consumer that reads the reduction today. Knowledge flags
+   * tighten advice fidelity; no field risk rate is adjusted by them.
+   */
+  readonly appliesTo: 'advice-fidelity';
+  /** Flags are permanent today; null states that no expiry is modelled. */
+  readonly expiresAt: null;
+  readonly enablingTool: 'attend_event';
+}
+
+/** Projects one held flag from the published tables; never invents an effect. */
+export function knowledgeFlagReadout(flagId: string): KnowledgeFlagReadout {
+  const offer = FARM_EVENT_OFFERS.find((entry) => entry.flagId === flagId);
+  const reduction = KNOWLEDGE_FLAG_REDUCTION[flagId];
+  return {
+    flagId,
+    sourceEventId: offer?.eventId ?? null,
+    reduction: reduction ?? null,
+    appliesTo: 'advice-fidelity',
+    expiresAt: null,
+    enablingTool: 'attend_event',
+  };
+}
+
+/** Projects every held flag in the order the farm earned it. */
+export function knowledgeFlagReadouts(
+  flagIds: readonly string[],
+): KnowledgeFlagReadout[] {
+  return flagIds.map(knowledgeFlagReadout);
+}
+
+/** An event offer as the town board shows it, with the held-flag state. */
+export interface EventOfferReadout {
+  readonly eventId: string;
+  readonly phase: string;
+  readonly ownerHours: number;
+  readonly feeCents: number;
+  readonly flagId: string | null;
+  /** Published reduction the granted flag carries, when one is listed. */
+  readonly flagReduction: number | null;
+  readonly alreadyAttended: boolean;
+  readonly enablingTool: 'attend_event';
+}
+
+/** Projects the published event calendar; attendance is read from held flags. */
+export function eventOfferReadouts(
+  heldFlags: readonly string[],
+): EventOfferReadout[] {
+  const held = new Set(heldFlags);
+  return FARM_EVENT_OFFERS.map((offer) => ({
+    eventId: offer.eventId,
+    phase: offer.phase,
+    ownerHours: offer.ownerHours,
+    feeCents: offer.feeCents,
+    flagId: offer.flagId,
+    flagReduction:
+      offer.flagId === null
+        ? null
+        : (KNOWLEDGE_FLAG_REDUCTION[offer.flagId] ?? null),
+    alreadyAttended: offer.flagId !== null && held.has(offer.flagId),
+    enablingTool: 'attend_event',
+  }));
+}
+
+/**
+ * A rumour row for the town board.
+ *
+ * It carries the published trust metadata only: the tag's reliability band and
+ * the claim itself. It never carries the seeded draw or a realized outcome, so
+ * the board cannot be read as a truth meter.
+ */
+export interface TownBoardRumour {
+  readonly id: string;
+  readonly tag: RumourTag;
+  readonly sourceTag: string;
+  /** Published reliability band for the tag, 0-1. */
+  readonly reliability: number;
+  /** Alias of `reliability` naming it as the calibrated trust field. */
+  readonly calibratedReliability: number;
+  /** The band is a published tag prior, not a measured hit rate. */
+  readonly reliabilityBasis: 'published-tag-band';
+  /** No confirmed/contradicted outcome is persisted, so no hit rate exists. */
+  readonly trackRecord: 'not-recorded';
+  readonly observedDay: number;
+  readonly claimDay: number;
+  /** Whole days between the claim day and the day it was heard. */
+  readonly claimAgeDays: number;
+  readonly stale: boolean;
+  readonly claim?: RumourPriceClaim;
+  readonly stateChange: false;
+}
+
+/**
+ * Builds the town board's rumour rows.
+ *
+ * Draws come from the same `advice` stream and keys as
+ * `seededBriefingRumours`, so the board and `get_observation` show the same
+ * rumours for a run. Only published fields are copied; the seeded draw is
+ * dropped rather than published as a truth rate.
+ */
+export function townBoardRumours(
+  seed: string,
+  yearIndex: number,
+  observedDay: number,
+  market?: MarketState,
+): TownBoardRumour[] {
+  return seededBriefingRumours(
+    seed,
+    yearIndex,
+    observedDay,
+    undefined,
+    market,
+  ).map((item) => ({
+    id: `rumour:${yearIndex}:${observedDay}:${item.tag}`,
+    tag: item.tag,
+    sourceTag: item.sourceTag,
+    reliability: item.reliability,
+    calibratedReliability: item.calibratedReliability,
+    reliabilityBasis: 'published-tag-band',
+    trackRecord: 'not-recorded',
+    observedDay: item.observedDay,
+    claimDay: item.claimDay,
+    claimAgeDays: Math.max(0, item.observedDay - item.claimDay),
+    stale: item.stale,
+    ...(item.claim === undefined ? {} : { claim: item.claim }),
+    stateChange: false,
+  }));
+}

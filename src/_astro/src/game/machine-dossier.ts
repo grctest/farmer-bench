@@ -11,6 +11,8 @@ export interface MachineDossier {
   readonly serviceDaysLeft?: number;
   readonly leaseExpiryDay?: number;
   readonly fuelPct?: number;
+  readonly fuelL?: number;
+  readonly fuelCapacityL?: number;
   readonly outOfService?: boolean;
   readonly repairTimeDays?: number;
   readonly resaleCents?: number;
@@ -65,6 +67,15 @@ export interface CalibrationRow {
   readonly kind: string;
   readonly lastDayOrdinal?: number;
   readonly daysSince?: number;
+  /** Interval published by the engine calibration table, when projected. */
+  readonly intervalDays?: number;
+  readonly dueDayOrdinal?: number;
+  /** Days until due; negative means overdue. */
+  readonly daysLeft?: number;
+  readonly overdue?: boolean;
+  readonly tone?: 'success' | 'warning' | 'danger';
+  /** Plain consequence of running the next pass overdue. */
+  readonly consequence?: string;
 }
 
 export type CapacityTone = 'info' | 'success' | 'warning' | 'danger' | 'muted';
@@ -249,6 +260,8 @@ export function machineDossier(
     ...(serviceDaysLeft === undefined ? {} : { serviceDaysLeft }),
     ...(leaseExpiryDay === undefined ? {} : { leaseExpiryDay }),
     ...(fuelPct === undefined ? {} : { fuelPct }),
+    ...(fuelL === undefined ? {} : { fuelL }),
+    ...(fuelCapacity === undefined ? {} : { fuelCapacityL: fuelCapacity }),
     ...(outOfService === undefined ? {} : { outOfService }),
     ...(repairTimeDays === undefined ? {} : { repairTimeDays }),
     ...(resaleCents === undefined ? {} : { resaleCents }),
@@ -414,6 +427,31 @@ const CALIBRATION_DAY_KEYS = [
   'day',
   'lastDay',
 ] as const;
+const CALIBRATION_INTERVAL_KEYS = ['intervalDays', 'interval'] as const;
+/**
+ * Plain consequence of an overdue routine. These describe the engine's
+ * calibration debits; the numbers stay in engine/calibration.ts and are not
+ * restated here.
+ */
+const CALIBRATION_CONSEQUENCE: Readonly<Record<string, string>> = {
+  planter:
+    'Seeding population runs off target and the planter pulls harder (extra fuel).',
+  sprayer: 'Chemical is over-applied and the sprayer burns extra fuel.',
+  combine: 'The combine burns extra fuel and loses more grain at the header.',
+  tyres: 'Soft or wrong-pressure tyres raise fuel burn.',
+  cultivator_depth:
+    'The depth gauge is stale: uneven depth and extra draft until recalibrated.',
+  tmr_mixer:
+    'Ration output runs below the recipe until the mixer is recalibrated.',
+  milking_parlor:
+    'Vacuum and liner settings drift, raising somatic cell count.',
+  mower: 'Cutting height and conditioner bands drift, costing forage quality.',
+  baler: 'Bale density and pickup settings drift, costing bale quality.',
+  mulcher: 'Residue incorporation is uneven until the mulcher is recalibrated.',
+};
+const CALIBRATION_FALLBACK_CONSEQUENCE =
+  'The engine applies its calibration debit on the next pass.';
+const CALIBRATION_WARNING_DAYS = 30;
 const MAX_CALIBRATION_ROWS = 32;
 const MAX_CALIBRATION_ENTRIES = 256;
 const MAX_QUOTE_SOURCES = 100;
@@ -466,6 +504,8 @@ interface OrderEntry {
   readonly machineId?: string;
   readonly priority: number;
   readonly dueDay: number;
+  /** Engine pause reason, e.g. `machine refuel - tank dry`. */
+  readonly pausedReason?: string;
 }
 
 function orderEntries(workOrders: readonly unknown[]): OrderEntry[] {
@@ -478,12 +518,17 @@ function orderEntries(workOrders: readonly unknown[]): OrderEntry[] {
     const machineId = firstString(facts, ORDER_MACHINE_KEYS);
     const priority = facts['priority'];
     const dueDay = facts['dueDay'];
+    const pausedReason = firstString(facts, [
+      'pausedReason',
+      'pauseReason',
+    ]);
     entries.push({
       id,
       operation: firstString(facts, ORDER_OPERATION_KEYS) ?? 'unknown',
       status: firstString(facts, ORDER_STATUS_KEYS) ?? 'unknown',
       ...(fieldId === undefined ? {} : { fieldId }),
       ...(machineId === undefined ? {} : { machineId }),
+      ...(pausedReason === undefined ? {} : { pausedReason }),
       priority:
         typeof priority === 'number' && Number.isFinite(priority)
           ? priority
@@ -509,10 +554,17 @@ function resumeRank(status: string): number {
   return RESUME_RANK[status.toLowerCase()] ?? 7;
 }
 
-function resumeStep(status: string, queuedAhead: number): string {
+function resumeStep(
+  status: string,
+  queuedAhead: number,
+  pausedReason?: string,
+): string {
   switch (status.toLowerCase()) {
     case 'paused_operator':
-      return 'resumes automatically after repair';
+      return pausedReason !== undefined &&
+        /refuel|fuel|dry tank/i.test(pausedReason)
+        ? 'paused at the fuel reserve - refuel, then resume'
+        : 'resumes automatically after repair';
     case 'paused_weather':
       return 'paused by weather - resume when conditions clear';
     case 'paused_zone_blocked':
@@ -567,7 +619,7 @@ export function resumePlan(
         operation: entry.operation,
         status: entry.status,
         ...(entry.fieldId === undefined ? {} : { fieldId: entry.fieldId }),
-        nextStep: resumeStep(entry.status, ahead),
+        nextStep: resumeStep(entry.status, ahead, entry.pausedReason),
       };
     });
   return rows.sort(
@@ -695,7 +747,13 @@ export function auctionImpact(
   };
 }
 
-function calibrationPairs(machine: unknown): Array<[string, unknown]> {
+interface CalibrationEntry {
+  readonly kind: string;
+  readonly day: unknown;
+  readonly intervalDays?: number;
+}
+
+function calibrationPairs(machine: unknown): CalibrationEntry[] {
   const record = asRecord(machine);
   const fields = asRecord(record['fields']);
   const raw =
@@ -703,20 +761,27 @@ function calibrationPairs(machine: unknown): Array<[string, unknown]> {
     record['calibrationDays'] ??
     fields['calibration'] ??
     fields['calibrationDays'];
-  const pairs: Array<[string, unknown]> = [];
+  const pairs: CalibrationEntry[] = [];
   if (Array.isArray(raw)) {
     for (const item of raw.slice(0, MAX_CALIBRATION_ENTRIES)) {
       const entry = asRecord(item);
       const kind = firstString(entry, CALIBRATION_KIND_KEYS);
       if (kind === undefined) continue;
-      pairs.push([kind, firstValue(entry, CALIBRATION_DAY_KEYS)]);
+      const interval = firstValue(entry, CALIBRATION_INTERVAL_KEYS);
+      pairs.push({
+        kind,
+        day: firstValue(entry, CALIBRATION_DAY_KEYS),
+        ...(typeof interval === 'number' && Number.isFinite(interval)
+          ? { intervalDays: interval }
+          : {}),
+      });
     }
   } else if (typeof raw === 'object' && raw !== null) {
     for (const [kind, day] of Object.entries(raw).slice(
       0,
       MAX_CALIBRATION_ENTRIES,
     )) {
-      if (kind.length > 0) pairs.push([kind, day]);
+      if (kind.length > 0) pairs.push({ kind, day });
     }
   }
   return pairs;
@@ -735,35 +800,76 @@ export function calibrationBoard(
     typeof currentDayOrdinal === 'number' && Number.isFinite(currentDayOrdinal)
       ? currentDayOrdinal
       : undefined;
-  const latest = new Map<string, number | undefined>();
-  for (const [kind, rawDay] of calibrationPairs(machine)) {
+  const latest = new Map<
+    string,
+    { day?: number; intervalDays?: number }
+  >();
+  for (const entry of calibrationPairs(machine)) {
     const day =
-      typeof rawDay === 'number' && Number.isFinite(rawDay)
-        ? rawDay
+      typeof entry.day === 'number' && Number.isFinite(entry.day)
+        ? entry.day
         : undefined;
-    if (!latest.has(kind)) {
-      latest.set(kind, day);
+    const existing = latest.get(entry.kind);
+    if (existing === undefined) {
+      latest.set(entry.kind, { day, intervalDays: entry.intervalDays });
       continue;
     }
-    const existing = latest.get(kind);
-    if (existing === undefined || (day !== undefined && day > existing)) {
-      latest.set(kind, day);
-    }
+    latest.set(entry.kind, {
+      day:
+        existing.day === undefined || (day !== undefined && day > existing.day)
+          ? day
+          : existing.day,
+      intervalDays: existing.intervalDays ?? entry.intervalDays,
+    });
   }
   return [...latest.entries()]
     .sort(([left], [right]) => left.localeCompare(right))
     .slice(0, MAX_CALIBRATION_ROWS)
-    .map(([kind, day]) => ({
-      kind,
-      ...(day === undefined
-        ? {}
-        : {
-            lastDayOrdinal: day,
-            ...(current === undefined
-              ? {}
-              : { daysSince: round1(current - day) }),
-          }),
-    }));
+    .map(([kind, entry]) => {
+      const day = entry.day;
+      const intervalDays = entry.intervalDays;
+      const dueDayOrdinal =
+        day === undefined || intervalDays === undefined
+          ? undefined
+          : day + intervalDays;
+      const daysLeft =
+        dueDayOrdinal === undefined || current === undefined
+          ? undefined
+          : round1(dueDayOrdinal - current);
+      const overdue = daysLeft === undefined ? undefined : daysLeft <= 0;
+      return {
+        kind,
+        ...(day === undefined
+          ? {}
+          : {
+              lastDayOrdinal: day,
+              ...(current === undefined
+                ? {}
+                : { daysSince: round1(current - day) }),
+            }),
+        ...(intervalDays === undefined ? {} : { intervalDays }),
+        ...(dueDayOrdinal === undefined ? {} : { dueDayOrdinal }),
+        ...(daysLeft === undefined ? {} : { daysLeft }),
+        ...(overdue === undefined ? {} : { overdue }),
+        ...(overdue === undefined
+          ? {}
+          : {
+              tone: overdue
+                ? 'danger'
+                : daysLeft !== undefined &&
+                    daysLeft <= CALIBRATION_WARNING_DAYS
+                  ? 'warning'
+                  : 'success',
+            }),
+        ...(intervalDays === undefined
+          ? {}
+          : {
+              consequence:
+                CALIBRATION_CONSEQUENCE[kind] ??
+                CALIBRATION_FALLBACK_CONSEQUENCE,
+            }),
+      };
+    });
 }
 
 function quoteSources(machine: unknown): unknown[] {

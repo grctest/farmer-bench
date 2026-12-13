@@ -43,6 +43,39 @@ describe('glossary', () => {
     expect(ids.size).toBe(GLOSSARY.length);
     expect(GLOSSARY.every((term) => term.definition.length > 20)).toBe(true);
   });
+
+  test('defines the people, contract and spray-limit terms', () => {
+    for (const query of [
+      'span of control',
+      'overtime',
+      'CDL',
+      'axle',
+      'PHI',
+      'REI',
+      'lien',
+      'covenant',
+      'clawback',
+    ]) {
+      expect(glossaryMatch(query)).toBeDefined();
+    }
+  });
+
+  test('defines the nutrient, water and sensor terms', () => {
+    for (const query of [
+      'nitrogen',
+      'leaching',
+      'split application',
+      'MRTN',
+      'P2O5',
+      'build-up',
+      'lime',
+      'pH band',
+      'incorporation',
+      'runoff',
+    ]) {
+      expect(glossaryMatch(query)).toBeDefined();
+    }
+  });
 });
 
 describe('handbook dialog', () => {

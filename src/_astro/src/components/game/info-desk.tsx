@@ -1,22 +1,33 @@
 import { useState } from 'react';
 import type { EntityRecordView } from '@/api/types.ts';
+import { EvidenceDrawer } from '@/components/common/evidence-drawer';
 import { CalendarStrip } from '@/components/common/game-ui';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import {
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+} from '@/components/ui/tabs';
+import { fieldRisk, type RiskChip } from '@/game/crop-plan';
 import { asRecord } from '@/game/format';
 import { liveMetricsFor, type RecordMetric } from '@/game/record-context';
 import {
+  adviceSourceRows,
   coverageMatrix,
   forecastSkill,
   readBands,
   sensorRows,
   stripTrial,
+  subscriptionPlans,
   subscriptionStatus,
 } from '@/game/sensor-plan';
 import { money, titleCase } from '@/lib/format';
 import type { DeskProps } from './desk-types';
+import { MemoryNotebook } from './memory-notebook';
 
 const INFO_KIND =
   /sensor|station|probe|subscription|forecast|trial|advice|consult|information|market_data|weather/i;
@@ -108,6 +119,15 @@ function infoHints(
     : hints;
 }
 
+interface AdviceOutcome {
+  readonly forecastId: string;
+  readonly subjectId: string;
+  readonly resolvedDay?: number;
+  readonly realizedValue: number | null;
+  readonly error: number | null;
+  readonly intervalHit: boolean | null;
+}
+
 interface AdviceSummary {
   readonly id: string;
   readonly sourceId?: string;
@@ -115,7 +135,260 @@ interface AdviceSummary {
   readonly value?: number;
   readonly errorBand?: number;
   readonly expiresDay?: number;
+  /** Whole days since the read was observed; null when unknown. */
+  readonly ageDays?: number | null;
+  readonly confidenceLabel?: string;
   readonly conflictOfInterest: boolean;
+  readonly observedDay?: number;
+  readonly lagDays?: number;
+  readonly costCents?: number;
+  readonly accuracy?: number;
+  readonly bias?: number;
+  readonly outcome?: AdviceOutcome;
+}
+
+interface PendingAdvice {
+  readonly id: string;
+  readonly sourceId?: string;
+  readonly dueDay?: number;
+  readonly costCents?: number;
+}
+
+/** One paid-specialist reply alert, read from the published alert fields. */
+interface ConsultReply {
+  readonly id: string;
+  readonly specialistId?: string;
+  readonly specialistLabel?: string;
+  readonly topic?: string;
+  readonly replyState?: 'pending' | 'ready' | 'expired';
+  readonly arrivalDay?: number;
+  readonly briefQuality?: number;
+  readonly conflictOfInterest: boolean;
+  readonly costCents?: number;
+  readonly confidence?: number;
+  readonly suggestion?: string;
+  readonly enablingTool?: string;
+  readonly expiresDay?: number;
+  readonly secondOpinion?: {
+    readonly sourceIds: readonly string[];
+    readonly cleared: boolean;
+    readonly confidence: number;
+  };
+}
+
+function consultReplies(alerts: readonly unknown[]): ConsultReply[] {
+  return alerts
+    .map(asRecord)
+    .filter((row) => typeof row['specialistId'] === 'string')
+    .map((row) => {
+      const second = asRecord(row['secondOpinion']);
+      const sourceIds = Array.isArray(second['sourceIds'])
+        ? second['sourceIds'].filter(
+            (entry): entry is string => typeof entry === 'string',
+          )
+        : [];
+      const replyState = row['replyState'];
+      return {
+        id: typeof row['id'] === 'string' ? row['id'] : 'consult',
+        ...(typeof row['specialistId'] === 'string'
+          ? { specialistId: row['specialistId'] }
+          : {}),
+        ...(typeof row['specialistLabel'] === 'string'
+          ? { specialistLabel: row['specialistLabel'] }
+          : {}),
+        ...(typeof row['topic'] === 'string' ? { topic: row['topic'] } : {}),
+        ...(replyState === 'pending' ||
+        replyState === 'ready' ||
+        replyState === 'expired'
+          ? { replyState }
+          : {}),
+        ...(typeof row['arrivalDay'] === 'number'
+          ? { arrivalDay: row['arrivalDay'] }
+          : {}),
+        ...(typeof row['briefQuality'] === 'number'
+          ? { briefQuality: row['briefQuality'] }
+          : {}),
+        conflictOfInterest: row['conflictOfInterest'] === true,
+        ...(typeof row['costCents'] === 'number'
+          ? { costCents: row['costCents'] }
+          : {}),
+        ...(typeof row['confidence'] === 'number'
+          ? { confidence: row['confidence'] }
+          : {}),
+        ...(typeof row['suggestion'] === 'string'
+          ? { suggestion: row['suggestion'] }
+          : {}),
+        ...(typeof row['enablingTool'] === 'string'
+          ? { enablingTool: row['enablingTool'] }
+          : {}),
+        ...(typeof row['expiresDay'] === 'number'
+          ? { expiresDay: row['expiresDay'] }
+          : {}),
+        ...(typeof second['cleared'] === 'boolean' &&
+        typeof second['confidence'] === 'number'
+          ? {
+              secondOpinion: {
+                sourceIds,
+                cleared: second['cleared'],
+                confidence: second['confidence'],
+              },
+            }
+          : {}),
+      };
+    });
+}
+
+/** Resolves an enabling-tool string like `tool action=value` to an action. */
+function consultAction(
+  enablingTool: string | undefined,
+  actions: DeskProps['actions'],
+):
+  | { action: DeskProps['actions'][number]; prefill: Record<string, unknown> }
+  | undefined {
+  if (enablingTool === undefined) return undefined;
+  const [toolName, ...tokens] = enablingTool.trim().split(/\s+/);
+  const action = actions.find((entry) => entry.toolName === toolName);
+  if (action === undefined) return undefined;
+  const prefill: Record<string, unknown> = {};
+  for (const token of tokens) {
+    const match = /^([A-Za-z_][\w]*)=(.+)$/.exec(token);
+    if (match === null || !action.propertyKeys.includes(match[1])) continue;
+    prefill[match[1]] = match[2];
+  }
+  return { action, prefill };
+}
+
+function ConsultReplyCard({
+  row,
+  day,
+  actions,
+  onOpenAction,
+}: {
+  readonly row: ConsultReply;
+  readonly day: number;
+  readonly actions: DeskProps['actions'];
+  readonly onOpenAction: DeskProps['onOpenAction'];
+}) {
+  const next = consultAction(row.enablingTool, actions);
+  const daysToReply =
+    row.arrivalDay === undefined ? undefined : row.arrivalDay - day;
+  const replyTiming =
+    daysToReply === undefined
+      ? 'reply day not published'
+      : daysToReply === 0
+        ? `reply due today (day ${row.arrivalDay})`
+        : daysToReply > 0
+          ? `reply in ${daysToReply} day${daysToReply === 1 ? '' : 's'} (day ${row.arrivalDay})`
+          : `reply was due ${-daysToReply} day${daysToReply === -1 ? '' : 's'} ago (day ${row.arrivalDay})`;
+  return (
+    <li className="rounded border border-dashed p-1.5 text-xs">
+      <div className="flex flex-wrap items-baseline gap-2">
+        <span className="font-medium">
+          {row.specialistLabel ?? row.specialistId ?? 'Specialist'}
+        </span>
+        {row.topic === undefined ? null : (
+          <Badge variant="outline">{titleCase(row.topic)}</Badge>
+        )}
+        {row.replyState === undefined ? null : (
+          <Badge
+            variant={row.replyState === 'expired' ? 'destructive' : 'secondary'}
+          >
+            {row.replyState === 'ready'
+              ? 'reply ready'
+              : row.replyState === 'expired'
+                ? 'reply expired'
+                : 'awaiting reply'}
+          </Badge>
+        )}
+        {row.suggestion === undefined ? null : (
+          <Badge variant="secondary">{titleCase(row.suggestion)}</Badge>
+        )}
+      </div>
+      <p className="mt-0.5 text-muted-foreground">{replyTiming}</p>
+      <dl className="mt-0.5 grid grid-cols-2 gap-x-3 gap-y-0.5">
+        <dt className="text-muted-foreground">Fee</dt>
+        <dd className="text-right tabular-nums">
+          {row.costCents === undefined
+            ? 'not published'
+            : `${money(row.costCents)} charged at request`}
+        </dd>
+        <dt className="text-muted-foreground">Confidence</dt>
+        <dd className="text-right tabular-nums">
+          {row.confidence === undefined
+            ? 'not published'
+            : `${Math.round(row.confidence * 100)}%`}
+        </dd>
+        <dt className="text-muted-foreground">Brief quality</dt>
+        <dd className="text-right tabular-nums">
+          {row.briefQuality === undefined ? 'not published' : row.briefQuality}
+        </dd>
+        <dt className="text-muted-foreground">Reply kind</dt>
+        <dd className="text-right">advice or procedure: not published</dd>
+        <dt className="text-muted-foreground">Second opinion</dt>
+        <dd className="text-right">
+          {row.secondOpinion === undefined
+            ? 'not published'
+            : `${row.secondOpinion.cleared ? 'cleared' : 'not cleared'} · ${Math.round(row.secondOpinion.confidence * 100)}%${
+                row.secondOpinion.sourceIds.length === 0
+                  ? ''
+                  : ` · ${row.secondOpinion.sourceIds.join(', ')}`
+              }`}
+        </dd>
+        {row.expiresDay === undefined ? null : (
+          <>
+            <dt className="text-muted-foreground">Stale on</dt>
+            <dd className="text-right tabular-nums">day {row.expiresDay}</dd>
+          </>
+        )}
+      </dl>
+      {row.conflictOfInterest ? (
+        <p
+          role="note"
+          className="mt-1 rounded border border-warning/40 bg-warning/10 px-1.5 py-1 text-warning"
+        >
+          Conflict disclosed: this specialist sells what it recommends.
+        </p>
+      ) : null}
+      {next === undefined ? (
+        row.enablingTool === undefined ? null : (
+          <p className="mt-1 text-muted-foreground">
+            Next: {row.enablingTool} (the matching action is not available in
+            this phase).
+          </p>
+        )
+      ) : (
+        <Button
+          size="sm"
+          variant="outline"
+          className="mt-1"
+          disabled={!next.action.available}
+          title={next.action.reason ?? next.action.description}
+          onClick={() => onOpenAction(next.action.id, next.prefill)}
+        >
+          Act on this
+        </Button>
+      )}
+    </li>
+  );
+}
+
+function pendingAdvice(information: Record<string, unknown>): PendingAdvice[] {
+  const pending = Array.isArray(information['pendingAdvice'])
+    ? information['pendingAdvice'].map(asRecord)
+    : [];
+  return pending.map((request) => {
+    const dueAt = asRecord(request['dueAt']);
+    return {
+      id: typeof request['id'] === 'string' ? request['id'] : 'pending',
+      ...(typeof request['sourceId'] === 'string'
+        ? { sourceId: request['sourceId'] }
+        : {}),
+      ...(typeof dueAt['day'] === 'number' ? { dueDay: dueAt['day'] } : {}),
+      ...(typeof request['costCents'] === 'number'
+        ? { costCents: request['costCents'] }
+        : {}),
+    };
+  });
 }
 
 function adviceSummaries(
@@ -128,6 +401,10 @@ function adviceSummaries(
   if (reads.length > 0) {
     return reads.map((read) => {
       const expiresAt = asRecord(read['expiresAt']);
+      const observedAt = asRecord(read['observedAt']);
+      const confidence = asRecord(read['confidence']);
+      const outcome = asRecord(read['outcomeToDate']);
+      const resolvedAt = asRecord(outcome['resolvedAt']);
       return {
         id: typeof read['id'] === 'string' ? read['id'] : 'advice',
         ...(typeof read['sourceId'] === 'string'
@@ -141,7 +418,58 @@ function adviceSummaries(
         ...(typeof expiresAt['day'] === 'number'
           ? { expiresDay: expiresAt['day'] }
           : {}),
+        ...(typeof read['ageDays'] === 'number' ||
+        read['ageDays'] === null
+          ? { ageDays: read['ageDays'] as number | null }
+          : {}),
+        ...(typeof confidence['label'] === 'string'
+          ? { confidenceLabel: confidence['label'] }
+          : {}),
         conflictOfInterest: read['conflictOfInterest'] === true,
+        ...(typeof observedAt['day'] === 'number'
+          ? { observedDay: observedAt['day'] }
+          : {}),
+        ...(typeof read['lagDays'] === 'number'
+          ? { lagDays: read['lagDays'] }
+          : {}),
+        ...(typeof read['costCents'] === 'number'
+          ? { costCents: read['costCents'] }
+          : {}),
+        ...(typeof confidence['accuracy'] === 'number'
+          ? { accuracy: confidence['accuracy'] }
+          : {}),
+        ...(typeof confidence['bias'] === 'number'
+          ? { bias: confidence['bias'] }
+          : {}),
+        ...(Object.keys(outcome).length === 0
+          ? {}
+          : {
+              outcome: {
+                forecastId:
+                  typeof outcome['forecastId'] === 'string'
+                    ? outcome['forecastId']
+                    : 'forecast',
+                subjectId:
+                  typeof outcome['subjectId'] === 'string'
+                    ? outcome['subjectId']
+                    : 'subject',
+                ...(typeof resolvedAt['day'] === 'number'
+                  ? { resolvedDay: resolvedAt['day'] }
+                  : {}),
+                realizedValue:
+                  typeof outcome['realizedValue'] === 'number'
+                    ? outcome['realizedValue']
+                    : null,
+                error:
+                  typeof outcome['error'] === 'number'
+                    ? outcome['error']
+                    : null,
+                intervalHit:
+                  typeof outcome['intervalHit'] === 'boolean'
+                    ? outcome['intervalHit']
+                    : null,
+              },
+            }),
       };
     });
   }
@@ -161,6 +489,12 @@ function adviceSummaries(
           : {}),
         ...(typeof value === 'number' ? { value } : {}),
         ...(typeof errorBand === 'number' ? { errorBand } : {}),
+        ...(typeof facts['ageDays'] === 'number'
+          ? { ageDays: facts['ageDays'] }
+          : {}),
+        ...(typeof facts['confidence'] === 'string'
+          ? { confidenceLabel: facts['confidence'] }
+          : {}),
         conflictOfInterest: false,
       };
     });
@@ -202,9 +536,485 @@ function bandText(
   return 'none';
 }
 
-export function InfoDesk({ context, actions, onOpenAction }: DeskProps) {
+interface TownRumourRow {
+  readonly id: string;
+  readonly tag: string;
+  readonly sourceTag: string;
+  readonly reliability?: number;
+  readonly heardDay?: number;
+  readonly claimAgeDays?: number;
+  readonly stale: boolean;
+  readonly claim?: {
+    readonly subjectId: string;
+    readonly direction: string;
+    readonly fromDay: number;
+    readonly toDay: number;
+  };
+  readonly trackRecord: string;
+}
+
+function townRumourRows(information: Record<string, unknown>): TownRumourRow[] {
+  const raw = information['rumours'];
+  if (!Array.isArray(raw)) return [];
+  return raw.map(asRecord).map((row, index) => {
+    const claim = asRecord(row['claim']);
+    const from = asRecord(claim['from']);
+    const to = asRecord(claim['to']);
+    const reliability =
+      typeof row['calibratedReliability'] === 'number'
+        ? row['calibratedReliability']
+        : typeof row['reliability'] === 'number'
+          ? row['reliability']
+          : undefined;
+    return {
+      id: typeof row['id'] === 'string' ? row['id'] : `rumour-${index}`,
+      tag: typeof row['tag'] === 'string' ? row['tag'] : 'rumour',
+      sourceTag:
+        typeof row['sourceTag'] === 'string'
+          ? row['sourceTag']
+          : 'unknown speaker',
+      ...(reliability === undefined ? {} : { reliability }),
+      ...(typeof row['observedDay'] === 'number'
+        ? { heardDay: row['observedDay'] }
+        : {}),
+      ...(typeof row['claimAgeDays'] === 'number'
+        ? { claimAgeDays: row['claimAgeDays'] }
+        : {}),
+      stale: row['stale'] === true,
+      ...(typeof claim['subjectId'] === 'string' &&
+      typeof claim['direction'] === 'string' &&
+      typeof from['day'] === 'number' &&
+      typeof to['day'] === 'number'
+        ? {
+            claim: {
+              subjectId: claim['subjectId'],
+              direction: claim['direction'],
+              fromDay: from['day'],
+              toDay: to['day'],
+            },
+          }
+        : {}),
+      trackRecord:
+        typeof row['trackRecord'] === 'string' ? row['trackRecord'] : 'unknown',
+    };
+  });
+}
+
+/** Word and glyph for a published reliability band; never colour alone. */
+function reliabilityBand(band: number): {
+  readonly word: string;
+  readonly dots: string;
+} {
+  if (band >= 0.7) return { word: 'usually right', dots: '●●●' };
+  if (band >= 0.55) return { word: 'often right', dots: '●●○' };
+  if (band >= 0.45) return { word: 'hit or miss', dots: '●○○' };
+  if (band >= 0.35) return { word: 'often wrong', dots: '○○' };
+  return { word: 'guessy', dots: '○' };
+}
+
+const RUMOUR_INSPECT: Record<
+  string,
+  { readonly label: string; readonly tool: string }
+> = {
+  price: { label: 'Inspect the market', tool: 'get_market_prices' },
+  local_yield: { label: 'Inspect the fields', tool: 'get_fields' },
+  weather_claim: { label: 'Inspect the fields', tool: 'get_fields' },
+  elevator_queue: { label: 'Inspect the elevator', tool: 'get_elevator_slots' },
+  contractor_availability: {
+    label: 'Inspect contractors',
+    tool: 'get_contractor_market',
+  },
+  land_equipment_sale: {
+    label: 'Inspect land auctions',
+    tool: 'get_land_auctions',
+  },
+  programme_deadline: { label: 'Inspect programs', tool: 'get_programs' },
+};
+
+interface FlagRow {
+  readonly flagId: string;
+  readonly sourceEventId?: string;
+  readonly reduction?: number;
+  readonly appliesTo?: string;
+}
+
+function flagRows(information: Record<string, unknown>): FlagRow[] {
+  const raw = information['knowledgeFlags'];
+  if (!Array.isArray(raw)) return [];
+  return raw.map(asRecord).map((row) => ({
+    flagId: typeof row['flagId'] === 'string' ? row['flagId'] : 'flag',
+    ...(typeof row['sourceEventId'] === 'string'
+      ? { sourceEventId: row['sourceEventId'] }
+      : {}),
+    ...(typeof row['reduction'] === 'number'
+      ? { reduction: row['reduction'] }
+      : {}),
+    ...(typeof row['appliesTo'] === 'string'
+      ? { appliesTo: row['appliesTo'] }
+      : {}),
+  }));
+}
+
+interface EventRow {
+  readonly eventId: string;
+  readonly phase?: string;
+  readonly ownerHours?: number;
+  readonly feeCents?: number;
+  readonly flagId?: string;
+  readonly flagReduction?: number;
+  readonly alreadyAttended: boolean;
+}
+
+function eventRows(information: Record<string, unknown>): EventRow[] {
+  const raw = information['eventOffers'];
+  if (!Array.isArray(raw)) return [];
+  return raw.map(asRecord).map((row, index) => ({
+    eventId:
+      typeof row['eventId'] === 'string' ? row['eventId'] : `event-${index}`,
+    ...(typeof row['phase'] === 'string' ? { phase: row['phase'] } : {}),
+    ...(typeof row['ownerHours'] === 'number'
+      ? { ownerHours: row['ownerHours'] }
+      : {}),
+    ...(typeof row['feeCents'] === 'number'
+      ? { feeCents: row['feeCents'] }
+      : {}),
+    ...(typeof row['flagId'] === 'string' ? { flagId: row['flagId'] } : {}),
+    ...(typeof row['flagReduction'] === 'number'
+      ? { flagReduction: row['flagReduction'] }
+      : {}),
+    alreadyAttended: row['alreadyAttended'] === true,
+  }));
+}
+
+interface FieldRiskRow {
+  readonly fieldId: string;
+  readonly chips: readonly RiskChip[];
+}
+
+function fieldRiskRows(fields: readonly unknown[]): FieldRiskRow[] {
+  return fields.flatMap((raw) => {
+    const field = asRecord(raw);
+    const fieldId =
+      typeof field['id'] === 'string'
+        ? field['id']
+        : typeof field['fieldId'] === 'string'
+          ? field['fieldId']
+          : undefined;
+    const chips = fieldRisk(field).slice(0, 4);
+    return fieldId === undefined || chips.length === 0
+      ? []
+      : [{ fieldId, chips }];
+  });
+}
+
+function TownBoard({
+  information,
+  fields,
+  actions,
+  onOpenAction,
+}: {
+  readonly information: Record<string, unknown>;
+  readonly fields: readonly unknown[];
+  readonly actions: DeskProps['actions'];
+  readonly onOpenAction: DeskProps['onOpenAction'];
+}) {
+  const [showAll, setShowAll] = useState(false);
+  const town = townRumourRows(information);
+  const flags = flagRows(information);
+  const events = eventRows(information);
+  const fieldRisks = fieldRiskRows(fields);
+  const attendAction = actions.find(
+    (action) => action.toolName === 'attend_event',
+  );
+  const visibleTown = showAll ? town : town.slice(0, 3);
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Town board</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <p className="text-xs text-muted-foreground">
+          Reliability is based on past rumours for this kind of tip, not a
+          promise. Tags are published bands, never a hidden draw.
+        </p>
+        {town.length === 0 ? (
+          <p className="text-sm text-muted-foreground">
+            The town is quiet today. Check the event calendar, or read the board
+            tomorrow morning.
+          </p>
+        ) : (
+          <ul className="space-y-1.5">
+            {visibleTown.map((row) => {
+              const band =
+                row.reliability === undefined
+                  ? undefined
+                  : reliabilityBand(row.reliability);
+              const route = RUMOUR_INSPECT[row.tag];
+              const routeAction =
+                route === undefined
+                  ? undefined
+                  : actions.find((action) => action.toolName === route.tool);
+              return (
+                <li
+                  key={row.id}
+                  className="rounded border border-dashed p-1.5 text-xs"
+                  aria-label={`${row.sourceTag}, ${row.tag} rumour, ${band?.word ?? 'reliability not published'}, ${row.claimAgeDays === undefined ? 'age not published' : `${row.claimAgeDays} days old`}`}
+                >
+                  <div className="flex flex-wrap items-baseline gap-2">
+                    <span className="font-medium">
+                      {titleCase(row.sourceTag)}
+                    </span>
+                    <Badge variant="outline">{titleCase(row.tag)}</Badge>
+                    {band === undefined || row.reliability === undefined ? (
+                      <Badge variant="outline">reliability not published</Badge>
+                    ) : (
+                      <>
+                        <span>
+                          <span aria-hidden>{band.dots}</span> {band.word}
+                        </span>
+                        <Badge variant="secondary">
+                          {Math.round(row.reliability * 100)}% published band
+                        </Badge>
+                      </>
+                    )}
+                    {row.heardDay === undefined ? null : (
+                      <span className="text-muted-foreground">
+                        heard day {row.heardDay}
+                      </span>
+                    )}
+                    {row.claimAgeDays === undefined ? null : (
+                      <span className="text-muted-foreground">
+                        {row.claimAgeDays === 0
+                          ? 'claim is fresh'
+                          : `claim about ${row.claimAgeDays} days old`}
+                      </span>
+                    )}
+                    {row.stale ? (
+                      <Badge variant="destructive">
+                        older than the phase it describes
+                      </Badge>
+                    ) : null}
+                  </div>
+                  {row.claim === undefined ? null : (
+                    <p>
+                      Word is {row.claim.subjectId} may go {row.claim.direction}{' '}
+                      between day {row.claim.fromDay} and day {row.claim.toDay}.
+                      It is a rumour, not a quote.
+                    </p>
+                  )}
+                  <div className="mt-1 flex flex-wrap items-center gap-2 text-muted-foreground">
+                    <span>
+                      {row.trackRecord === 'not-recorded'
+                        ? 'No track record is recorded yet: the tag is the published band for this kind of tip.'
+                        : 'Track record published by the engine.'}
+                    </span>
+                    {route === undefined || routeAction === undefined ? null : (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={!routeAction.available}
+                        title={routeAction.reason ?? routeAction.description}
+                        onClick={() => onOpenAction(routeAction.id)}
+                      >
+                        {route.label}
+                      </Button>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        {town.length > 3 ? (
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => setShowAll((value) => !value)}
+          >
+            {showAll ? 'Show fewer' : `Show all ${town.length}`}
+          </Button>
+        ) : null}
+
+        <div>
+          <h3 className={HEADING}>Event calendar</h3>
+          {events.length === 0 ? (
+            <p className="text-xs text-muted-foreground">
+              No events are published for this town.
+            </p>
+          ) : (
+            <ul className="flex flex-wrap gap-1.5">
+              {events.map((event) => {
+                const eventKey = attendAction?.propertyKeys.find((entry) =>
+                  /event/i.test(entry),
+                );
+                return (
+                  <li
+                    key={event.eventId}
+                    className="rounded border px-2 py-1 text-xs"
+                  >
+                    <div className="flex flex-wrap items-baseline gap-2">
+                      <span className="font-medium">
+                        {titleCase(event.eventId)}
+                      </span>
+                      {event.phase === undefined ? null : (
+                        <Badge variant="outline">{event.phase}</Badge>
+                      )}
+                      {event.ownerHours === undefined ? null : (
+                        <span className="tabular-nums">
+                          {event.ownerHours} h
+                        </span>
+                      )}
+                      {event.feeCents === undefined ? null : (
+                        <span className="tabular-nums">
+                          {event.feeCents === 0
+                            ? 'free'
+                            : money(event.feeCents)}
+                        </span>
+                      )}
+                      {event.alreadyAttended ? (
+                        <Badge variant="secondary">attended</Badge>
+                      ) : null}
+                    </div>
+                    <p className="text-muted-foreground">
+                      {event.flagId === undefined
+                        ? 'Grants no knowledge flag.'
+                        : `Grants the ${titleCase(event.flagId)} flag${
+                            event.flagReduction === undefined
+                              ? ''
+                              : ` (advice band −${Math.round(event.flagReduction * 100)}%)`
+                          }.`}
+                    </p>
+                    {attendAction === undefined ? null : (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="mt-1"
+                        disabled={
+                          event.alreadyAttended || !attendAction.available
+                        }
+                        title={attendAction.reason ?? attendAction.description}
+                        onClick={() =>
+                          onOpenAction(
+                            attendAction.id,
+                            eventKey === undefined
+                              ? {}
+                              : { [eventKey]: event.eventId },
+                          )
+                        }
+                      >
+                        {event.alreadyAttended ? 'Already attended' : 'Attend'}
+                      </Button>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          <p className="mt-1 text-[10px] text-muted-foreground">
+            Hours and fee are shown before you commit; the exact flag is the
+            event's published grant, not a guarantee about a specific number.
+          </p>
+        </div>
+
+        <div>
+          <h3 className={HEADING}>Knowledge-flag shelf</h3>
+          {flags.length === 0 ? (
+            <p className="text-xs text-muted-foreground">
+              No knowledge flags yet. Attend an event to earn one.
+            </p>
+          ) : (
+            <ul className="flex flex-wrap gap-1.5">
+              {flags.map((flag) => (
+                <li
+                  key={flag.flagId}
+                  className="rounded border px-2 py-1 text-xs"
+                >
+                  <div className="flex flex-wrap items-baseline gap-2">
+                    <span className="font-medium">
+                      {titleCase(flag.flagId)}
+                    </span>
+                    {flag.sourceEventId === undefined ? null : (
+                      <span className="text-muted-foreground">
+                        from {titleCase(flag.sourceEventId)}
+                      </span>
+                    )}
+                    {flag.reduction === undefined ? (
+                      <Badge variant="outline">effect not published</Badge>
+                    ) : (
+                      <Badge variant="secondary">
+                        advice band −{Math.round(flag.reduction * 100)}%
+                      </Badge>
+                    )}
+                    <span className="text-muted-foreground">
+                      no expiry date
+                    </span>
+                  </div>
+                  <p className="text-muted-foreground">
+                    {flag.appliesTo === 'advice-fidelity'
+                      ? 'Tightens the published error band of advice reads. It does not change a field risk band.'
+                      : 'Where this flag applies is not published.'}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className="mt-1 text-[10px] text-muted-foreground">
+            A rumour with no recorded outcome stays open, never a hit.
+          </p>
+        </div>
+
+        <div>
+          <h3 className={HEADING}>Field risk</h3>
+          {fieldRisks.length === 0 ? (
+            <p className="text-xs text-muted-foreground">
+              No field risk is published yet.
+            </p>
+          ) : (
+            <ul className="space-y-0.5 text-xs">
+              {fieldRisks.map((row) => (
+                <li
+                  key={row.fieldId}
+                  className="flex flex-wrap items-baseline gap-2"
+                >
+                  <span className="font-mono">{row.fieldId}</span>
+                  {row.chips.map((chip) => (
+                    <Badge
+                      key={chip.id}
+                      variant={
+                        chip.tone === 'danger' ? 'destructive' : 'outline'
+                      }
+                    >
+                      {chip.label}: {chip.value}
+                    </Badge>
+                  ))}
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className="mt-1 text-[10px] text-muted-foreground">
+            No knowledge flag changes these bands today: flags tighten the
+            published error band of advice reads only. A flag-adjusted field
+            risk is not published.
+          </p>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+export function InfoDesk({
+  context,
+  actions,
+  onOpenAction,
+  defaultTab = 'inbox',
+}: DeskProps & {
+  readonly defaultTab?: 'inbox' | 'notebook' | 'sources' | 'skill' | 'settings';
+}) {
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<EntityRecordView | undefined>();
+  const [adviceEvidence, setAdviceEvidence] = useState<
+    AdviceSummary | undefined
+  >();
   const infoRecords = context.records.filter((record) =>
     INFO_KIND.test(record.kind),
   );
@@ -231,12 +1041,24 @@ export function InfoDesk({ context, actions, onOpenAction }: DeskProps) {
   const currentDay = context.session.day;
   const sensors = sensorRows(context.records);
   const coverage = coverageMatrix(sensors, context.fields);
-  const subscriptions = subscriptionStatus(context.records, currentDay);
+  const information = asRecord(context.desks?.information);
+  const plans = subscriptionPlans(information);
+  const subscriptions = subscriptionStatus(context.records, currentDay, plans);
   const expiring = subscriptions.filter(
     (row) => row.daysLeft !== undefined && row.daysLeft <= 14,
   );
-  const information = asRecord(context.desks?.information);
   const adviceRows = adviceSummaries(information, context.records);
+  const consultRows = consultReplies(context.alerts);
+  const pendingReads = pendingAdvice(information);
+  const adviceSources = adviceSourceRows(information);
+  const coveredSourceIds = Array.isArray(information['coveredSourceIds'])
+    ? information['coveredSourceIds'].filter(
+        (sourceId): sourceId is string => typeof sourceId === 'string',
+      )
+    : [];
+  const subscribeAction = actions.find(
+    (action) => action.toolName === 'subscribe',
+  );
   const reportDays = reportDaysOf(
     context.records,
     asRecord(context.desks?.marketReport),
@@ -282,6 +1104,30 @@ export function InfoDesk({ context, actions, onOpenAction }: DeskProps) {
 
   return (
     <div className="space-y-4">
+      <TownBoard
+        information={information}
+        fields={context.fields}
+        actions={actions}
+        onOpenAction={onOpenAction}
+      />
+      <Tabs defaultValue={defaultTab} className="space-y-3">
+        <TabsList variant="line">
+          <TabsTrigger value="inbox">Inbox</TabsTrigger>
+          <TabsTrigger value="notebook">Notebook</TabsTrigger>
+          <TabsTrigger value="sources">Sources &amp; plans</TabsTrigger>
+          <TabsTrigger value="skill">Skill &amp; value</TabsTrigger>
+          <TabsTrigger value="settings">Desk settings</TabsTrigger>
+        </TabsList>
+        <TabsContent value="notebook" className="space-y-4">
+          <MemoryNotebook
+            memory={context.desks?.memory}
+            day={context.session.day}
+            yearIndex={context.session.yearIndex}
+            actions={actions}
+            onOpenAction={onOpenAction}
+          />
+        </TabsContent>
+        <TabsContent value="settings" className="space-y-4">
       <div className="flex flex-wrap gap-2">
         {CHIPS.map((chip) => (
           <div key={chip.label} className="rounded border px-3 py-1.5">
@@ -464,7 +1310,8 @@ export function InfoDesk({ context, actions, onOpenAction }: DeskProps) {
           </CardContent>
         </Card>
       </div>
-
+        </TabsContent>
+        <TabsContent value="sources" className="space-y-4">
       <div className="grid gap-4 lg:grid-cols-2">
         <Card>
           <CardHeader>
@@ -577,10 +1424,82 @@ export function InfoDesk({ context, actions, onOpenAction }: DeskProps) {
               )}
             </div>
             <div>
-              <h3 className={HEADING}>Subscriptions</h3>
+              <h3 className={HEADING}>Subscription shelf</h3>
+              {plans.length === 0 ? (
+                <p className="text-xs text-muted-foreground">
+                  No subscription plans are published for this farm.
+                </p>
+              ) : (
+                <ul className="mb-2 flex flex-wrap gap-1.5">
+                  {plans.map((plan) => {
+                    const owned = subscriptions.some(
+                      (row) => row.id === plan.id && row.active,
+                    );
+                    return (
+                      <li
+                        key={plan.id}
+                        className="rounded border px-2 py-1 text-xs"
+                      >
+                        <div className="flex flex-wrap items-baseline gap-2">
+                          <span className="font-medium">
+                            {titleCase(plan.id)}
+                          </span>
+                          {owned ? (
+                            <Badge variant="secondary">active</Badge>
+                          ) : null}
+                          <span className="tabular-nums">
+                            {money(plan.costCents)}
+                          </span>
+                          <span className="text-muted-foreground">
+                            {plan.durationDays > 0
+                              ? `${plan.durationDays}-day term`
+                              : 'term not published'}
+                          </span>
+                        </div>
+                        <p className="text-muted-foreground">
+                          Noise ×{plan.noiseMultiplier} (lower is clearer)
+                          {plan.coveredSourceIds.length === 0
+                            ? ''
+                            : ` · covers ${plan.coveredSourceIds
+                                .map((sourceId) => titleCase(sourceId))
+                                .join(', ')}`}
+                        </p>
+                        {subscribeAction === undefined ? null : (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="mt-1"
+                            disabled={owned || !subscribeAction.available}
+                            title={
+                              subscribeAction.reason ??
+                              subscribeAction.description
+                            }
+                            onClick={() => {
+                              const key = subscribeAction.propertyKeys.find(
+                                (entry) =>
+                                  /^subscription(_id|Id)?$/i.test(entry),
+                              );
+                              onOpenAction(
+                                subscribeAction.id,
+                                key === undefined
+                                  ? {}
+                                  : { [key]: plan.id },
+                              );
+                            }}
+                          >
+                            Subscribe
+                          </Button>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+              <h3 className={HEADING}>Your subscriptions</h3>
               {subscriptions.length === 0 ? (
                 <p className="text-xs text-muted-foreground">
-                  No subscriptions on record.
+                  No subscriptions on record. A plan waives covered visit fees
+                  and shortens advice lag while it lasts.
                 </p>
               ) : (
                 <>
@@ -603,10 +1522,7 @@ export function InfoDesk({ context, actions, onOpenAction }: DeskProps) {
                         })
                         .join(' ')}{' '}
                       Renew before covered reads lose the fee waiver and lag
-                      reduction.
-                      {typeof information['enablingTool'] === 'string'
-                        ? ` Renew with ${information['enablingTool']}.`
-                        : null}
+                      reduction. Renew from the subscription shelf.
                     </div>
                   )}
                   <ul className="flex flex-wrap gap-1.5">
@@ -629,6 +1545,12 @@ export function InfoDesk({ context, actions, onOpenAction }: DeskProps) {
                             ? ''
                             : ` · ${row.daysLeft} days left`}
                         </span>
+                        {row.lagReductionDays === undefined ||
+                        row.lagReductionDays === 0 ? null : (
+                          <span className="ml-2 text-muted-foreground">
+                            −{row.lagReductionDays} day lag
+                          </span>
+                        )}
                         <Badge variant="outline" className="ml-2">
                           {row.expiresDay === undefined
                             ? 'term unpublished'
@@ -643,10 +1565,127 @@ export function InfoDesk({ context, actions, onOpenAction }: DeskProps) {
               )}
             </div>
             <div>
+              <h3 className={HEADING}>Source catalog</h3>
+              {adviceSources.length === 0 ? (
+                <p className="text-xs text-muted-foreground">
+                  No advisor terms published.
+                </p>
+              ) : (
+                <table className="w-full text-xs">
+                  <caption className="sr-only">
+                    Advisor accuracy, bias, price and lag
+                  </caption>
+                  <thead>
+                    <tr className="border-b text-left text-muted-foreground">
+                      <th scope="col" className="py-1 font-medium">
+                        Source
+                      </th>
+                      <th scope="col" className="py-1 text-right font-medium">
+                        Accuracy
+                      </th>
+                      <th scope="col" className="py-1 font-medium">
+                        Bias
+                      </th>
+                      <th scope="col" className="py-1 text-right font-medium">
+                        Cost
+                      </th>
+                      <th scope="col" className="py-1 text-right font-medium">
+                        Lag
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {adviceSources.map((source) => (
+                      <tr key={source.id} className="border-t border-border/50">
+                        <th scope="row" className="py-1 text-left font-normal">
+                          {titleCase(source.id)}{' '}
+                          <span className="text-muted-foreground">
+                            ({source.kind})
+                          </span>
+                          {coveredSourceIds.includes(source.id) ? (
+                            <Badge variant="secondary" className="ml-1">
+                              covered
+                            </Badge>
+                          ) : null}
+                          {source.sellsRecommendation ? (
+                            <span className="ml-1 text-warning">
+                              sells what it recommends
+                            </span>
+                          ) : null}
+                        </th>
+                        <td className="py-1 text-right tabular-nums">
+                          {source.accuracy === undefined
+                            ? 'not published'
+                            : `${Math.round(source.accuracy * 100)}%`}
+                        </td>
+                        <td className="py-1">
+                          {source.bias === undefined
+                            ? 'not published'
+                            : source.bias === 0
+                              ? 'neutral'
+                              : source.bias > 0
+                                ? `↑ optimistic +${source.bias}`
+                                : `↓ cautious ${source.bias}`}
+                        </td>
+                        <td className="py-1 text-right tabular-nums">
+                          {source.costCents === undefined
+                            ? 'not published'
+                            : source.costCents === 0
+                              ? 'free'
+                              : money(source.costCents)}
+                        </td>
+                        <td className="py-1 text-right tabular-nums">
+                          {source.lagDays === undefined
+                            ? 'not published'
+                            : `${source.lagDays} d`}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+              <p className="mt-1 text-[10px] text-muted-foreground">
+                Accuracy and bias are the source's published record, not a
+                guarantee. Last-heard day is not published.
+              </p>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+        </TabsContent>
+        <TabsContent value="inbox" className="space-y-4">
+        <Card>
+          <CardHeader>
+            <CardTitle>Advice inbox</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <div>
+              <h3 className={HEADING}>Consult replies</h3>
+              {consultRows.length === 0 ? (
+                <p className="text-xs text-muted-foreground">
+                  No specialist consultations on the books. Book one from the
+                  quick actions below.
+                </p>
+              ) : (
+                <ul className="space-y-1">
+                  {consultRows.map((row) => (
+                    <ConsultReplyCard
+                      key={row.id}
+                      row={row}
+                      day={currentDay}
+                      actions={actions}
+                      onOpenAction={onOpenAction}
+                    />
+                  ))}
+                </ul>
+              )}
+            </div>
+            <div>
               <h3 className={HEADING}>Advice reads</h3>
               {adviceRows.length === 0 ? (
                 <p className="text-xs text-muted-foreground">
-                  No active advice reads.
+                  No active advice reads. Ask a source for advice to fill the
+                  inbox.
                 </p>
               ) : (
                 <ul className="space-y-1">
@@ -660,9 +1699,35 @@ export function InfoDesk({ context, actions, onOpenAction }: DeskProps) {
                           {row.sourceId ?? 'unknown source'}
                         </span>
                         <Badge variant="outline">{row.topic ?? 'advice'}</Badge>
+                        {row.confidenceLabel === undefined ? null : (
+                          <Badge variant="secondary">
+                            {row.confidenceLabel} confidence
+                          </Badge>
+                        )}
+                        {row.ageDays === undefined ? null : (
+                          <Badge
+                            variant={
+                              row.expiresDay !== undefined &&
+                              currentDay > row.expiresDay
+                                ? 'destructive'
+                                : 'outline'
+                            }
+                          >
+                            {row.ageDays === null
+                              ? 'age unknown'
+                              : `${row.ageDays}d old`}
+                          </Badge>
+                        )}
                         <span className="ml-auto text-[10px] uppercase text-muted-foreground">
                           estimate
                         </span>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => setAdviceEvidence(row)}
+                        >
+                          Evidence
+                        </Button>
                       </div>
                       <p>
                         {row.value === undefined
@@ -682,14 +1747,125 @@ export function InfoDesk({ context, actions, onOpenAction }: DeskProps) {
                           Advisor may profit from this.
                         </p>
                       ) : null}
+                      <details className="mt-1">
+                        <summary className="cursor-pointer text-muted-foreground">
+                          Published detail
+                        </summary>
+                        <dl className="mt-1 grid grid-cols-2 gap-x-3 gap-y-0.5">
+                          <dt className="text-muted-foreground">Made</dt>
+                          <dd className="text-right tabular-nums">
+                            {row.observedDay === undefined
+                              ? 'day not published'
+                              : `day ${row.observedDay}`}
+                          </dd>
+                          <dt className="text-muted-foreground">Lag</dt>
+                          <dd className="text-right tabular-nums">
+                            {row.lagDays === undefined
+                              ? 'not published'
+                              : `${row.lagDays} day${row.lagDays === 1 ? '' : 's'} behind the field`}
+                          </dd>
+                          <dt className="text-muted-foreground">
+                            Source price
+                          </dt>
+                          <dd className="text-right tabular-nums">
+                            {row.costCents === undefined
+                              ? 'not published'
+                              : money(row.costCents)}
+                          </dd>
+                          <dt className="text-muted-foreground">
+                            Accuracy
+                          </dt>
+                          <dd className="text-right tabular-nums">
+                            {row.accuracy === undefined
+                              ? 'not published'
+                              : `${Math.round(row.accuracy * 100)}%`}
+                          </dd>
+                          <dt className="text-muted-foreground">Bias</dt>
+                          <dd className="text-right tabular-nums">
+                            {row.bias === undefined
+                              ? 'not published'
+                              : row.bias > 0
+                                ? `+${row.bias} (over-optimistic)`
+                                : row.bias < 0
+                                  ? `${row.bias} (over-cautious)`
+                                  : '0 (neutral)'}
+                          </dd>
+                        </dl>
+                        <p className="mt-1 text-muted-foreground">
+                          Withheld: the field truth behind this tip is not
+                          published. Only the estimate, its band and its
+                          confidence are shown.
+                        </p>
+                        {row.outcome === undefined ? (
+                          <p className="mt-1 text-muted-foreground">
+                            Settlement: no resolved outcome for this topic yet.
+                          </p>
+                        ) : (
+                          <div className="mt-1 rounded border border-border/60 px-1.5 py-1">
+                            <p className="font-medium">
+                              Settlement check ·{' '}
+                              {row.outcome.intervalHit === null
+                                ? 'band not published'
+                                : row.outcome.intervalHit
+                                  ? 'inside the published band'
+                                  : 'outside the published band'}
+                            </p>
+                            <p className="tabular-nums">
+                              Realized{' '}
+                              {row.outcome.realizedValue === null
+                                ? 'not published'
+                                : row.outcome.realizedValue}{' '}
+                              · absolute error{' '}
+                              {row.outcome.error === null
+                                ? 'not published'
+                                : Math.abs(row.outcome.error)}
+                              {row.outcome.resolvedDay === undefined
+                                ? ''
+                                : ` · resolved day ${row.outcome.resolvedDay}`}
+                            </p>
+                            <p className="text-muted-foreground">
+                              Joined to {row.outcome.forecastId} on{' '}
+                              {row.outcome.subjectId}. A hit is not proof of
+                              skill; a miss is not proof of bad faith.
+                            </p>
+                          </div>
+                        )}
+                      </details>
                     </li>
                   ))}
                 </ul>
               )}
+              {pendingReads.length === 0 ? null : (
+                <>
+                  <h3 className={`${HEADING} mt-2`}>Reads in flight</h3>
+                  <ul className="space-y-0.5 text-xs">
+                    {pendingReads.map((read) => (
+                      <li
+                        key={read.id}
+                        className="flex flex-wrap items-baseline gap-2"
+                      >
+                        <span className="font-mono">{read.id}</span>
+                        <span className="text-muted-foreground">
+                          {read.sourceId ?? 'unknown source'}
+                        </span>
+                        <span className="ml-auto tabular-nums">
+                          {read.dueDay === undefined
+                            ? 'due day not published'
+                            : `due day ${read.dueDay}`}
+                          {read.costCents === undefined
+                            ? ''
+                            : ` · ${money(read.costCents)}`}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
             </div>
           </CardContent>
         </Card>
-
+        </TabsContent>
+        <TabsContent value="skill" className="space-y-4">
         <Card>
           <CardHeader>
             <CardTitle>Reports, forecasts & trials</CardTitle>
@@ -843,7 +2019,8 @@ export function InfoDesk({ context, actions, onOpenAction }: DeskProps) {
             </div>
           </CardContent>
         </Card>
-      </div>
+        </TabsContent>
+      </Tabs>
 
       <Card>
         <CardHeader>
@@ -871,6 +2048,189 @@ export function InfoDesk({ context, actions, onOpenAction }: DeskProps) {
           ) : null}
         </CardContent>
       </Card>
+
+      <EvidenceDrawer
+        open={adviceEvidence !== undefined}
+        onOpenChange={(open) => {
+          if (!open) setAdviceEvidence(undefined);
+        }}
+        title={
+          adviceEvidence === undefined
+            ? 'Advice evidence'
+            : `Advice · ${adviceEvidence.topic ?? adviceEvidence.id}`
+        }
+        subtitle={
+          adviceEvidence === undefined
+            ? undefined
+            : `${adviceEvidence.sourceId ?? 'unknown source'} · ${adviceEvidence.id}`
+        }
+        provenance="produced by run"
+        sections={
+          adviceEvidence === undefined
+            ? []
+            : [
+                {
+                  heading: 'The tip',
+                  rows: [
+                    {
+                      label: 'Topic',
+                      value: adviceEvidence.topic ?? 'not published',
+                    },
+                    {
+                      label: 'Value',
+                      value:
+                        adviceEvidence.value === undefined
+                          ? 'not published'
+                          : adviceEvidence.errorBand === undefined
+                            ? String(adviceEvidence.value)
+                            : `${adviceEvidence.value} ± ${adviceEvidence.errorBand}`,
+                      basis: 'estimated',
+                    },
+                    {
+                      label: 'Source',
+                      value: adviceEvidence.sourceId ?? 'not published',
+                    },
+                    {
+                      label: 'Conflict',
+                      value: adviceEvidence.conflictOfInterest
+                        ? 'advisor may profit from this'
+                        : 'none published',
+                    },
+                  ],
+                },
+                {
+                  heading: 'Published',
+                  rows: [
+                    {
+                      label: 'Accuracy',
+                      value:
+                        adviceEvidence.accuracy === undefined
+                          ? 'not published'
+                          : `${Math.round(adviceEvidence.accuracy * 100)}%`,
+                    },
+                    {
+                      label: 'Bias',
+                      value:
+                        adviceEvidence.bias === undefined
+                          ? 'not published'
+                          : adviceEvidence.bias > 0
+                            ? `↑ optimistic +${adviceEvidence.bias}`
+                            : adviceEvidence.bias < 0
+                              ? `↓ cautious ${adviceEvidence.bias}`
+                              : 'neutral 0',
+                    },
+                    {
+                      label: 'Cost',
+                      value:
+                        adviceEvidence.costCents === undefined
+                          ? 'not published'
+                          : money(adviceEvidence.costCents),
+                    },
+                    {
+                      label: 'Lag',
+                      value:
+                        adviceEvidence.lagDays === undefined
+                          ? 'not published'
+                          : `${adviceEvidence.lagDays} days behind the field`,
+                    },
+                    {
+                      label: 'Made',
+                      value:
+                        adviceEvidence.observedDay === undefined
+                          ? 'day not published'
+                          : `day ${adviceEvidence.observedDay}`,
+                    },
+                    {
+                      label: 'Age',
+                      value:
+                        adviceEvidence.ageDays === undefined ||
+                        adviceEvidence.ageDays === null
+                          ? 'not published'
+                          : `${adviceEvidence.ageDays} days old`,
+                    },
+                    {
+                      label: 'Expires',
+                      value:
+                        adviceEvidence.expiresDay === undefined
+                          ? 'not published'
+                          : `day ${adviceEvidence.expiresDay}`,
+                    },
+                  ],
+                },
+                {
+                  heading: 'Withheld',
+                  note:
+                    'The field truth behind this tip is not published. Only the estimate, its band, its age and its confidence are shown; the withheld value cannot be solved from this drawer.',
+                },
+                {
+                  heading: 'Settlement check',
+                  rows:
+                    adviceEvidence.outcome === undefined
+                      ? []
+                      : [
+                          {
+                            label: 'Forecast',
+                            value: adviceEvidence.outcome.forecastId,
+                          },
+                          {
+                            label: 'Subject',
+                            value: adviceEvidence.outcome.subjectId,
+                          },
+                          {
+                            label: 'Realized',
+                            value:
+                              adviceEvidence.outcome.realizedValue === null
+                                ? 'not published'
+                                : String(adviceEvidence.outcome.realizedValue),
+                            basis: 'settled',
+                          },
+                          {
+                            label: 'Absolute error',
+                            value:
+                              adviceEvidence.outcome.error === null
+                                ? 'not published'
+                                : String(
+                                    Math.abs(adviceEvidence.outcome.error),
+                                  ),
+                          },
+                          {
+                            label: 'Band',
+                            value:
+                              adviceEvidence.outcome.intervalHit === null
+                                ? 'not published'
+                                : adviceEvidence.outcome.intervalHit
+                                  ? 'inside the published band'
+                                  : 'outside the published band',
+                          },
+                          {
+                            label: 'Resolved',
+                            value:
+                              adviceEvidence.outcome.resolvedDay === undefined
+                                ? 'day not published'
+                                : `day ${adviceEvidence.outcome.resolvedDay}`,
+                          },
+                        ],
+                  note:
+                    adviceEvidence.outcome === undefined
+                      ? 'No resolved outcome for this topic yet.'
+                      : 'A hit is not proof of skill; a miss is not proof of bad faith.',
+                },
+              ]
+        }
+        ids={
+          adviceEvidence === undefined
+            ? []
+            : [
+                adviceEvidence.id,
+                ...(adviceEvidence.outcome === undefined
+                  ? []
+                  : [
+                      adviceEvidence.outcome.forecastId,
+                      adviceEvidence.outcome.subjectId,
+                    ]),
+              ]
+        }
+      />
     </div>
   );
 }

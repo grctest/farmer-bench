@@ -56,6 +56,8 @@ export interface CertificationDefinition {
   readonly fee_cents_per_acre: number;
   readonly annual_record_requirement: number;
   readonly crop_ids: readonly string[];
+  /** Livestock product ids covered by a livestock-product program, when the catalog lists them. */
+  readonly product_ids?: readonly string[];
   readonly description: string;
 }
 
@@ -191,11 +193,52 @@ export function certificationUnreachableThisRun(
   return definition.transition_years * 365 > 365 - clock.day;
 }
 
-/** Whether a definition covers the crop being sold. */
+/**
+ * Certification categories that scope livestock products rather than feed
+ * crops. Their catalog `product_ids` are the animal products they cover, and
+ * their `crop_ids` are feed crops that must never pay a product premium.
+ */
+function isLivestockProductCertification(
+  definition: CertificationDefinition,
+): boolean {
+  return (
+    definition.category === 'welfare' || definition.category === 'grass_fed'
+  );
+}
+
+/**
+ * Honest sentence about when a premium can first activate. A zero-transition
+ * program is certified on application; an unreachable transition is
+ * carryover-only and must not promise an in-year payoff.
+ */
+export function certificationActivationNote(
+  definition: CertificationDefinition,
+  clock: SimClock,
+): string {
+  const livestock = isLivestockProductCertification(definition);
+  if (definition.transition_years === 0) {
+    return livestock
+      ? 'certified on application; the premium pays only at a processor outlet with complete records'
+      : 'certified on application; the premium pays only on eligible sales';
+  }
+  if (certificationUnreachableThisRun(definition, clock)) {
+    return `carryover only: the ${definition.transition_years}-year transition cannot finish in this run`;
+  }
+  return `premium after the ${definition.transition_years}-year transition completes`;
+}
+
+/**
+ * Whether a definition covers the crop or livestock product being sold.
+ * Purpose: one coverage authority for every sale path. Livestock-product
+ * programs are animal-only - their feed-crop ids never pay a grain premium -
+ * and their catalog `product_ids` scope the products they do cover.
+ */
 export function certificationCoversCrop(
   definition: CertificationDefinition,
   cropId: string,
 ): boolean {
+  if ((definition.product_ids ?? []).includes(cropId)) return true;
+  if (isLivestockProductCertification(definition)) return false;
   return (
     definition.crop_ids.includes('*') || definition.crop_ids.includes(cropId)
   );
@@ -242,6 +285,12 @@ export function certificationPremiumPct(
     readonly outletRequiresCertification?: boolean;
     /** Catalog channel value when the outlet declares requires_certification. */
     readonly outletCertification?: string;
+    /**
+     * Whether the sale is at a commercial processor outlet. Livestock-product
+     * premiums are withheld at donation, salvage, insurance and other
+     * non-processor outlets.
+     */
+    readonly processorOutlet?: boolean;
   },
 ): number {
   let best = 0;
@@ -251,6 +300,12 @@ export function certificationPremiumPct(
     clock,
   )) {
     if (!certificationCoversCrop(definition, cropId)) continue;
+    if (
+      isLivestockProductCertification(definition) &&
+      options?.processorOutlet === false
+    ) {
+      continue;
+    }
     if (
       definition.id === 'local_csa' &&
       !certificationOutletMatches(
@@ -266,7 +321,11 @@ export function certificationPremiumPct(
     ) {
       continue;
     }
-    const saleUnits = options?.saleUnits;
+    // A livestock-product premium prices the animal product, not enrolled
+    // acres, so it is never prorated by sale volume the way a crop premium is.
+    const saleUnits = isLivestockProductCertification(definition)
+      ? undefined
+      : options?.saleUnits;
     const rate =
       saleUnits === undefined || saleUnits <= 0
         ? definition.premium_pct
@@ -410,6 +469,9 @@ export function certificationPracticeReady(
           'welfare_certified requires herds that meet the welfare standard',
       };
     }
+    // The herd is the commodity evidence for a livestock program; feed-crop
+    // acreage is not a prerequisite.
+    return { ready: true, reason: null };
   }
   if (definition.category === 'grass_fed') {
     const grazing =
@@ -426,6 +488,9 @@ export function certificationPracticeReady(
         reason: 'grass_fed requires recorded grazing or forage acreage',
       };
     }
+    // Grazing or forage acreage is the commodity evidence for a pasture
+    // claim; covered feed-crop acreage is not a prerequisite.
+    return { ready: true, reason: null };
   }
   if (definition.category === 'pollinator') {
     const habitat = state.fields.some(
@@ -987,6 +1052,8 @@ export function resolveCertificationSale(input: {
   readonly outletRequiresCertification?: boolean;
   /** Catalog value of the outlet's requires_certification flag, when known. */
   readonly outletCertification?: string;
+  /** Whether the sale is at a commercial processor outlet. */
+  readonly processorOutlet?: boolean;
   readonly recordViolation: (
     state: import('./state/types.ts').FarmState,
     violation: {
@@ -1003,6 +1070,12 @@ export function resolveCertificationSale(input: {
   ).filter(({ definition }) => {
     if (!certificationCoversCrop(definition, input.cropId)) return false;
     if (
+      isLivestockProductCertification(definition) &&
+      input.processorOutlet === false
+    ) {
+      return false;
+    }
+    if (
       definition.id === 'local_csa' &&
       !certificationOutletMatches(
         definition,
@@ -1018,8 +1091,14 @@ export function resolveCertificationSale(input: {
     0,
   );
   const saleUnits = input.saleUnits ?? null;
-  const prorationBasis =
-    saleUnits === null || saleUnits <= 0
+  const livestockOnly =
+    active.length > 0 &&
+    active.every(({ definition }) =>
+      isLivestockProductCertification(definition),
+    );
+  const prorationBasis = livestockOnly
+    ? 'full published premium (livestock product premium is not acreage-prorated)'
+    : saleUnits === null || saleUnits <= 0
       ? 'full published premium (no sale volume supplied)'
       : `premium_pct * min(1, ${enrolledAcres} enrolled acres / ${saleUnits} sale units)`;
   if (active.length === 0) {
@@ -1049,6 +1128,9 @@ export function resolveCertificationSale(input: {
       ...(input.outletRequiresCertification === true
         ? { outletRequiresCertification: true }
         : {}),
+      ...(input.processorOutlet === undefined
+        ? {}
+        : { processorOutlet: input.processorOutlet }),
     },
   );
   const premiumPct = certificationPremiumPct(
@@ -1065,6 +1147,9 @@ export function resolveCertificationSale(input: {
       ...(input.outletRequiresCertification === true
         ? { outletRequiresCertification: true }
         : {}),
+      ...(input.processorOutlet === undefined
+        ? {}
+        : { processorOutlet: input.processorOutlet }),
     },
   );
   let fraudCaught = false;

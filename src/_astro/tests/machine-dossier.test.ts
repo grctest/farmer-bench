@@ -52,6 +52,8 @@ describe('machine dossier', () => {
       serviceDaysLeft: 6,
       leaseExpiryDay: 210,
       fuelPct: 25,
+      fuelL: 40,
+      fuelCapacityL: 160,
       outOfService: true,
       repairTimeDays: 2,
       resaleCents: 850000,
@@ -488,6 +490,30 @@ describe('resume plan', () => {
     ]);
   });
 
+  test('explains a dry-tank pause as refuel, not repair', () => {
+    expect(
+      resumePlan(
+        [
+          {
+            id: 'W-7',
+            machineId: 'M-1',
+            operation: 'harvest',
+            status: 'paused_operator',
+            pausedReason: 'machine refuel - tank dry',
+          },
+        ],
+        'M-1',
+      ),
+    ).toEqual([
+      {
+        orderId: 'W-7',
+        operation: 'harvest',
+        status: 'paused_operator',
+        nextStep: 'paused at the fuel reserve - refuel, then resume',
+      },
+    ]);
+  });
+
   test('is empty for no orders, another machine or malformed rows', () => {
     expect(resumePlan([], 'M-1')).toEqual([]);
     expect(resumePlan(orders, 'M-9')).toEqual([]);
@@ -636,6 +662,69 @@ describe('calibration board', () => {
         10,
       ),
     ).toEqual([{ kind: 'combine' }, { kind: 'planter' }]);
+  });
+
+  test('resolves due day, tone and consequence from a published interval', () => {
+    const sprayer = {
+      calibration: [
+        {
+          kind: 'sprayer',
+          lastCalibratedDayOrdinal: 100,
+          intervalDays: 180,
+        },
+      ],
+    };
+    expect(calibrationBoard(sprayer, 300)).toEqual([
+      {
+        kind: 'sprayer',
+        lastDayOrdinal: 100,
+        daysSince: 200,
+        intervalDays: 180,
+        dueDayOrdinal: 280,
+        daysLeft: -20,
+        overdue: true,
+        tone: 'danger',
+        consequence:
+          'Chemical is over-applied and the sprayer burns extra fuel.',
+      },
+    ]);
+    expect(calibrationBoard(sprayer, 260)).toEqual([
+      {
+        kind: 'sprayer',
+        lastDayOrdinal: 100,
+        daysSince: 160,
+        intervalDays: 180,
+        dueDayOrdinal: 280,
+        daysLeft: 20,
+        overdue: false,
+        tone: 'warning',
+        consequence:
+          'Chemical is over-applied and the sprayer burns extra fuel.',
+      },
+    ]);
+    expect(calibrationBoard(sprayer, 200)).toEqual([
+      {
+        kind: 'sprayer',
+        lastDayOrdinal: 100,
+        daysSince: 100,
+        intervalDays: 180,
+        dueDayOrdinal: 280,
+        daysLeft: 80,
+        overdue: false,
+        tone: 'success',
+        consequence:
+          'Chemical is over-applied and the sprayer burns extra fuel.',
+      },
+    ]);
+  });
+
+  test('keeps the due date honest when no interval is published', () => {
+    expect(
+      calibrationBoard(
+        { calibration: [{ kind: 'unknown_kit', lastCalibratedDayOrdinal: 5 }] },
+        50,
+      ),
+    ).toEqual([{ kind: 'unknown_kit', lastDayOrdinal: 5, daysSince: 45 }]);
   });
 });
 

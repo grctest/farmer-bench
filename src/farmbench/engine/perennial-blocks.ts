@@ -1534,6 +1534,8 @@ export function perennialBlockView(
       readonly ageYears: number;
       readonly yearsToBearing: number;
       readonly cropLoadPct: number;
+      /** Engine target the thin decision is scored against. */
+      readonly targetCropLoadPct: number;
       readonly standHealthPct: number;
       readonly diseasePressurePct: number;
       readonly lastPruneYearIndex: number | null;
@@ -1571,6 +1573,7 @@ export function perennialBlockView(
     horizonYears,
     bearsWithinHorizon,
     cropLoadPct: block.cropLoadPct ?? profile.targetCropLoadPct,
+    targetCropLoadPct: profile.targetCropLoadPct,
     standHealthPct: Math.round(blockStandHealth01(block) * 100),
     diseasePressurePct: Math.max(
       0,

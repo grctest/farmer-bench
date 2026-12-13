@@ -922,6 +922,12 @@ export function sellLivestockProduct(
   const certificationDefinitions: readonly CertificationDefinition[] =
     context?.catalog?.certifications.certifications ?? [];
   const preAuditState = state;
+  const requestedOutlet = stringArg(input, 'outlet');
+  const milkOutlet: MilkOutlet = (
+    MILK_ALTERNATE_OUTLETS as readonly string[]
+  ).includes(requestedOutlet)
+    ? (requestedOutlet as MilkOutlet)
+    : 'processor';
   const certificationOutcome = resolveCertificationSale({
     state,
     definitions: certificationDefinitions,
@@ -929,6 +935,9 @@ export function sellLivestockProduct(
     seed: typeof context?.seed === 'string' ? context.seed : 'farmbench',
     clock: state.clock,
     saleUnits: quantity,
+    // A welfare premium prices the processor product; alternate milk outlets
+    // (donation, salvage, insurance, collateral...) do not pay it.
+    processorOutlet: productId !== 'milk' || milkOutlet === 'processor',
     recordViolation,
   });
   state = certificationOutcome.state;
@@ -967,12 +976,6 @@ export function sellLivestockProduct(
     // high-SCC lot stored behind it.
     const settledForGate = settledMilkPricingFromLots(lots, quantity);
     const gateScc = settledForGate?.scc ?? average((herd) => herd.scc ?? 100);
-    const requestedOutlet = stringArg(input, 'outlet');
-    const milkOutlet: MilkOutlet = (
-      MILK_ALTERNATE_OUTLETS as readonly string[]
-    ).includes(requestedOutlet)
-      ? (requestedOutlet as MilkOutlet)
-      : 'processor';
     const gateLot = lots.find((lot) => lot.quantity > 0);
     const outletGate = milkOutletBlock({
       outlet: milkOutlet,

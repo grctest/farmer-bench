@@ -90,13 +90,13 @@ describe('block plan', () => {
       '600 h of 900 h',
     );
     expect(plan.lines.find((line) => line.label === 'Crop load')?.value).toBe(
-      '80% · cap 65%',
+      '80% · engine target 65%',
     );
     expect(
       plan.lines.find((line) => line.label === 'NAV / resale')?.value,
     ).toBe('$2,500.00');
     expect(plan.warnings.join(' ')).toContain('Chill shortfall');
-    expect(plan.warnings.join(' ')).toContain('above the 65% cap');
+    expect(plan.warnings.join(' ')).toContain("above the engine's 65% target");
   });
 
   test('renders labelled empty states for missing values', () => {
@@ -204,5 +204,64 @@ describe('window alerts', () => {
     expect(alerts[0]?.daysLeft).toBe(30);
     expect(alerts[1]?.daysLeft).toBe(80);
     expect(alerts[1]?.startDay).toBe(150);
+  });
+
+  test('keeps a wrap-around prune window open across the year boundary', () => {
+    const alerts = windowAlerts(
+      [record({ id: 'B-1', fields: { pruneWindow: '350-70' } })],
+      355,
+    );
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]?.window).toBe('prune');
+    expect(alerts[0]?.open).toBe(true);
+    expect(alerts[0]?.wraps).toBe(true);
+    expect(alerts[0]?.daysLeft).toBe(80);
+  });
+
+  test('never reads the last prune stamp as an upcoming window', () => {
+    const alerts = windowAlerts(
+      [record({ id: 'B-1', fields: { lastPruneDay: 340 } })],
+      350,
+    );
+    expect(alerts).toEqual([]);
+  });
+});
+
+describe('field-keyed block identity', () => {
+  test('two blocks of one crop in two fields stay two choices', () => {
+    const choices = blockChoices(
+      [record({ fields: { cropId: 'apple', acres: 5 } })],
+      [
+        { fieldId: 'F-1', acres: 5, perennialBlock: { cropId: 'apple', ageYears: 2 } },
+        { fieldId: 'F-2', acres: 7, perennialBlock: { cropId: 'apple', ageYears: 4 } },
+        { fieldId: 'F-3', acres: 3 },
+      ],
+    );
+    expect(choices.map((choice) => choice.id)).toEqual(['F-1', 'F-2']);
+    expect(choices[0]?.fields['acres']).toBe(5);
+    expect(choices[1]?.fields['ageYears']).toBe(4);
+  });
+
+  test('keeps a record-backed block no field represents', () => {
+    const choices = blockChoices(
+      [record({ kind: 'orchard', id: 'O-1' })],
+      [{ fieldId: 'F-1', perennialBlock: { cropId: 'apple' } }],
+    );
+    expect(choices.map((choice) => choice.id)).toEqual(['F-1', 'O-1']);
+  });
+
+  test('the nested block card reads the engine crop-load target', () => {
+    const block = blockChoices([], [
+      {
+        fieldId: 'F-1',
+        perennialBlock: { cropId: 'apple', cropLoadPct: 80, targetCropLoadPct: 65 },
+      },
+    ])[0];
+    expect(block).toBeDefined();
+    if (block === undefined) return;
+    const plan = blockPlan(block, 100);
+    expect(plan.lines.find((line) => line.label === 'Crop load')?.value).toBe(
+      '80% · engine target 65%',
+    );
   });
 });

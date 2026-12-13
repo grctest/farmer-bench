@@ -30,6 +30,17 @@ export const infoEventsToolEntries: readonly OrderedToolDefinition[] = [
       phase: '*',
       description:
         'Attend a published workshop, training or clinic. Consumes owner hours and a fee, and grants a permanent knowledge flag that reduces the relevant risk rate.',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['eventId'],
+        properties: {
+          eventId: {
+            type: 'string',
+            enum: FARM_EVENT_OFFERS.map((offer) => offer.eventId),
+          },
+        },
+      },
       invoke: (state, args) => {
         const input = asRecord(args);
         const eventId = stringArgAny(input, 'eventId', 'event', 'event_id');

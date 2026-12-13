@@ -23,6 +23,35 @@ export function planCalls(plan: GamePlan): BatchCall[] {
   return plan.entries.flatMap((entry) => [...entry.calls]);
 }
 
+/** Stable short digest of a call, so the same call retried keeps its id. */
+function callDigest(call: BatchCall): string {
+  const text = JSON.stringify({ name: call.name, args: call.args ?? {} });
+  let hash = 0x811c9dc5;
+  for (let index = 0; index < text.length; index += 1) {
+    hash ^= text.charCodeAt(index);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return hash.toString(16).padStart(8, '0');
+}
+
+/**
+ * Tags each call with a deterministic call id scoped to one submission. A
+ * retry of the same submission reuses the id, so the dispatcher can replay the
+ * first result instead of posting twice; different arguments get a different
+ * id and still run. Caller-supplied ids are kept as they are.
+ */
+export function withCallIds(
+  calls: readonly BatchCall[],
+  scope: string,
+): BatchCall[] {
+  const bounded = scope.slice(0, 200);
+  return calls.map((call, index) =>
+    call.callId === undefined
+      ? { ...call, callId: `${bounded}:${index}:${callDigest(call)}` }
+      : call,
+  );
+}
+
 function endsPhase(call: BatchCall): boolean {
   return call.name === 'end_phase' || call.name === 'end_day';
 }

@@ -54,7 +54,11 @@ export const auctionToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         if (boundMachineIds(state.workOrders).includes(machineId)) {
-          return { state, code: 'MACHINE_IN_USE', data: { machineId } };
+          return {
+            state,
+            code: 'MACHINE_IN_USE',
+            data: { machineId, enablingTool: 'cancel_work_order' },
+          };
         }
         const alreadyOpen = (state.machineAuctions ?? []).find(
           (listing) =>
@@ -177,7 +181,11 @@ export const auctionToolEntries: readonly OrderedToolDefinition[] = [
           return {
             state,
             code: 'MACHINE_IN_USE',
-            data: { listingId, machineId: listing.machineId },
+            data: {
+              listingId,
+              machineId: listing.machineId,
+              enablingTool: 'cancel_work_order',
+            },
           };
         }
         const lien = lienSaleGuard(
@@ -409,7 +417,11 @@ export const auctionToolEntries: readonly OrderedToolDefinition[] = [
           return {
             state,
             code: 'MACHINE_IN_USE',
-            data: { listingId, machineId: listing.machineId },
+            data: {
+              listingId,
+              machineId: listing.machineId,
+              enablingTool: 'cancel_work_order',
+            },
           };
         }
         const lien = lienSaleGuard(

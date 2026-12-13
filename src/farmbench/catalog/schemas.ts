@@ -463,6 +463,14 @@ export const CertificationDefinitionSchema = Type.Object(
     fee_cents_per_acre: Type.Integer({ minimum: 0 }),
     annual_record_requirement: Type.Integer({ minimum: 0 }),
     crop_ids: Type.Array(Type.String({ minLength: 1 }), { minItems: 1 }),
+    /**
+     * Livestock product ids the program covers (welfare and grass-fed). A
+     * product id scopes the premium to that sale like a crop id does; engine
+     * coverage reads both through `certificationCoversCrop`.
+     */
+    product_ids: Type.Optional(
+      Type.Array(Type.String({ minLength: 1 }), { uniqueItems: true }),
+    ),
     description: Type.String({ minLength: 1 }),
     provenance: ProvenanceSchema,
   },

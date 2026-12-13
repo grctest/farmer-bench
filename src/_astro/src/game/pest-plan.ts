@@ -422,6 +422,10 @@ export interface BeneficialReleaseCard {
   readonly provisionalBand?: string;
   readonly expiresDay?: number;
   readonly status?: string;
+  /** Beneficial organism id carried by the record, when it names one. */
+  readonly beneficialId?: string;
+  /** Release cap reported by the record, when one applies. */
+  readonly cap?: number;
 }
 
 const BENEFICIAL_KIND = /beneficial|release|predator|parasitoid/i;
@@ -486,6 +490,8 @@ export function beneficialRelease(
       );
       const expiresDay = numberField(fields, /expires|expiry|until.?day/i);
       const status = stringField(fields, /status|state/i);
+      const beneficialId = stringField(fields, /beneficial/i);
+      const cap = numberField(fields, /cap|max.?releases?|limit/i);
       return {
         id: record.id,
         targets: targetList(fields, record.links),
@@ -496,6 +502,8 @@ export function beneficialRelease(
         ...(provisionalBand === undefined ? {} : { provisionalBand }),
         ...(expiresDay === undefined ? {} : { expiresDay }),
         ...(status === undefined ? {} : { status }),
+        ...(beneficialId === undefined ? {} : { beneficialId }),
+        ...(cap === undefined ? {} : { cap }),
       };
     });
 }
@@ -627,4 +635,799 @@ export function plantBackWindow(
     }
   });
   return earliest;
+}
+
+/* ------------------------------------------------------------------ */
+/* Beneficial release planner                                          */
+/* ------------------------------------------------------------------ */
+
+export interface BeneficialProfile {
+  readonly id: string;
+  readonly name: string;
+  readonly targetPestIds: readonly string[];
+  readonly efficacy: number;
+  readonly costCentsPerAcre: number;
+  readonly persistenceDays: number;
+}
+
+export interface BeneficialCatalogue {
+  readonly profiles: readonly BeneficialProfile[];
+  readonly maxActivePerField?: number;
+  readonly enablingTool?: string;
+}
+
+/**
+ * Static beneficial catalogue the server projects from the same authority the
+ * release tool uses. Absent profiles stay absent; nothing is filled in here.
+ */
+export function beneficialCatalogue(
+  source: unknown,
+): BeneficialCatalogue {
+  const record = asRecord(source);
+  const profiles = Array.isArray(record['profiles'])
+    ? record['profiles'].flatMap((raw) => {
+        const profile = asRecord(raw);
+        const id = stringField(scalarFields(profile), /^id$/i);
+        if (id === undefined) return [];
+        const targets = Array.isArray(profile['targetPestIds'])
+          ? profile['targetPestIds'].filter(
+              (target): target is string => typeof target === 'string',
+            )
+          : [];
+        const fields = scalarFields(profile);
+        return [
+          {
+            id,
+            name: stringField(fields, /^name$/i) ?? id,
+            targetPestIds: targets,
+            efficacy: numberField(fields, /efficacy/i) ?? 0,
+            costCentsPerAcre: numberField(fields, /cost.?cents.?per.?acre/i) ?? 0,
+            persistenceDays: numberField(fields, /persistence.?days/i) ?? 0,
+          },
+        ];
+      })
+    : [];
+  const maxActivePerField = numberField(
+    scalarFields(record),
+    /max.?active.?per.?field/i,
+  );
+  const enablingTool = stringField(scalarFields(record), /enabling.?tool/i);
+  return {
+    profiles,
+    ...(maxActivePerField === undefined ? {} : { maxActivePerField }),
+    ...(enablingTool === undefined ? {} : { enablingTool }),
+  };
+}
+
+export interface BeneficialPlannerRow extends BeneficialProfile {
+  /** Releases already recorded for this beneficial (by id or target). */
+  readonly activeReleases: number;
+  /** Target chips already covered by an active release. */
+  readonly coveredTargets: readonly string[];
+  readonly cap?: number;
+  readonly capReached: boolean;
+  readonly anyTargetReleased: boolean;
+}
+
+/**
+ * One row per beneficial: targets as chips, per-acre cost and persistence from
+ * the catalogue, and the active-release count against the engine cap.
+ */
+export function beneficialPlanner(
+  catalogue: BeneficialCatalogue,
+  releases: readonly BeneficialReleaseCard[],
+): readonly BeneficialPlannerRow[] {
+  const recordCap = releases.reduce<number | undefined>(
+    (found, card) =>
+      card.cap === undefined ? found : Math.max(found ?? 0, card.cap),
+    undefined,
+  );
+  const cap = catalogue.maxActivePerField ?? recordCap;
+  return catalogue.profiles.map((profile) => {
+    const matching = releases.filter(
+      (release) =>
+        release.beneficialId === profile.id ||
+        release.targets.some((target) =>
+          profile.targetPestIds.includes(target),
+        ),
+    );
+    const covered = new Set(
+      matching.flatMap((release) =>
+        release.targets.filter((target) =>
+          profile.targetPestIds.includes(target),
+        ),
+      ),
+    );
+    return {
+      ...profile,
+      activeReleases: matching.length,
+      coveredTargets: [...covered],
+      ...(cap === undefined ? {} : { cap }),
+      capReached: cap !== undefined && matching.length >= cap,
+      anyTargetReleased: matching.length > 0,
+    };
+  });
+}
+
+export interface BeneficialComparison {
+  readonly left: BeneficialPlannerRow;
+  readonly right: BeneficialPlannerRow;
+  readonly sharedTargets: readonly string[];
+  readonly note: string;
+}
+
+/**
+ * Side-by-side strip for two beneficials (wasp vs lacewing by default) built
+ * only from catalogue values, with the shared and distinct target guilds named.
+ */
+export function beneficialComparison(
+  rows: readonly BeneficialPlannerRow[],
+  leftId = 'parasitic_wasp',
+  rightId = 'lacewing',
+): BeneficialComparison | undefined {
+  const left = rows.find((row) => row.id === leftId);
+  const right = rows.find((row) => row.id === rightId);
+  if (left === undefined || right === undefined) return undefined;
+  const shared = left.targetPestIds.filter((target) =>
+    right.targetPestIds.includes(target),
+  );
+  const leftOnly = left.targetPestIds.filter(
+    (target) => !right.targetPestIds.includes(target),
+  );
+  const rightOnly = right.targetPestIds.filter(
+    (target) => !left.targetPestIds.includes(target),
+  );
+  const rate = (row: BeneficialPlannerRow) =>
+    `${row.name}: ${Math.round(row.efficacy * 100)}% efficacy, ${row.costCentsPerAcre}c/ac, ${row.persistenceDays} d`;
+  const targets = (ids: readonly string[]) =>
+    ids.length === 0 ? 'no distinct target' : ids.join(', ');
+  return {
+    left,
+    right,
+    sharedTargets: shared,
+    note: `${rate(left)} targets ${targets(left.targetPestIds)}. ${rate(right)} targets ${targets(right.targetPestIds)}. ${shared.length === 0 ? 'They share no target,' : `Both suppress ${shared.join(', ')},`} wasp covers ${targets(leftOnly)}, lacewing covers ${targets(rightOnly)}. Pick by the pest actually scouted, not by price alone.`,
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* Wildlife species cards                                              */
+/* ------------------------------------------------------------------ */
+
+export interface WildlifeControlProfile {
+  readonly id: string;
+  readonly name: string;
+  readonly targetIds: readonly string[];
+  readonly costCentsPerAcre: number;
+  readonly efficacy: number;
+  readonly persistenceDays: number;
+  readonly habituationPerDay: number;
+}
+
+export interface WildlifeSpeciesProfile {
+  readonly id: string;
+  readonly name: string;
+  readonly crops: readonly string[];
+  readonly peakDay: number;
+  readonly spreadDays: number;
+  readonly vulnerableFromDay: number;
+  readonly vulnerableToDay: number;
+  readonly damagePerAnimalDay: number;
+  readonly economicThreshold: number;
+}
+
+export interface WildlifeCatalogue {
+  readonly controls: readonly WildlifeControlProfile[];
+  readonly species: readonly WildlifeSpeciesProfile[];
+  readonly maxControlsPerField?: number;
+  readonly maxDamageShare?: number;
+  readonly cropValueCentsPerAcre?: number;
+  readonly enablingTool?: string;
+}
+
+/** Wildlife catalogue and species profiles exactly as the server projects them. */
+export function wildlifeCatalogue(source: unknown): WildlifeCatalogue {
+  const record = asRecord(source);
+  const controls = Array.isArray(record['controls'])
+    ? record['controls'].flatMap((raw) => {
+        const control = asRecord(raw);
+        const fields = scalarFields(control);
+        const id = stringField(fields, /^id$/i);
+        if (id === undefined) return [];
+        const targets = Array.isArray(control['targetIds'])
+          ? control['targetIds'].filter(
+              (target): target is string => typeof target === 'string',
+            )
+          : [];
+        return [
+          {
+            id,
+            name: stringField(fields, /^name$/i) ?? id,
+            targetIds: targets,
+            costCentsPerAcre: numberField(fields, /cost.?cents.?per.?acre/i) ?? 0,
+            efficacy: numberField(fields, /efficacy/i) ?? 0,
+            persistenceDays: numberField(fields, /persistence.?days/i) ?? 0,
+            habituationPerDay: numberField(fields, /habituation.?per.?day/i) ?? 0,
+          },
+        ];
+      })
+    : [];
+  const species = Array.isArray(record['species'])
+    ? record['species'].flatMap((raw) => {
+        const profile = asRecord(raw);
+        const fields = scalarFields(profile);
+        const id = stringField(fields, /^id$/i);
+        if (id === undefined) return [];
+        const crops = Array.isArray(profile['crops'])
+          ? profile['crops'].filter(
+              (crop): crop is string => typeof crop === 'string',
+            )
+          : [];
+        return [
+          {
+            id,
+            name: stringField(fields, /^name$/i) ?? id,
+            crops,
+            peakDay: numberField(fields, /peak.?day/i) ?? 0,
+            spreadDays: numberField(fields, /spread.?days/i) ?? 0,
+            vulnerableFromDay: numberField(fields, /vulnerable.?from.?day/i) ?? 0,
+            vulnerableToDay: numberField(fields, /vulnerable.?to.?day/i) ?? 365,
+            damagePerAnimalDay: numberField(fields, /damage.?per.?animal.?day/i) ?? 0,
+            economicThreshold: numberField(fields, /economic.?threshold/i) ?? 0,
+          },
+        ];
+      })
+    : [];
+  const maxControlsPerField = numberField(
+    scalarFields(record),
+    /max.?controls.?per.?field/i,
+  );
+  const maxDamageShare = numberField(
+    scalarFields(record),
+    /max.?damage.?share/i,
+  );
+  const cropValueCentsPerAcre = numberField(
+    scalarFields(record),
+    /crop.?value.?cents.?per.?acre/i,
+  );
+  const enablingTool = stringField(scalarFields(record), /enabling.?tool/i);
+  return {
+    controls,
+    species,
+    ...(maxControlsPerField === undefined ? {} : { maxControlsPerField }),
+    ...(maxDamageShare === undefined ? {} : { maxDamageShare }),
+    ...(cropValueCentsPerAcre === undefined ? {} : { cropValueCentsPerAcre }),
+    ...(enablingTool === undefined ? {} : { enablingTool }),
+  };
+}
+
+export interface WildlifeSpeciesCard extends WildlifeSpeciesProfile {
+  /** True when the run day is inside the species' vulnerable window. */
+  readonly inSeason: boolean;
+  readonly seasonSummary: string;
+  readonly controls: readonly WildlifeControlProfile[];
+  readonly installed: readonly WildlifeControlRow[];
+  readonly cap?: number;
+  readonly capReached: boolean;
+  readonly maxDamageShare?: number;
+  readonly cropValueCentsPerAcre?: number;
+}
+
+/**
+ * The per-acre damage the break-even line repays: the cheapest control that
+ * targets the species. The engine's threshold is where preventable loss equals
+ * treatment cost, so this is the money already published as a pressure line.
+ */
+export function wildlifeBreakEvenCentsPerAcre(
+  controls: readonly { readonly costCentsPerAcre: number }[],
+): number | undefined {
+  if (controls.length === 0) return undefined;
+  return Math.min(...controls.map((control) => control.costCentsPerAcre));
+}
+
+/**
+ * Species cards (deer, goose, crow, vole, rabbit) from the projected catalogue
+ * and installed control records. Season state uses the run-day window; a
+ * control with no published efficacy stays an empty column, never a guess.
+ */
+export function wildlifeSpeciesCards(
+  catalogue: WildlifeCatalogue,
+  records: readonly EntityRecordView[],
+  currentDay?: number,
+): readonly WildlifeSpeciesCard[] {
+  const installed = wildlifeControls(records);
+  return catalogue.species.map((profile) => {
+    const controls = catalogue.controls.filter((control) =>
+      control.targetIds.includes(profile.id),
+    );
+    const rows = installed.rows.filter((row) =>
+      controls.some(
+        (control) =>
+          row.control.toLowerCase() === control.id.toLowerCase() ||
+          row.control.toLowerCase() === control.name.toLowerCase(),
+      ),
+    );
+    const cap = catalogue.maxControlsPerField;
+    const inSeason =
+      currentDay === undefined
+        ? true
+        : currentDay >= profile.vulnerableFromDay &&
+          currentDay <= profile.vulnerableToDay;
+    return {
+      ...profile,
+      inSeason,
+      seasonSummary: `Peak day ${profile.peakDay}, spread ${profile.spreadDays} days; vulnerable day ${profile.vulnerableFromDay}-${profile.vulnerableToDay}. ${inSeason ? 'In season now.' : 'Outside the vulnerable window.'}`,
+      controls,
+      installed: rows,
+      ...(cap === undefined ? {} : { cap }),
+      capReached: cap !== undefined && rows.length >= cap,
+      ...(catalogue.maxDamageShare === undefined
+        ? {}
+        : { maxDamageShare: catalogue.maxDamageShare }),
+      ...(catalogue.cropValueCentsPerAcre === undefined
+        ? {}
+        : { cropValueCentsPerAcre: catalogue.cropValueCentsPerAcre }),
+    };
+  });
+}
+
+export interface WildlifeFieldChip {
+  readonly fieldId: string;
+  readonly pressure: number | null;
+  readonly ageDays: number | null;
+  readonly confidencePct: number | null;
+  readonly stale: boolean;
+  readonly birdDamagePct?: number;
+}
+
+/**
+ * Per-field wildlife scouting chips from the field observation. A stale
+ * observation keeps its age and a stale flag; its pressure is whatever the
+ * engine published (null when stale), never a restored guess.
+ */
+export function wildlifeFieldChips(
+  fields: readonly unknown[],
+): readonly WildlifeFieldChip[] {
+  return fields.flatMap((raw, index) => {
+    const field = asRecord(raw);
+    const observation = asRecord(field['wildlifeObservation']);
+    if (Object.keys(observation).length === 0) return [];
+    const idValue = field['fieldId'] ?? field['field_id'] ?? field['id'];
+    const fieldId =
+      typeof idValue === 'string' && idValue.length > 0
+        ? idValue
+        : `field-${index + 1}`;
+    const pressure = observation['pressure'];
+    const ageDays = observation['observationAgeDays'];
+    const confidencePct = observation['confidencePct'];
+    const birdDamagePct = observation['birdDamagePct'];
+    return [
+      {
+        fieldId,
+        pressure: typeof pressure === 'number' ? pressure : null,
+        ageDays: typeof ageDays === 'number' ? ageDays : null,
+        confidencePct:
+          typeof confidencePct === 'number' ? confidencePct : null,
+        stale: observation['stale'] === true,
+        ...(typeof birdDamagePct === 'number' ? { birdDamagePct } : {}),
+      },
+    ];
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/* Crop protection drawer                                             */
+/* ------------------------------------------------------------------ */
+
+/** One desk profile joined with its field's live pressure and resistance. */
+export interface ProtectionReadout {
+  readonly fieldId: string;
+  readonly cropId?: string;
+  readonly profileId: string;
+  readonly name: string;
+  readonly kind: string;
+  readonly acres?: number;
+  readonly provisional: boolean;
+  readonly actionThreshold: number;
+  readonly maxYieldLossPct: number;
+  readonly treatmentCostCentsPerAcre?: number;
+  readonly treatmentEfficacy?: number;
+  readonly susceptibleStages?: readonly string[];
+  readonly degreeDayThreshold?: number;
+  readonly leafWetnessThresholdHours?: number;
+  /** Live scouted pressure, when the field observation names this profile. */
+  readonly pressure?: number;
+  /** Share of degree days accrued toward the profile's threshold. */
+  readonly degreeDayShare?: number;
+  /** True when spraying at bloom would put foraging hives at risk. */
+  readonly bloomSprayHiveRisk?: boolean;
+  /** Same-mode resistance factor 0..1 persisted on the field. */
+  readonly resistance?: number;
+  /** Last spray mode and day, when one is recorded. */
+  readonly lastSprayMode?: string;
+  readonly lastSprayDay?: number;
+  /** True when the profile's stage list is known and the stand is in it. */
+  readonly stageSusceptible?: boolean;
+}
+
+interface DeskProfileLike {
+  readonly profileId: string;
+  readonly name: string;
+  readonly kind: string;
+  readonly actionThreshold: number;
+  readonly maxYieldLossPct: number;
+  readonly provisional: boolean;
+  readonly treatmentCostCentsPerAcre?: number;
+  readonly treatmentEfficacy?: number;
+  readonly susceptibleStages?: readonly string[];
+  readonly degreeDayThreshold?: number;
+  readonly leafWetnessThresholdHours?: number;
+}
+
+/**
+ * Joins the pest desk's per-field profiles with the field observation's live
+ * pest pressure and persisted spray resistance. A field without a live
+ * reading keeps `pressure` undefined, never a reconstructed number.
+ */
+export function protectionReadouts(
+  fields: readonly unknown[],
+  fieldPests: readonly {
+    readonly fieldId: string;
+    readonly cropId?: string;
+    readonly profiles: readonly DeskProfileLike[];
+  }[],
+): ProtectionReadout[] {
+  const byField = new Map<string, Record<string, unknown>>();
+  fields.forEach((raw, index) => {
+    const field = asRecord(raw);
+    const idValue = field['fieldId'] ?? field['field_id'] ?? field['id'];
+    const fieldId =
+      typeof idValue === 'string' && idValue.length > 0
+        ? idValue
+        : `field-${index + 1}`;
+    byField.set(fieldId, field);
+  });
+  const rows: ProtectionReadout[] = [];
+  for (const entry of fieldPests) {
+    const field = byField.get(entry.fieldId);
+    const pest = asRecord(field?.['pestPressure']);
+    const pestProfileId = pest['profileId'];
+    const pressure = pest['pressure'];
+    const degreeDayShare = pest['degreeDayShare'];
+    const pollination = asRecord(field?.['pollination']);
+    const bloomSprayHiveRisk = pollination['bloomSprayHiveRisk'] === true;
+    const resistance = asRecord(field?.['sprayResistance']);
+    const sameMode = resistance['sameModeResistance'];
+    const lastSpray = asRecord(resistance['lastSpray']);
+    const stageValue = asRecord(field?.['crop'])['stage'] ?? field?.['stage'];
+    const stage = typeof stageValue === 'string' ? stageValue : undefined;
+    const acres = ((): number | undefined => {
+      const value = field?.['acres'];
+      return typeof value === 'number' && Number.isFinite(value)
+        ? value
+        : undefined;
+    })();
+    for (const profile of entry.profiles) {
+      rows.push({
+        fieldId: entry.fieldId,
+        ...(entry.cropId === undefined ? {} : { cropId: entry.cropId }),
+        profileId: profile.profileId,
+        name: profile.name,
+        kind: profile.kind,
+        ...(acres === undefined ? {} : { acres }),
+        provisional: profile.provisional,
+        actionThreshold: profile.actionThreshold,
+        maxYieldLossPct: profile.maxYieldLossPct,
+        ...(profile.treatmentCostCentsPerAcre === undefined
+          ? {}
+          : { treatmentCostCentsPerAcre: profile.treatmentCostCentsPerAcre }),
+        ...(profile.treatmentEfficacy === undefined
+          ? {}
+          : { treatmentEfficacy: profile.treatmentEfficacy }),
+        ...(profile.susceptibleStages === undefined
+          ? {}
+          : { susceptibleStages: profile.susceptibleStages }),
+        ...(profile.degreeDayThreshold === undefined
+          ? {}
+          : { degreeDayThreshold: profile.degreeDayThreshold }),
+        ...(profile.leafWetnessThresholdHours === undefined
+          ? {}
+          : {
+              leafWetnessThresholdHours: profile.leafWetnessThresholdHours,
+            }),
+        ...(pestProfileId === profile.profileId &&
+        typeof pressure === 'number'
+          ? { pressure }
+          : {}),
+        ...(pestProfileId === profile.profileId &&
+        typeof degreeDayShare === 'number'
+          ? { degreeDayShare }
+          : {}),
+        ...(bloomSprayHiveRisk ? { bloomSprayHiveRisk: true } : {}),
+        ...(typeof sameMode === 'number' ? { resistance: sameMode } : {}),
+        ...(typeof lastSpray['modeOfAction'] === 'string'
+          ? { lastSprayMode: lastSpray['modeOfAction'] }
+          : {}),
+        ...(typeof lastSpray['day'] === 'number'
+          ? { lastSprayDay: lastSpray['day'] }
+          : {}),
+        ...(profile.susceptibleStages === undefined || stage === undefined
+          ? {}
+          : {
+              stageSusceptible:
+                profile.susceptibleStages.includes(stage),
+            }),
+      });
+    }
+  }
+  return rows;
+}
+
+export interface ProtectionOption {
+  readonly id: 'spray' | 'release' | 'wait';
+  readonly label: string;
+  readonly costCents?: number;
+  readonly costPerAcreCents?: number;
+  readonly efficacyPct?: number;
+  readonly resistance: string;
+  readonly tone: 'danger' | 'success' | 'info';
+  readonly note: string;
+}
+
+export interface ProtectionCompareInput {
+  readonly acres?: number;
+  readonly treatmentCostCentsPerAcre?: number;
+  readonly treatmentEfficacy?: number;
+  readonly maxYieldLossPct: number;
+  readonly pressure?: number;
+  readonly resistance?: number;
+  readonly provisional?: boolean;
+  readonly release?: {
+    readonly name: string;
+    readonly efficacy: number;
+    readonly costCentsPerAcre: number;
+    readonly persistenceDays: number;
+  };
+}
+
+function pct(value: number): string {
+  return `${Math.round(value * 1000) / 10}%`;
+}
+
+/**
+ * Spray versus beneficial release versus wait, from published numbers only.
+ * The spray card repeats the resistance increment and the efficacy gap; the
+ * release card is the resistance-safe option; wait prices the untreated band.
+ */
+export function protectionCompare(
+  input: ProtectionCompareInput,
+): readonly ProtectionOption[] {
+  const acres = input.acres;
+  const costPerAcre = input.treatmentCostCentsPerAcre;
+  const efficacy = input.treatmentEfficacy;
+  const pressure = input.pressure;
+  const resistance = input.resistance ?? 0;
+  const options: ProtectionOption[] = [];
+  options.push({
+    id: 'spray',
+    label: 'Spray',
+    ...(costPerAcre === undefined ? {} : { costPerAcreCents: costPerAcre }),
+    ...(costPerAcre === undefined || acres === undefined
+      ? {}
+      : { costCents: Math.round(costPerAcre * acres) }),
+    ...(efficacy === undefined ? {} : { efficacyPct: efficacy * 100 }),
+    tone: 'danger',
+    resistance:
+      resistance > 0
+        ? `same-mode resistance already ${pct(resistance)}; this pass can add more`
+        : 'starts the resistance clock for this mode',
+    note:
+      efficacy === undefined
+        ? `Up to ${pct(input.maxYieldLossPct)} loss at full pressure.`
+        : `Removes ${pct(efficacy)} of the preventable loss, so ${pct(1 - efficacy)} can still arrive. ${
+            pressure === undefined
+              ? `Up to ${pct(input.maxYieldLossPct)} loss at full pressure.`
+              : `At pressure ${Math.round(pressure * 100) / 100}, about ${pct(Math.min(1, pressure * input.maxYieldLossPct * efficacy))} of the crop is preventable (estimate).`
+          }`,
+  });
+  if (input.release === undefined) {
+    options.push({
+      id: 'release',
+      label: 'Release beneficials',
+      tone: 'success',
+      resistance: 'no resistance cost',
+      note: 'No beneficial release profile is published for this crop yet.',
+    });
+  } else {
+    options.push({
+      id: 'release',
+      label: `Release ${input.release.name}`,
+      costPerAcreCents: input.release.costCentsPerAcre,
+      ...(acres === undefined
+        ? {}
+        : { costCents: Math.round(input.release.costCentsPerAcre * acres) }),
+      efficacyPct: input.release.efficacy * 100,
+      tone: 'success',
+      resistance: 'no resistance cost',
+      note: `Suppresses the target for ${input.release.persistenceDays} day(s); re-scout before it expires.`,
+    });
+  }
+  options.push({
+    id: 'wait',
+    label: 'Wait and re-scout',
+    tone: 'info',
+    resistance: 'no resistance cost',
+    note:
+      pressure === undefined
+        ? `No cost. Untreated pressure can reach ${pct(input.maxYieldLossPct)} loss.`
+        : `No cost. At pressure ${Math.round(pressure * 100) / 100}, untreated loss can reach ${pct(Math.min(1, pressure * input.maxYieldLossPct))} (estimate).`,
+  });
+  return options;
+}
+
+/** One plain-language line naming the efficacy limit of any treatment. */
+export function efficacyHonesty(efficacy: number | undefined): string {
+  if (efficacy === undefined) {
+    return 'Treated does not mean safe: the published efficacy for this product is not in this view.';
+  }
+  return `Treated does not mean safe: efficacy ${pct(efficacy)} leaves ${pct(1 - efficacy)} of the preventable loss in the field.`;
+}
+
+export interface PlantBackGate {
+  readonly elapsedDays?: number;
+  readonly requiredDays?: number;
+  readonly open?: boolean;
+  readonly text: string;
+}
+
+/**
+ * Plant-back gate from the engine's label-gate inputs. When the engine has not
+ * published an applied day or a required interval the text says so instead of
+ * assuming the field is clear.
+ */
+export function plantBackGate(source: unknown): PlantBackGate {
+  const record = asRecord(source);
+  const values = scalarFields(record);
+  const elapsedDays = numberField(values, /plant.?back.?elapsed/i);
+  const requiredDays = numberField(values, /plant.?back.?required/i);
+  if (elapsedDays !== undefined && requiredDays !== undefined) {
+    const open = elapsedDays >= requiredDays;
+    return {
+      elapsedDays,
+      requiredDays,
+      open,
+      text: open
+        ? `Plant-back ${elapsedDays} of ${requiredDays} day(s) - open.`
+        : `Plant-back ${elapsedDays} of ${requiredDays} day(s) - wait ${Math.ceil(requiredDays - elapsedDays)} more.`,
+    };
+  }
+  if (requiredDays !== undefined) {
+    return {
+      requiredDays,
+      text: `Plant-back ${requiredDays} day(s) required; the applied day is not published.`,
+    };
+  }
+  return {
+    text: 'Plant-back not published - no labeled application is recorded on this field.',
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* Weed screen                                                        */
+/* ------------------------------------------------------------------ */
+
+export interface WeedScreenRow {
+  readonly fieldId: string;
+  readonly stage?: string;
+  readonly pressure?: number;
+  /** Persisted seedbank, published only inside the weed alert. */
+  readonly persistedSeedbank?: number;
+  /** One-season advisory projection, never a settlement input. */
+  readonly projectedSeedbank?: number;
+  readonly forecastLabel?: string;
+  readonly carryover?: number;
+  readonly resistance?: number;
+  /** Weed-pass records linked to the field. */
+  readonly passes: number;
+  readonly notes: readonly string[];
+}
+
+const WEED_STAGES = ['small', 'medium', 'large'] as const;
+
+/** Ladder position of a weed stage, 0-based; undefined when unknown. */
+export function weedStageStep(stage: string | undefined): number | undefined {
+  if (stage === undefined) return undefined;
+  const index = WEED_STAGES.indexOf(stage as (typeof WEED_STAGES)[number]);
+  return index < 0 ? undefined : index;
+}
+
+/**
+ * One weed row per field from the field stage band and the weed alerts. The
+ * raw seedbank is never reconstructed: it is shown only when the engine alert
+ * publishes it, with the advisory projection kept separate from persisted
+ * state. Carryover and resistance keep their own persisted labels.
+ */
+export function weedScreens(
+  fields: readonly unknown[],
+  alerts: readonly unknown[],
+  records: readonly EntityRecordView[] = [],
+): WeedScreenRow[] {
+  const rows: WeedScreenRow[] = [];
+  fields.forEach((raw, index) => {
+    const field = asRecord(raw);
+    const idValue = field['fieldId'] ?? field['field_id'] ?? field['id'];
+    const fieldId =
+      typeof idValue === 'string' && idValue.length > 0
+        ? idValue
+        : `field-${index + 1}`;
+    const stage =
+      typeof field['weedStage'] === 'string' ? field['weedStage'] : undefined;
+    const pressure =
+      typeof field['weedPressure'] === 'number'
+        ? field['weedPressure']
+        : undefined;
+    let persistedSeedbank: number | undefined;
+    let projectedSeedbank: number | undefined;
+    let forecastLabel: string | undefined;
+    let carryover: number | undefined;
+    let resistance: number | undefined;
+    const notes: string[] = [];
+    for (const alertRaw of alerts) {
+      const alert = asRecord(alertRaw);
+      const data = asRecord(alert['data']);
+      if (data['fieldId'] !== fieldId) continue;
+      const alertId = typeof alert['id'] === 'string' ? alert['id'] : '';
+      if (alertId.startsWith('weed_projection:')) {
+        if (typeof data['persistedSeedbank'] === 'number') {
+          persistedSeedbank ??= data['persistedSeedbank'];
+        }
+        if (typeof data['projectedSeedbank'] === 'number') {
+          projectedSeedbank ??= data['projectedSeedbank'];
+        }
+        if (typeof data['forecastLabel'] === 'string') {
+          forecastLabel ??= data['forecastLabel'];
+        }
+        if (typeof data['projectionSeasons'] === 'number') {
+          notes.push(`${data['projectionSeasons']}-season projection`);
+        }
+      } else if (alertId.endsWith(':carryover')) {
+        if (typeof data['carryover'] === 'number') {
+          carryover ??= data['carryover'];
+        }
+      } else if (alertId.endsWith(':resistance')) {
+        if (typeof data['resistance'] === 'number') {
+          resistance ??= data['resistance'];
+        }
+      }
+    }
+    const passes = records.filter(
+      (record) =>
+        /weed/i.test(record.kind) &&
+        (record.fields?.['fieldId'] === fieldId ||
+          record.fields?.['field_id'] === fieldId ||
+          record.links?.includes(fieldId) === true),
+    ).length;
+    if (
+      stage === undefined &&
+      pressure === undefined &&
+      persistedSeedbank === undefined &&
+      carryover === undefined &&
+      resistance === undefined &&
+      passes === 0
+    ) {
+      return;
+    }
+    rows.push({
+      fieldId,
+      ...(stage === undefined ? {} : { stage }),
+      ...(pressure === undefined ? {} : { pressure }),
+      ...(persistedSeedbank === undefined ? {} : { persistedSeedbank }),
+      ...(projectedSeedbank === undefined ? {} : { projectedSeedbank }),
+      ...(forecastLabel === undefined ? {} : { forecastLabel }),
+      ...(carryover === undefined ? {} : { carryover }),
+      ...(resistance === undefined ? {} : { resistance }),
+      passes,
+      notes,
+    });
+  });
+  return rows;
 }

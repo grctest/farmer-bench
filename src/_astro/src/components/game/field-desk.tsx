@@ -1,13 +1,18 @@
 import { useState } from 'react';
 import type { EntityRecordView, TurnContext } from '@/api/types.ts';
+import { MetricGauge } from '@/components/common/game-ui';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { fieldRisk } from '@/game/crop-plan';
 import { asRecord } from '@/game/format.ts';
+import { wildlifeFieldChips } from '@/game/pest-plan';
 import { liveMetricsFor, type RecordMetric } from '@/game/record-context';
+import { sensorRows } from '@/game/sensor-plan';
 import { money, titleCase } from '@/lib/format';
 import type { DeskProps } from './desk-types';
+import { GridTelemetryBoard, zoneQualityLookup } from './grid-telemetry';
 
 const FIELD_KIND = /field|paddock|zone|stand|perennial|soil|parcel/i;
 const FIELD_TOOL =
@@ -101,7 +106,25 @@ function scalarEntries(
   live: readonly RecordMetric[],
 ): Map<string, Scalar> {
   const entries = new Map<string, Scalar>();
-  const add = (key: string, value: unknown, prefix = ''): void => {
+  const add = (key: string, value: unknown, prefix = '', depth = 0): void => {
+    if (depth > 3) return;
+    if (Array.isArray(value)) {
+      value.slice(0, 6).forEach((entry, index) => {
+        add(`${key}[${index}]`, entry, prefix, depth + 1);
+      });
+      return;
+    }
+    if (typeof value === 'object' && value !== null) {
+      for (const [childKey, childValue] of Object.entries(asRecord(value))) {
+        add(
+          childKey,
+          childValue,
+          prefix === '' ? key : `${prefix}.${key}`,
+          depth + 1,
+        );
+      }
+      return;
+    }
     if (
       typeof value !== 'string' &&
       typeof value !== 'number' &&
@@ -117,12 +140,7 @@ function scalarEntries(
     .map(asRecord)
     .find((entry) => Object.values(entry).some((value) => value === record.id));
   for (const [key, value] of Object.entries(fieldEntry ?? {})) {
-    if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
-      for (const [childKey, childValue] of Object.entries(asRecord(value)))
-        add(childKey, childValue, key);
-    } else {
-      add(key, value);
-    }
+    add(key, value);
   }
   for (const metric of live) add(metric.label, metric.value);
   return entries;
@@ -213,9 +231,38 @@ export function agronomyHints(
     });
   }
 
+  // The risk strip already names pest pressure, resistance, pollination and
+  // the weed band, so the generic groups never spend their two slots on
+  // profile ids or names.
+  const fieldEntry = context.fields
+    .map(asRecord)
+    .find(
+      (entry) =>
+        entry['fieldId'] === record.id ||
+        entry['field_id'] === record.id ||
+        entry['id'] === record.id ||
+        Object.values(entry).some((value) => value === record.id),
+    );
+  for (const chip of fieldRisk(fieldEntry ?? record)) {
+    push({
+      label: `Risk · ${chip.label}`,
+      value:
+        chip.detail === undefined
+          ? chip.value
+          : `${chip.value} - ${chip.detail}`,
+      tone:
+        chip.tone === 'danger'
+          ? 'danger'
+          : chip.tone === 'warning'
+            ? 'warning'
+            : 'info',
+    });
+  }
+
   for (const group of HINT_GROUPS) {
     const matches = [...entries.entries()]
       .filter(([key]) => group.pattern.test(key))
+      .filter(([key]) => !/profile(id|name)$/i.test(key))
       .slice(0, 2);
     for (const [key, value] of matches) {
       const label =
@@ -226,6 +273,774 @@ export function agronomyHints(
     }
   }
   return hints;
+}
+
+export interface GreenhouseHouse {
+  readonly fieldId: string;
+  readonly mode?: string;
+  readonly setpointC?: number;
+  readonly humidityPct?: number;
+  readonly targetHumidityPct?: number;
+  readonly degreeHours?: number;
+  readonly stickyCount?: number;
+  readonly beneficialReleases?: number;
+  readonly diseaseFactor?: number;
+  readonly enablingTool?: string;
+}
+
+/** Protected-field climate cards, read from each field's greenhouse observation. */
+export function greenhouseHouses(context: TurnContext): GreenhouseHouse[] {
+  return context.fields.flatMap((raw, index) => {
+    const row = asRecord(raw);
+    const house = asRecord(row['greenhouse']);
+    if (Object.keys(house).length === 0) return [];
+    const id =
+      typeof row['id'] === 'string'
+        ? row['id']
+        : typeof row['fieldId'] === 'string'
+          ? row['fieldId']
+          : `field-${index + 1}`;
+    const number = (key: string): number | undefined => {
+      const value = house[key];
+      return typeof value === 'number' && Number.isFinite(value)
+        ? value
+        : undefined;
+    };
+    const text = (key: string): string | undefined => {
+      const value = house[key];
+      return typeof value === 'string' && value.length > 0 ? value : undefined;
+    };
+    return [
+      {
+        fieldId: id,
+        ...(text('mode') === undefined ? {} : { mode: text('mode') }),
+        ...(number('setpointC') === undefined
+          ? {}
+          : { setpointC: number('setpointC') }),
+        ...(number('humidityPct') === undefined
+          ? {}
+          : { humidityPct: number('humidityPct') }),
+        ...(number('targetHumidityPct') === undefined
+          ? {}
+          : { targetHumidityPct: number('targetHumidityPct') }),
+        ...(number('degreeHours') === undefined
+          ? {}
+          : { degreeHours: number('degreeHours') }),
+        ...(number('stickyCount') === undefined
+          ? {}
+          : { stickyCount: number('stickyCount') }),
+        ...(number('beneficialReleases') === undefined
+          ? {}
+          : { beneficialReleases: number('beneficialReleases') }),
+        ...(number('diseaseFactor') === undefined
+          ? {}
+          : { diseaseFactor: number('diseaseFactor') }),
+        ...(text('enablingTool') === undefined
+          ? {}
+          : { enablingTool: text('enablingTool') }),
+      },
+    ];
+  });
+}
+
+export function GreenhouseBoard({
+  context,
+  actions,
+  onOpenAction,
+}: Pick<DeskProps, 'context' | 'actions' | 'onOpenAction'>) {
+  const houses = greenhouseHouses(context);
+  if (houses.length === 0) return null;
+  const action = actions.find((entry) =>
+    /manage_greenhouse|greenhouse/i.test(entry.toolName),
+  );
+  return (
+    <Card>
+      <CardContent className="space-y-2">
+        <h3 className="font-medium">Greenhouse houses</h3>
+        <div className="grid gap-2 md:grid-cols-2">
+          {houses.map((house) => (
+            <div key={house.fieldId} className="rounded border p-2 text-xs">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="font-mono font-semibold">{house.fieldId}</span>
+                {house.mode === undefined ? null : (
+                  <Badge variant="outline">{house.mode}</Badge>
+                )}
+                {house.setpointC === undefined ? null : (
+                  <span className="ml-auto tabular-nums">
+                    setpoint {house.setpointC} °C
+                  </span>
+                )}
+              </div>
+              {house.humidityPct === undefined ? null : (
+                <div className="mt-1">
+                  <MetricGauge
+                    label="Humidity"
+                    value={Math.round(house.humidityPct)}
+                    tone={
+                      house.targetHumidityPct !== undefined &&
+                      house.humidityPct > house.targetHumidityPct
+                        ? 'warning'
+                        : 'default'
+                    }
+                  />
+                  {house.targetHumidityPct === undefined ? null : (
+                    <p className="text-[11px] text-muted-foreground">
+                      target {house.targetHumidityPct}%
+                    </p>
+                  )}
+                </div>
+              )}
+              {house.diseaseFactor === undefined ? null : (
+                <p
+                  className={
+                    house.diseaseFactor > 1.2
+                      ? 'text-destructive'
+                      : 'text-muted-foreground'
+                  }
+                >
+                  Disease factor ×{Math.round(house.diseaseFactor * 100) / 100}
+                </p>
+              )}
+              <p className="flex flex-wrap gap-2 text-muted-foreground">
+                {house.degreeHours === undefined ? null : (
+                  <span>{house.degreeHours} degree-hours</span>
+                )}
+                {house.stickyCount === undefined ? null : (
+                  <span>{house.stickyCount} sticky traps</span>
+                )}
+                {house.beneficialReleases === undefined ? null : (
+                  <span>{house.beneficialReleases} beneficial releases</span>
+                )}
+              </p>
+              {action === undefined ? null : (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="mt-1"
+                  disabled={!action.available}
+                  title={action.reason ?? action.description}
+                  onClick={() =>
+                    onOpenAction(action.id, { field_id: house.fieldId })
+                  }
+                >
+                  {action.label}
+                </Button>
+              )}
+            </div>
+          ))}
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+export interface CompanionField {
+  readonly fieldId: string;
+  readonly companionId: string;
+}
+
+/** Fields with a standing companion crop, read from the field observation. */
+export function companionFields(context: TurnContext): CompanionField[] {
+  return context.fields.flatMap((raw, index) => {
+    const row = asRecord(raw);
+    const companion = row['intercropCompanion'];
+    if (typeof companion !== 'string' || companion.length === 0) return [];
+    const id =
+      typeof row['id'] === 'string'
+        ? row['id']
+        : typeof row['fieldId'] === 'string'
+          ? row['fieldId']
+          : `field-${index + 1}`;
+    return [{ fieldId: id, companionId: companion }];
+  });
+}
+
+export function CompanionRibbon({
+  context,
+  actions,
+  onOpenAction,
+}: Pick<DeskProps, 'context' | 'actions' | 'onOpenAction'>) {
+  const rows = companionFields(context);
+  if (rows.length === 0) return null;
+  const related = actions
+    .filter((action) =>
+      /intercrop|graze_cover|companion/i.test(
+        `${action.toolName} ${action.label}`,
+      ),
+    )
+    .sort(
+      (left, right) =>
+        Number(right.available) - Number(left.available) ||
+        left.label.localeCompare(right.label),
+    )
+    .slice(0, 4);
+  return (
+    <div className="rounded-lg border border-chart-2/50 bg-chart-2/5 p-2">
+      <div className="flex flex-wrap items-center gap-2 text-xs">
+        <span className="font-medium">Companion cover</span>
+        {rows.map((row) => (
+          <Badge key={row.fieldId} variant="outline" className="font-mono">
+            {row.fieldId} · {row.companionId}
+          </Badge>
+        ))}
+        <span className="text-muted-foreground">
+          Nitrogen credit settles when the companion is terminated or grazed.
+        </span>
+        {related.map((action) => (
+          <Button
+            key={action.id}
+            size="sm"
+            variant="outline"
+            disabled={!action.available}
+            title={action.reason ?? action.description}
+            onClick={() =>
+              onOpenAction(action.id, { field_id: rows[0]?.fieldId })
+            }
+          >
+            {action.label}
+          </Button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** One zone row as the Zone Board reads it from the field observation. */
+export interface ZoneRow {
+  readonly fieldId: string;
+  readonly id: string;
+  readonly acres: number;
+  readonly fieldAcres?: number;
+  /** Zone acres as a share of the field, in percent; undefined when unknown. */
+  readonly weightSharePct?: number;
+  readonly standStage?: string;
+  readonly gddAccrued?: number;
+  readonly gddTarget?: number;
+  readonly status?: string;
+  /** Settled Night-close quality mean (0-1); undefined until it settles. */
+  readonly quality?: number;
+  /** True when a work order recorded this zone's commit bit. */
+  readonly committed?: boolean;
+}
+
+/**
+ * Zone rows from every field that publishes zones, heaviest weight first so a
+ * small zone can never look bigger than it is. Reads only published values;
+ * settled quality comes from the spatial projection keyed by field and zone,
+ * and the commit stamp from the work orders' committed zone bits.
+ */
+export function zoneRows(context: TurnContext): ZoneRow[] {
+  const rows: ZoneRow[] = [];
+  const quality = zoneQualityLookup(context);
+  const committed = new Set(
+    (context.workOrders ?? []).flatMap((order) =>
+      (order.committedZones ?? []).map(
+        (zoneId) => `${order.fieldId}:${zoneId}`,
+      ),
+    ),
+  );
+  context.fields.forEach((raw, index) => {
+    const field = asRecord(raw);
+    const fieldId =
+      typeof field['id'] === 'string'
+        ? field['id']
+        : typeof field['fieldId'] === 'string'
+          ? field['fieldId']
+          : `field-${index + 1}`;
+    const fieldAcres =
+      typeof field['acres'] === 'number' && Number.isFinite(field['acres'])
+        ? field['acres']
+        : undefined;
+    for (const entry of Array.isArray(field['zones']) ? field['zones'] : []) {
+      const zone = asRecord(entry);
+      if (typeof zone['id'] !== 'string') continue;
+      const acres =
+        typeof zone['acres'] === 'number' && Number.isFinite(zone['acres'])
+          ? zone['acres']
+          : 0;
+      const zoneQuality = quality.get(`${fieldId}:${zone['id']}`);
+      rows.push({
+        fieldId,
+        id: zone['id'],
+        acres,
+        ...(zoneQuality === undefined ? {} : { quality: zoneQuality }),
+        ...(committed.has(`${fieldId}:${zone['id']}`)
+          ? { committed: true }
+          : {}),
+        ...(fieldAcres === undefined ? {} : { fieldAcres }),
+        ...(fieldAcres === undefined || fieldAcres <= 0
+          ? {}
+          : { weightSharePct: Math.round((acres / fieldAcres) * 1000) / 10 }),
+        ...(typeof zone['standStage'] === 'string'
+          ? { standStage: zone['standStage'] }
+          : {}),
+        ...(typeof zone['gddAccrued'] === 'number'
+          ? { gddAccrued: zone['gddAccrued'] }
+          : {}),
+        ...(typeof zone['gddTarget'] === 'number'
+          ? { gddTarget: zone['gddTarget'] }
+          : {}),
+        ...(typeof zone['status'] === 'string'
+          ? { status: zone['status'] }
+          : {}),
+      });
+    }
+  });
+  return rows.sort(
+    (left, right) =>
+      left.fieldId.localeCompare(right.fieldId) ||
+      (right.weightSharePct ?? 0) - (left.weightSharePct ?? 0) ||
+      left.id.localeCompare(right.id),
+  );
+}
+
+const ZONE_TOOL = /^(get_zone_detail|get_zone_alerts|get_grid_status|get_nav_breakdown)$/;
+
+/**
+ * Zone Board: one table of published zone rows with weight share, plus the
+ * honest state of everything the observation does not carry (settled quality,
+ * committed stamps, cache freshness) instead of a reconstructed guess.
+ */
+export function ZoneBoard({
+  context,
+  actions,
+  onOpenAction,
+}: Pick<DeskProps, 'context' | 'actions' | 'onOpenAction'>) {
+  const rows = zoneRows(context);
+  if (rows.length === 0) return null;
+  const fieldsWithZones = new Set(rows.map((row) => row.fieldId)).size;
+  const zoneTools = actions
+    .filter((action) => ZONE_TOOL.test(action.toolName))
+    .sort(
+      (left, right) =>
+        Number(right.available) - Number(left.available) ||
+        left.label.localeCompare(right.label),
+    );
+  return (
+    <Card>
+      <CardContent className="space-y-2">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h3 className="font-medium">Zone board</h3>
+          <p className="text-xs text-muted-foreground">
+            {rows.length} zone{rows.length === 1 ? '' : 's'} across{' '}
+            {fieldsWithZones} field{fieldsWithZones === 1 ? '' : 's'} · field
+            quality is weighted by acres
+          </p>
+        </div>
+        <div className="max-h-80 overflow-auto">
+          <table className="w-full text-xs">
+            <caption className="pb-1 text-left text-[11px] text-muted-foreground">
+              Per field · only values the observation publishes
+            </caption>
+            <thead className="text-[10px] uppercase tracking-wide text-muted-foreground">
+              <tr>
+                <th scope="col" className="px-1 py-0.5 text-left">
+                  Field
+                </th>
+                <th scope="col" className="px-1 py-0.5 text-left">
+                  Zone
+                </th>
+                <th scope="col" className="px-1 py-0.5 text-right">
+                  Acres
+                </th>
+                <th scope="col" className="px-1 py-0.5 text-right">
+                  Weight
+                </th>
+                <th scope="col" className="px-1 py-0.5 text-left">
+                  Stage
+                </th>
+                <th scope="col" className="px-1 py-0.5 text-right">
+                  GDD
+                </th>
+                <th scope="col" className="px-1 py-0.5 text-left">
+                  Status
+                </th>
+                <th scope="col" className="px-1 py-0.5 text-right">
+                  Quality
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row) => (
+                <tr key={`${row.fieldId}:${row.id}`} className="border-t">
+                  <td className="px-1 py-0.5 font-mono">{row.fieldId}</td>
+                  <td className="px-1 py-0.5 font-mono">{row.id}</td>
+                  <td className="px-1 py-0.5 text-right tabular-nums">
+                    {row.acres}
+                  </td>
+                  <td className="px-1 py-0.5 text-right tabular-nums">
+                    {row.weightSharePct === undefined
+                      ? 'not published'
+                      : `${row.weightSharePct}%`}
+                  </td>
+                  <td className="px-1 py-0.5">{row.standStage ?? '—'}</td>
+                  <td className="px-1 py-0.5 text-right tabular-nums">
+                    {row.gddAccrued === undefined
+                      ? '—'
+                      : row.gddTarget === undefined
+                        ? Math.round(row.gddAccrued)
+                        : `${Math.round(row.gddAccrued)}/${Math.round(row.gddTarget)}`}
+                  </td>
+                  <td className="px-1 py-0.5">
+                    {row.status ?? '—'}
+                    {row.committed === true ? (
+                      <Badge variant="secondary" className="ml-1">
+                        committed
+                      </Badge>
+                    ) : null}
+                  </td>
+                  <td className="px-1 py-0.5 text-right tabular-nums">
+                    {row.quality === undefined
+                      ? 'not settled'
+                      : `${Math.round(row.quality * 1000) / 10}%`}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {rows.some((row) => row.acres <= 0) ? (
+          <p className="text-[11px] text-muted-foreground">
+            A zone with no acres contributes nothing to the field mean.
+          </p>
+        ) : null}
+        <ul className="space-y-0.5 text-[11px] text-muted-foreground">
+          <li>
+            {rows.some((row) => row.quality !== undefined)
+              ? 'Zone quality is the Night-close mean, weighted by zone acres; a zone with no acres contributes nothing.'
+              : 'Zone quality: not settled yet - it settles at the Night close; open get_grid_status for the live per-zone stats.'}
+          </li>
+          <li>
+            {rows.some((row) => row.committed === true)
+              ? 'A committed badge means the engine recorded that zone commit bit for a work order; it is idempotent, so a repeat pass cannot double-apply.'
+              : 'Committed zone stamps: none recorded yet - a zone is stamped when its pass commits.'}
+          </li>
+          <li>
+            {context.spatial?.cacheVersion === undefined
+              ? 'Roll-up cache freshness: not reported by the observation.'
+              : `Roll-up cache v${context.spatial.cacheVersion}${
+                  context.spatial.cacheBumps === undefined
+                    ? ''
+                    : ` after ${context.spatial.cacheBumps} invalidation(s)`
+                }${context.spatial.lastBumpReason === undefined ? '' : ` · last: ${context.spatial.lastBumpReason}`}.`}
+          </li>
+        </ul>
+        {zoneTools.length === 0 ? null : (
+          <div className="flex flex-wrap gap-1.5">
+            {zoneTools.map((action) => (
+              <Button
+                key={action.id}
+                size="sm"
+                variant="outline"
+                disabled={!action.available}
+                title={action.reason ?? action.description}
+                onClick={() => onOpenAction(action.id)}
+              >
+                {action.label}
+              </Button>
+            ))}
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+/** One field's environment readout, every value mirrored from the observation. */
+export interface FieldEnvironmentRow {
+  readonly fieldId: string;
+  readonly soilWaterMm?: number;
+  readonly fieldCapacityMm?: number;
+  readonly wiltingPointMm?: number;
+  readonly pondedMm?: number;
+  readonly pondedModelled?: boolean;
+  readonly drainageRetainedFraction?: number;
+  readonly drainageBasis?: string;
+  readonly seasonPrecipMm?: number;
+  readonly seasonAnchorGapMm?: number;
+  readonly soilTexture?: string;
+  readonly infiltrationCapacityMmPerHour?: number;
+  readonly microclimate?: {
+    readonly relativeElevationM: number;
+    readonly frostPocketOffsetC: number;
+    readonly drydownRatePctPerDay: number;
+    readonly hailRiskMultiplier: number;
+    readonly explicit: boolean;
+  };
+  readonly trafficable?: boolean;
+  readonly trafficabilityReason?: string;
+  readonly sprayStop?: {
+    readonly workWindowStatus: string;
+    readonly workWindowCode: string;
+    readonly driftCode?: string;
+    readonly driftRisk?: number;
+    readonly driftTolerance?: number;
+  };
+}
+
+/** Reads the per-field environment block; missing keys stay undefined. */
+export function fieldEnvironmentRows(
+  context: TurnContext,
+): FieldEnvironmentRow[] {
+  return context.fields.map((raw, index) => {
+    const row = asRecord(raw);
+    const fieldId =
+      typeof row['id'] === 'string'
+        ? row['id']
+        : typeof row['fieldId'] === 'string'
+          ? row['fieldId']
+          : `field-${index + 1}`;
+    const number = (key: string): number | undefined => {
+      const value = row[key];
+      return typeof value === 'number' && Number.isFinite(value)
+        ? value
+        : undefined;
+    };
+    const text = (key: string): string | undefined => {
+      const value = row[key];
+      return typeof value === 'string' && value.length > 0 ? value : undefined;
+    };
+    const retention = asRecord(row['drainageRetention']);
+    const micro = asRecord(row['microclimate']);
+    const retained = retention['fraction'];
+    const microNumber = (key: string): number | undefined => {
+      const value = micro[key];
+      return typeof value === 'number' && Number.isFinite(value)
+        ? value
+        : undefined;
+    };
+    const elevation = microNumber('relativeElevationM');
+    const frost = microNumber('frostPocketOffsetC');
+    const drydown = microNumber('drydownRatePctPerDay');
+    const hail = microNumber('hailRiskMultiplier');
+    const persistedPonded = number('pondedMm');
+    const modelledPonded = number('pondDepthMm');
+    const pondedMm = persistedPonded ?? modelledPonded;
+    const spray = asRecord(row['sprayStop']);
+    const sprayText = (key: string): string | undefined => {
+      const value = spray[key];
+      return typeof value === 'string' && value.length > 0 ? value : undefined;
+    };
+    const drift = asRecord(spray['driftDecision']);
+    const sprayStop =
+      sprayText('workWindowStatus') === undefined
+        ? undefined
+        : {
+            workWindowStatus: sprayText('workWindowStatus') as string,
+            workWindowCode: sprayText('workWindowCode') ?? 'not published',
+            ...(typeof drift['code'] !== 'string'
+              ? {}
+              : { driftCode: drift['code'] }),
+            ...(typeof drift['risk'] !== 'number'
+              ? {}
+              : { driftRisk: drift['risk'] }),
+            ...(typeof drift['tolerance'] !== 'number'
+              ? {}
+              : { driftTolerance: drift['tolerance'] }),
+          };
+    return {
+      fieldId,
+      ...(number('soilWaterMm') === undefined
+        ? {}
+        : { soilWaterMm: number('soilWaterMm') }),
+      ...(number('fieldCapacityMm') === undefined
+        ? {}
+        : { fieldCapacityMm: number('fieldCapacityMm') }),
+      ...(number('wiltingPointMm') === undefined
+        ? {}
+        : { wiltingPointMm: number('wiltingPointMm') }),
+      ...(pondedMm === undefined ? {} : { pondedMm }),
+      ...(persistedPonded !== undefined
+        ? {}
+        : modelledPonded === undefined
+          ? {}
+          : { pondedModelled: true }),
+      ...(typeof retained !== 'number'
+        ? {}
+        : { drainageRetainedFraction: retained }),
+      ...(typeof retention['basis'] !== 'string'
+        ? {}
+        : { drainageBasis: retention['basis'] }),
+      ...(number('seasonPrecipMm') === undefined
+        ? {}
+        : { seasonPrecipMm: number('seasonPrecipMm') }),
+      ...(number('seasonAnchorGapMm') === undefined
+        ? {}
+        : { seasonAnchorGapMm: number('seasonAnchorGapMm') }),
+      ...(text('soilTexture') === undefined
+        ? {}
+        : { soilTexture: text('soilTexture') }),
+      ...(number('infiltrationCapacityMmPerHour') === undefined
+        ? {}
+        : {
+            infiltrationCapacityMmPerHour: number(
+              'infiltrationCapacityMmPerHour',
+            ),
+          }),
+      ...(elevation === undefined &&
+      frost === undefined &&
+      drydown === undefined &&
+      hail === undefined
+        ? {}
+        : {
+            microclimate: {
+              relativeElevationM: elevation ?? 0,
+              frostPocketOffsetC: frost ?? 0,
+              drydownRatePctPerDay: drydown ?? 0,
+              hailRiskMultiplier: hail ?? 1,
+              explicit: micro['explicit'] === true,
+            },
+          }),
+      ...(typeof row['trafficable'] === 'boolean'
+        ? { trafficable: row['trafficable'] as boolean }
+        : {}),
+      ...(text('trafficabilityReason') === undefined
+        ? {}
+        : { trafficabilityReason: text('trafficabilityReason') }),
+      ...(sprayStop === undefined ? {} : { sprayStop }),
+    };
+  });
+}
+
+const ENV_ROW = 'text-[11px] text-muted-foreground';
+
+/**
+ * Field water and microclimate board: soil-water band, ponding, drainage
+ * retention, season rain against the regional normal and the microclimate
+ * profile, one compact block per field. Purpose: the field water decision
+ * surface; it never computes a threshold the engine owns.
+ */
+export function FieldEnvironmentBoard({ context }: { context: TurnContext }) {
+  const allRows = fieldEnvironmentRows(context);
+  const rows = allRows.slice(0, 6);
+  if (rows.length === 0) return null;
+  return (
+    <Card>
+      <CardContent className="space-y-2">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h3 className="font-medium">Field environment</h3>
+          <p className="text-xs text-muted-foreground">
+            Water band, ponding, drainage and microclimate per field.
+          </p>
+        </div>
+        <div className="grid gap-2 md:grid-cols-2">
+          {rows.map((row) => (
+            <section
+              key={row.fieldId}
+              aria-label={`Field environment for ${row.fieldId}`}
+              className="space-y-1 rounded border p-2 text-xs"
+            >
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="font-mono font-semibold">{row.fieldId}</span>
+                {row.soilTexture === undefined ? null : (
+                  <Badge variant="outline">{row.soilTexture}</Badge>
+                )}
+                {row.trafficable === false ? (
+                  <Badge variant="destructive" className="ml-auto">
+                    not trafficable
+                  </Badge>
+                ) : row.trafficable === true ? (
+                  <Badge variant="secondary" className="ml-auto">
+                    trafficable
+                  </Badge>
+                ) : null}
+              </div>
+              {row.soilWaterMm === undefined ? (
+                <p className={ENV_ROW}>Soil water not published.</p>
+              ) : (
+                <MetricGauge
+                  label="Soil water"
+                  value={Math.round(row.soilWaterMm * 10) / 10}
+                  max={Math.max(
+                    1,
+                    Math.round(row.fieldCapacityMm ?? row.soilWaterMm),
+                  )}
+                  unit=" mm"
+                  {...(row.wiltingPointMm === undefined
+                    ? {}
+                    : { min: Math.round(row.wiltingPointMm) })}
+                  {...(row.fieldCapacityMm === undefined
+                    ? {}
+                    : { target: Math.round(row.fieldCapacityMm) })}
+                />
+              )}
+              <p className={ENV_ROW}>
+                {row.fieldCapacityMm === undefined ||
+                row.wiltingPointMm === undefined
+                  ? 'Field capacity / wilting point not published.'
+                  : `Field capacity ${Math.round(row.fieldCapacityMm)} mm · wilting point ${Math.round(row.wiltingPointMm)} mm.`}
+              </p>
+              <p className={ENV_ROW}>
+                {row.pondedMm === undefined || row.pondedMm <= 0
+                  ? 'No ponding reported.'
+                  : `${row.pondedModelled === true ? 'Modelled' : 'Recorded'} ponding ${row.pondedMm} mm.`}
+              </p>
+              <p className={ENV_ROW}>
+                {row.drainageRetainedFraction === undefined
+                  ? 'Drainage retention not reported.'
+                  : `Drainage retained ${Math.round(
+                      row.drainageRetainedFraction * 100,
+                    )}%${row.drainageBasis === undefined ? '' : ` - ${row.drainageBasis}`}.`}
+              </p>
+              <p className={ENV_ROW}>
+                {row.seasonPrecipMm === undefined
+                  ? 'Season rain not reported.'
+                  : `Season rain ${Math.round(row.seasonPrecipMm * 10) / 10} mm${
+                      row.seasonAnchorGapMm === undefined
+                        ? ''
+                        : row.seasonAnchorGapMm >= 0
+                          ? ` · ${Math.round(row.seasonAnchorGapMm * 10) / 10} mm ahead of the regional normal`
+                          : ` · ${Math.round(-row.seasonAnchorGapMm * 10) / 10} mm behind the regional normal`
+                    }${
+                      row.seasonAnchorGapMm === undefined
+                        ? ''
+                        : ' (estimate against a regional average, not a forecast)'
+                    }.`}
+              </p>
+              {row.microclimate === undefined ? (
+                <p className={ENV_ROW}>Microclimate profile not published.</p>
+              ) : (
+                <p className={ENV_ROW}>
+                  Microclimate{row.microclimate.explicit ? ' (explicit)' : ''}:
+                  elevation {row.microclimate.relativeElevationM} m · frost
+                  pocket {row.microclimate.frostPocketOffsetC} °C · drydown{' '}
+                  {row.microclimate.drydownRatePctPerDay}%/day · hail ×
+                  {row.microclimate.hailRiskMultiplier}
+                </p>
+              )}
+              {row.trafficabilityReason === undefined ? null : (
+                <p className="text-[11px] text-destructive">
+                  {row.trafficabilityReason}
+                </p>
+              )}
+              <p className={ENV_ROW}>
+                {row.sprayStop === undefined
+                  ? 'Spray stop not reported.'
+                  : `Spray: ${row.sprayStop.workWindowStatus} (${row.sprayStop.workWindowCode})${
+                      row.sprayStop.driftCode === undefined
+                        ? ''
+                        : ` · drift ${row.sprayStop.driftCode}${
+                            row.sprayStop.driftRisk === undefined
+                              ? ''
+                              : ` risk ${row.sprayStop.driftRisk}`
+                          }${
+                            row.sprayStop.driftTolerance === undefined
+                              ? ''
+                              : ` / tolerance ${row.sprayStop.driftTolerance}`
+                          }`
+                    }.`}
+              </p>
+            </section>
+          ))}
+        </div>
+        {allRows.length > 6 ? (
+          <p className={ENV_ROW}>
+            Showing 6 of {allRows.length} fields.
+          </p>
+        ) : null}
+      </CardContent>
+    </Card>
+  );
 }
 
 export function FieldDesk({ context, actions, onOpenAction }: DeskProps) {
@@ -268,6 +1083,25 @@ export function FieldDesk({ context, actions, onOpenAction }: DeskProps) {
     ([label, value]) => ({ label, value }),
   );
   const hints = agronomyHints(selected, context, liveMetrics);
+  const wildlifeByField = new Map(
+    wildlifeFieldChips(context.fields).map((chip) => [chip.fieldId, chip]),
+  );
+  const wildlifeChip =
+    selected === undefined ? undefined : wildlifeByField.get(selected.id);
+  const sensors = sensorRows(context.records);
+  const selectedSensors =
+    selected === undefined
+      ? []
+      : sensors.filter((row) => row.fieldId === selected.id);
+  const buySensor = actions.find((action) => action.toolName === 'buy_sensor');
+  const sensorPrefill =
+    selected === undefined || buySensor === undefined
+      ? {}
+      : buySensor.propertyKeys.includes('field_id')
+        ? { field_id: selected.id }
+        : buySensor.propertyKeys.includes('fieldId')
+          ? { fieldId: selected.id }
+          : {};
   const quickActions = actions
     .filter((action) =>
       FIELD_TOOL.test(`${action.toolName} ${action.description}`),
@@ -295,6 +1129,32 @@ export function FieldDesk({ context, actions, onOpenAction }: DeskProps) {
           <StatChip label="Crops" value={cropIds.size} />
         </div>
       </div>
+
+      <CompanionRibbon
+        context={context}
+        actions={actions}
+        onOpenAction={onOpenAction}
+      />
+
+      <ZoneBoard
+        context={context}
+        actions={actions}
+        onOpenAction={onOpenAction}
+      />
+
+      <GridTelemetryBoard
+        context={context}
+        actions={actions}
+        onOpenAction={onOpenAction}
+      />
+
+      <FieldEnvironmentBoard context={context} />
+
+      <GreenhouseBoard
+        context={context}
+        actions={actions}
+        onOpenAction={onOpenAction}
+      />
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Card>
@@ -372,6 +1232,38 @@ export function FieldDesk({ context, actions, onOpenAction }: DeskProps) {
                     {selected.detail}
                   </p>
                 )}
+                {wildlifeChip === undefined ? null : (
+                  <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                    <Badge
+                      variant={wildlifeChip.stale ? 'destructive' : 'secondary'}
+                    >
+                      {wildlifeChip.stale ? 'Stale' : 'Fresh'} wildlife
+                    </Badge>
+                    <span>
+                      Pressure{' '}
+                      <span className="tabular-nums">
+                        {wildlifeChip.pressure === null
+                          ? 'not published'
+                          : wildlifeChip.pressure}
+                      </span>
+                    </span>
+                    {wildlifeChip.ageDays === null ? null : (
+                      <span className="text-muted-foreground">
+                        scouted {wildlifeChip.ageDays} day(s) ago
+                      </span>
+                    )}
+                    {wildlifeChip.confidencePct === null ? null : (
+                      <span className="text-muted-foreground">
+                        confidence {wildlifeChip.confidencePct}%
+                      </span>
+                    )}
+                    {wildlifeChip.birdDamagePct === undefined ? null : (
+                      <span className="text-muted-foreground">
+                        bird damage {wildlifeChip.birdDamagePct}%
+                      </span>
+                    )}
+                  </div>
+                )}
                 <FieldList entries={recordFields} />
                 <div>
                   <h4 className="mb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
@@ -391,6 +1283,61 @@ export function FieldDesk({ context, actions, onOpenAction }: DeskProps) {
                       Agronomy
                     </h4>
                     <FieldList entries={hints} />
+                  </div>
+                )}
+                {selected === undefined ||
+                !/^fields?$|paddock|parcel/i.test(selected.kind) ? null : (
+                  <div>
+                    <h4 className="mb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                      Sensors
+                    </h4>
+                    {selectedSensors.length === 0 ? (
+                      <p className="text-xs text-muted-foreground">
+                        No sensor on this field. A probe narrows the moisture
+                        band; a station covers the whole farm.
+                      </p>
+                    ) : (
+                      <ul className="space-y-0.5 text-xs">
+                        {selectedSensors.map((row) => (
+                          <li
+                            key={`${row.kind}:${row.id}`}
+                            className="flex flex-wrap items-baseline gap-2 rounded border px-2 py-1"
+                          >
+                            <span className="font-mono">{row.id}</span>
+                            <Badge variant="outline">{row.kind}</Badge>
+                            <span className="text-muted-foreground">
+                              {row.status ?? 'status not published'}
+                            </span>
+                            <span className="text-muted-foreground">
+                              {row.lastRead === undefined
+                                ? 'last read not published'
+                                : `last read ${row.lastRead}`}
+                            </span>
+                            {row.lifetimeDays === undefined ? null : (
+                              <span className="ml-auto tabular-nums text-muted-foreground">
+                                {row.lifetimeDays} d life
+                              </span>
+                            )}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    {buySensor === undefined ? null : (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="mt-1"
+                        disabled={!buySensor.available}
+                        title={buySensor.reason ?? buySensor.description}
+                        onClick={() =>
+                          onOpenAction(buySensor.id, sensorPrefill)
+                        }
+                      >
+                        {selectedSensors.length === 0
+                          ? 'Buy a sensor for this field'
+                          : 'Add or replace a sensor'}
+                      </Button>
+                    )}
                   </div>
                 )}
               </div>

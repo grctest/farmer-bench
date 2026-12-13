@@ -3,7 +3,11 @@ import { Window } from 'happy-dom';
 import type { ReactElement } from 'react';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import type { RunListItem, RunReportView } from '../src/api/types.ts';
+import type {
+  CatalogProvenanceView,
+  RunListItem,
+  RunReportView,
+} from '../src/api/types.ts';
 import {
   EvidenceCard,
   gateStateLabel,
@@ -43,22 +47,22 @@ function textWithValidity(validity: ValiditySummary | undefined): string {
 }
 
 describe('EvidenceCard', () => {
-  test('shows the run id, outcome and a release-ready badge', () => {
+  test('shows the run id, outcome and a verified-artifacts badge', () => {
     const text = textWithValidity({
       rows: [{ id: 'manifest', label: 'Manifest', state: 'pass' }],
       releaseReady: true,
     });
     expect(text).toContain('run-abc123');
     expect(text).toContain('completed');
-    expect(text).toContain('Release-ready');
+    expect(text).toContain('Run artifacts verified');
   });
 
-  test('marks a report that is not release-ready', () => {
+  test('marks a report whose run artifacts are incomplete', () => {
     const text = textWithValidity({
       rows: [{ id: 'manifest', label: 'Manifest', state: 'fail' }],
       releaseReady: false,
     });
-    expect(text).toContain('Not release-ready');
+    expect(text).toContain('Run artifacts incomplete');
   });
 
   test('says the gate summary is not reported when validity is absent', () => {
@@ -136,5 +140,110 @@ describe('EvidenceCard', () => {
     const window = render(createElement(EvidenceCard, { report: report() }));
     const button = window.document.querySelector('button');
     expect(button?.textContent).toContain('Download JSON');
+  });
+
+  const register: CatalogProvenanceView = {
+    provenanceHash: 'a'.repeat(64),
+    counts: { total: 3, sourced: 1, decision: 1, provisional: 1, untagged: 0 },
+    coverage: { required: 2, covered: 2, coveragePct: 100, missing: [] },
+    provisionalGapTotal: 1,
+    provisionalGaps: ['gap-constant'],
+    uncoveredLowConfidence: [],
+    retrievalBacked: [],
+    constants: [
+      {
+        id: 'sourced-constant',
+        tag: 'sourced',
+        domain: 'weather',
+        unit: 'mm',
+        value: null,
+        registerEntry: 'noaa_ncei_normals: weather normals',
+        testId: 'weather-band',
+        decision: null,
+        decisionExpiresOn: null,
+      },
+      {
+        id: 'decision-constant',
+        tag: 'decision',
+        domain: 'agronomy',
+        unit: 'pH',
+        value: '5.8',
+        registerEntry: 'decision accept (soil-ph-optimum, until 2027-12-31)',
+        testId: null,
+        decision: 'accept',
+        decisionExpiresOn: '2027-12-31',
+      },
+      {
+        id: 'provisional-constant',
+        tag: 'provisional',
+        domain: 'weather',
+        unit: 'mm/year',
+        value: '805 mm/year',
+        registerEntry: 'provisional weather-normals-unverified (weather)',
+        testId: null,
+        decision: null,
+        decisionExpiresOn: null,
+      },
+    ],
+    truncated: 0,
+    standing: 'advisory',
+  };
+
+  test('renders the catalog provenance register as advisory evidence', () => {
+    const text = textOf(
+      createElement(EvidenceCard, {
+        report: report({ catalogProvenance: register }),
+      }),
+    );
+    expect(text).toContain('Catalog provenance');
+    expect(text).toContain('advisory evidence, not a gate');
+    expect(text).toContain(register.provenanceHash);
+    expect(text).toContain('Sourced 1');
+    expect(text).toContain('Decision 1');
+    expect(text).toContain('Provisional 1');
+    expect(text).toContain('Untagged 0');
+    expect(text).toContain('2 / 2');
+    expect(text).toContain('every required constant has a register row');
+    expect(text).toContain('every low-confidence source row is enumerated');
+    expect(text).toContain('gap-constant');
+    expect(text).toContain('sourced-constant');
+    expect(text).toContain('decision-constant');
+    expect(text).toContain('accept until 2027-12-31');
+  });
+
+  test('names an untagged constant instead of giving it a default tag', () => {
+    const text = textOf(
+      createElement(EvidenceCard, {
+        report: report({
+          catalogProvenance: {
+            ...register,
+            counts: { ...register.counts, untagged: 1, provisional: 0 },
+            constants: [
+              {
+                id: 'untagged-constant',
+                tag: 'untagged',
+                domain: null,
+                unit: null,
+                value: null,
+                registerEntry: null,
+                testId: null,
+                decision: null,
+                decisionExpiresOn: null,
+              },
+            ],
+          },
+        }),
+      }),
+    );
+    expect(text).toContain('Untagged 1');
+    expect(text).toContain('untagged-constant');
+    expect(text).toContain(
+      'No source or provisional entry covers this constant',
+    );
+  });
+
+  test('omits the catalog section when the server does not report one', () => {
+    const text = textOf(createElement(EvidenceCard, { report: report() }));
+    expect(text).not.toContain('Catalog provenance');
   });
 });

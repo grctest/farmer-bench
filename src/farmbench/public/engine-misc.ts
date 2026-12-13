@@ -76,6 +76,7 @@ export type {
   FarmEventOffer,
   RumourItem,
   RumourTag,
+  TownBoardRumour,
 } from '../engine/info-network.ts';
 export {
   adjustedRiskRate,
@@ -84,11 +85,14 @@ export {
   adviceObservation,
   adviceSource,
   attendEvent,
+  eventOfferReadouts,
+  knowledgeFlagReadouts,
   knowledgeFlagReduction,
   PUBLISHED_ADVICE_SOURCES,
   rumourItem,
   rumourReliability,
   rumourTruthRate,
+  townBoardRumours,
 } from '../engine/info-network.ts';
 export {
   autoResumeAllowed,

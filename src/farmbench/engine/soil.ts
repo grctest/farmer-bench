@@ -713,6 +713,12 @@ export function withOrganicMatter(
 }
 
 /**
+ * pH agricultural lime moves soil toward. Above it lime is wasted: the
+ * correction shift is zero and the pH only rises from other causes.
+ */
+export const LIME_NEUTRAL_PH = 6.8;
+
+/**
  * Applies agricultural lime (t/acre): pH moves partway toward neutral 6.8.
  * Provisional rate response; acidifying nitrogen is applied separately.
  */
@@ -726,7 +732,7 @@ export function applyLime(soil: SoilState, tonsPerAcre: number): SoilState {
   const shift = Math.min(1, tonsPerAcre / 2);
   return {
     ...soil,
-    ph: Math.min(8.5, soil.ph + (6.8 - soil.ph) * shift),
+    ph: Math.min(8.5, soil.ph + (LIME_NEUTRAL_PH - soil.ph) * shift),
   };
 }
 
@@ -734,13 +740,17 @@ export function applyLime(soil: SoilState, tonsPerAcre: number): SoilState {
  * Yield factor from soil pH: 1 inside [6.0, 7.0], falling to 0.7 at pH 5.0
  * or 8.0 (provisional linear limbs). Neutral soils are unaffected.
  */
+export const PH_OPTIMAL_BAND = { min: 6, max: 7 } as const;
+
 export function phQualityFactor(ph: number): number {
   if (!Number.isFinite(ph)) {
     throw new RangeError('soil pH must be finite');
   }
-  if (ph >= 6 && ph <= 7) return 1;
-  if (ph < 6) return Math.max(0.7, 1 - ((6 - ph) / 1) * 0.3);
-  return Math.max(0.7, 1 - ((ph - 7) / 1) * 0.3);
+  if (ph >= PH_OPTIMAL_BAND.min && ph <= PH_OPTIMAL_BAND.max) return 1;
+  if (ph < PH_OPTIMAL_BAND.min) {
+    return Math.max(0.7, 1 - ((PH_OPTIMAL_BAND.min - ph) / 1) * 0.3);
+  }
+  return Math.max(0.7, 1 - ((ph - PH_OPTIMAL_BAND.max) / 1) * 0.3);
 }
 
 /** Applies validated application, uptake, and loss fluxes to the soil pools. */

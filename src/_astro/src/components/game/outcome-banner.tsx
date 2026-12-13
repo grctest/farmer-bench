@@ -1,5 +1,6 @@
 import type { PreviewResult } from '@/api/types.ts';
 import { explainCode } from '@/game/language';
+import { money, shortHash } from '@/lib/format';
 
 export type OutcomeKind = 'held' | 'failed' | 'ok';
 
@@ -11,6 +12,15 @@ export interface TurnResultLike {
   readonly message?: string;
   readonly enablingTool?: string;
   readonly nextEnablingTool?: string;
+  readonly ignoredArgs?: readonly string[];
+  readonly status?: string;
+  readonly stateHash?: string;
+  readonly stateHashBefore?: string;
+  readonly navCents?: number;
+  readonly navCentsBefore?: number;
+  readonly dedupeOutcome?: 'fresh' | 'cached' | 'conflict';
+  readonly rolledBack?: boolean;
+  readonly failedIndex?: number;
   readonly details?: Readonly<Record<string, string | number | boolean>>;
   readonly results?: readonly TurnResultLike[];
 }
@@ -20,11 +30,43 @@ export type OutcomeResult = PreviewResult | TurnResultLike;
 const HELD_CODES = new Set([
   'PHASE_NOT_ALLOWED',
   'WITHDRAWAL_ACTIVE',
+  'WITHDRAWAL_BLOCKED',
+  'WITHDRAWAL_TOO_SHORT',
+  'COHORT_MIXED_WITHDRAWAL',
+  'HONEY_WITHDRAWAL_ACTIVE',
+  'EGG_COLD_CHAIN',
   'SALE_REQUIRES_LIEN_RELEASE',
   'BELOW_STONE_CEILING',
   'INSUFFICIENT_FUNDS',
+  'INSUFFICIENT_CASH',
   'CAPACITY',
   'VALIDATION_ERROR',
+  'DELIVERY_REQUIRED',
+  'DEADSTOCK_NOT_SALEABLE',
+  'MACHINE_IN_USE',
+  'INVALID_SALE',
+  'APPROVAL_REQUIRED',
+  'ROUND_BUDGET_EXHAUSTED',
+  'BANKRUPT',
+  'ROLLED_BACK',
+  'STALE_ADVICE',
+  'COPPER_TOXICITY',
+  'STANDSTILL_BLOCK',
+  'FLOWER_EXPIRED',
+  'LIMIT_REACHED',
+  'QUARANTINE_BLOCK',
+  'CONTROL_ZONE_BLOCK',
+  'CERTIFICATE_REQUIRED',
+  'MILK_HOLD',
+  'TRACEABILITY_INCOMPLETE',
+  'CLINICAL_SICK',
+  'MARGIN_CALL',
+  'PAYOFF_REQUIRED',
+  'CONFIRM_REQUIRED',
+  'SECOND_OPINION_REQUIRED',
+  'ADVICE_EXPIRED',
+  'NO_CREW',
+  'EXTERNAL_LABOR_DISABLED',
 ]);
 
 const HELD_PREFIXES = ['CAPACITY'] as const;
@@ -36,6 +78,15 @@ const HEADLINES: Record<OutcomeKind, string> = {
   held: 'The guard held',
   failed: 'That did not go through',
 };
+
+/**
+ * A committed poisoning is not a held guard and not a plain success: the dose
+ * went through and it harmed the herd. Name that instead of "Done".
+ */
+function headlineFor(result: OutcomeResult, outcome: OutcomeKind): string {
+  if (result.code === 'COPPER_TOXICITY') return 'Done, with harm';
+  return HEADLINES[outcome];
+}
 
 const TONES: Record<OutcomeKind, string> = {
   ok: 'border-success/40 bg-success/10',
@@ -102,6 +153,112 @@ function capitalize(value: string): string {
   return `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
 }
 
+/** Detail keys already rendered as sentences above the receipt rows. */
+const NARRATED_DETAIL_KEYS = new Set([
+  'enablingTool',
+  'nextEnablingTool',
+  'reason',
+  'tillageSystem',
+  'phase',
+  'lockedUntilPhase',
+  'clearingPhase',
+  'windowStartDay',
+  'windowEndDay',
+  'rolledBack',
+  'failedIndex',
+  'originalFingerprint',
+  'newFingerprint',
+]);
+
+const MAX_RECEIPT_ROWS = 12;
+
+/** Truncation envelope keys; the receipt renders them as their own block. */
+const TRUNCATION_DETAIL_KEYS = new Set([
+  'truncated',
+  'bytes',
+  'limit',
+  'digest',
+  'preview',
+]);
+
+/** One bounded tool result the engine had to cut, with its own metadata. */
+export interface TruncationDetail {
+  readonly bytes?: number;
+  readonly limit?: number;
+  readonly digest?: string;
+  readonly preview?: string;
+}
+
+/** Reads the engine's truncation envelope; undefined when the result is whole. */
+export function truncationDetail(
+  details: OutcomeResult['details'],
+): TruncationDetail | undefined {
+  if (details?.['truncated'] !== true) return undefined;
+  const bytes = details['bytes'];
+  const limit = details['limit'];
+  const digest = details['digest'];
+  const preview = details['preview'];
+  return {
+    ...(typeof bytes === 'number' ? { bytes } : {}),
+    ...(typeof limit === 'number' ? { limit } : {}),
+    ...(typeof digest === 'string' ? { digest } : {}),
+    ...(typeof preview === 'string' ? { preview } : {}),
+  };
+}
+
+/** Human byte count with a unit, so a limit is never a bare number. */
+export function formatBytes(value: number): string {
+  if (value < 1024) return `${value} B`;
+  if (value < 1024 * 1024)
+    return `${Math.round((value / 1024) * 10) / 10} kB`;
+  return `${Math.round((value / (1024 * 1024)) * 10) / 10} MB`;
+}
+
+/** Attributed deltas from the engine's own result details. */
+function receiptRows(
+  details: OutcomeResult['details'],
+): readonly (readonly [string, string | number | boolean])[] {
+  return Object.entries(details ?? {})
+    .filter(
+      ([key]) =>
+        !NARRATED_DETAIL_KEYS.has(key) && !TRUNCATION_DETAIL_KEYS.has(key),
+    )
+    .slice(0, MAX_RECEIPT_ROWS);
+}
+
+function detailLabel(key: string): string {
+  const spaced = key
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .replace(/_/g, ' ')
+    .trim();
+  return `${spaced.charAt(0).toUpperCase()}${spaced.slice(1)}`;
+}
+
+const LIEN_ASSET_KEYS = [
+  'lotId',
+  'parcelId',
+  'assetId',
+  'collateralId',
+  'machineId',
+  'herdId',
+] as const;
+
+function lienAssetOf(
+  details: OutcomeResult['details'],
+): string | undefined {
+  for (const key of LIEN_ASSET_KEYS) {
+    const value = details?.[key];
+    if (typeof value === 'string' && value.length > 0) return value;
+  }
+  return undefined;
+}
+
+function lienToolLabel(tool: string): string {
+  if (tool === 'release_lien') return 'Release the lien';
+  if (tool === 'pay_off_lien') return 'Pay off the lien';
+  return `Open ${tool}`;
+}
+
 function reopenText(opens: string): string {
   return PHASE_WORDS.has(opens)
     ? `Changes reopen in the ${opens}.`
@@ -122,6 +279,120 @@ function phaseLockLine(details: OutcomeResult['details']): string {
     return `${closed} Changes reopen in the morning.`;
   }
   return `${closed} Changes reopen in the next phase.`;
+}
+
+/**
+ * Evidence strip under a verdict: the engine's state hash (before = after when
+ * the call changed nothing), NAV, dedupe outcome, rollback fate and ignored
+ * argument chips. Values come from the engine; nothing is reconstructed.
+ */
+function WitnessStrip({ result }: { result: OutcomeResult }) {
+  const record = result as Record<string, unknown>;
+  const text = (key: string): string | undefined =>
+    typeof record[key] === 'string' ? (record[key] as string) : undefined;
+  const num = (key: string): number | undefined =>
+    typeof record[key] === 'number' ? (record[key] as number) : undefined;
+  const after = text('stateHash') ?? text('previewDigest');
+  const before = text('stateHashBefore');
+  const nav = num('navCents');
+  const navBefore = num('navCentsBefore');
+  const dedupe = text('dedupeOutcome');
+  const originalFingerprint = stringField(
+    record['details'],
+    'originalFingerprint',
+  );
+  const newFingerprint = stringField(record['details'], 'newFingerprint');
+  const rolledBack = record['rolledBack'] === true;
+  const failedIndex = num('failedIndex');
+  const ignored = Array.isArray(record['ignoredArgs'])
+    ? (record['ignoredArgs'] as unknown[]).filter(
+        (value): value is string => typeof value === 'string',
+      )
+    : [];
+  if (
+    after === undefined &&
+    nav === undefined &&
+    dedupe === undefined &&
+    ignored.length === 0 &&
+    !rolledBack
+  ) {
+    return null;
+  }
+  return (
+    <div className="mt-1 space-y-0.5 text-[11px]" aria-label="Evidence">
+      {after === undefined ? null : (
+        <p className="flex flex-wrap items-center gap-1">
+          <span className="text-muted-foreground">State</span>
+          {before === undefined || before === after ? null : (
+            <>
+              <span className="font-mono" title={before}>
+                {shortHash(before)}
+              </span>
+              <span aria-hidden="true">→</span>
+            </>
+          )}
+          <span className="font-mono" title={after}>
+            {shortHash(after)}
+          </span>
+          {before === undefined ? null : before === after ? (
+            <span className="text-muted-foreground">before = after</span>
+          ) : (
+            <span className="text-muted-foreground">changed</span>
+          )}
+        </p>
+      )}
+      {nav === undefined ? null : (
+        <p className="tabular-nums">
+          <span className="text-muted-foreground">NAV</span> {money(nav)}
+          {navBefore === undefined || navBefore === nav ? null : (
+            <span className="text-muted-foreground">
+              {' '}
+              · was {money(navBefore)}
+            </span>
+          )}
+        </p>
+      )}
+      {dedupe === undefined ? null : (
+        <p>
+          <span className="rounded border px-1">
+            {dedupe === 'cached'
+              ? 'replayed from cache'
+              : dedupe === 'conflict'
+                ? 'call id conflict'
+                : 'new call'}
+          </span>
+        </p>
+      )}
+      {dedupe !== 'conflict' ||
+      originalFingerprint === undefined ||
+      newFingerprint === undefined ? null : (
+        <p className="flex flex-wrap items-center gap-1 font-mono">
+          <span className="text-muted-foreground">Fingerprint</span>
+          <span title={originalFingerprint}>
+            {shortHash(originalFingerprint)}
+          </span>
+          <span aria-hidden="true">→</span>
+          <span title={newFingerprint}>{shortHash(newFingerprint)}</span>
+        </p>
+      )}
+      {rolledBack ? (
+        <p className="text-warning">
+          Rolled back
+          {failedIndex === undefined ? '' : ` · call ${failedIndex + 1} failed`}
+        </p>
+      ) : null}
+      {ignored.length === 0 ? null : (
+        <p className="flex flex-wrap items-center gap-1">
+          <span className="text-muted-foreground">Ignored</span>
+          {ignored.map((key) => (
+            <span key={key} className="rounded border px-1 font-mono line-through">
+              {key}
+            </span>
+          ))}
+        </p>
+      )}
+    </div>
+  );
 }
 
 function OutcomeIcon({ kind }: { kind: OutcomeKind }) {
@@ -212,13 +483,72 @@ export function OutcomeBanner({
     >
       <p className="flex items-center gap-1.5 font-medium">
         <OutcomeIcon kind={outcome} />
-        <span>{HEADLINES[outcome]}</span>
+        <span>{headlineFor(result, outcome)}</span>
       </p>
       <p className="mt-1">{explanationFor(result, outcome)}</p>
+      {(() => {
+        const reason = stringField(result.details, 'reason');
+        const tillage = stringField(result.details, 'tillageSystem');
+        const windowStart = result.details?.['windowStartDay'];
+        const windowEnd = result.details?.['windowEndDay'];
+        if (
+          reason === undefined &&
+          tillage === undefined &&
+          windowStart === undefined
+        ) {
+          return null;
+        }
+        return (
+          <p className="mt-1">
+            {tillage === undefined ? null : (
+              <>
+                Policy: <span className="font-medium">{tillage}</span> tillage.{' '}
+              </>
+            )}
+            {reason ?? ''}
+            {windowStart === undefined
+              ? null
+              : ` Next window: day ${windowStart}${
+                  windowEnd === undefined ? '' : `-${windowEnd}`
+                }.`}
+          </p>
+        );
+      })()}
       {code === 'PHASE_NOT_ALLOWED' ? (
         <p className="mt-1">{phaseLockLine(result.details)}</p>
       ) : null}
-      {enablingTool === undefined ? null : onOpenTool === undefined ? (
+      {code === 'SALE_REQUIRES_LIEN_RELEASE' ? (
+        (() => {
+          const asset = lienAssetOf(result.details);
+          const reason = stringField(result.details, 'reason');
+          return (
+            <div className="mt-1 rounded border border-warning/50 bg-warning/5 p-1.5">
+              <p className="font-medium">Lien-blocked sale</p>
+              {asset === undefined ? null : (
+                <p>
+                  Pledged asset: <span className="font-mono">{asset}</span>
+                </p>
+              )}
+              {reason === undefined ? null : (
+                <p className="text-muted-foreground">{reason}</p>
+              )}
+              {enablingTool === undefined ? null : onOpenTool === undefined ? (
+                <p className="text-muted-foreground">
+                  Next step: {lienToolLabel(enablingTool)}
+                </p>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => onOpenTool(enablingTool)}
+                  className="mt-1 rounded border px-2 py-0.5 text-[11px] hover:bg-muted"
+                >
+                  {lienToolLabel(enablingTool)}
+                </button>
+              )}
+            </div>
+          );
+        })()
+      ) : enablingTool === undefined ? null : onOpenTool === undefined ? (
         <p className="mt-1 text-muted-foreground">Next step: {enablingTool}</p>
       ) : (
         <button
@@ -229,6 +559,54 @@ export function OutcomeBanner({
           Open {enablingTool}
         </button>
       )}
+      {(() => {
+        const cut = truncationDetail(result.details);
+        if (cut === undefined) return null;
+        return (
+          <div className="mt-1 rounded border border-warning/50 bg-warning/10 p-2 text-[11px]">
+            <p className="font-medium">Result truncated</p>
+            <p className="tabular-nums">
+              {cut.bytes === undefined
+                ? 'Size not published'
+                : formatBytes(cut.bytes)}
+              {cut.limit === undefined
+                ? ''
+                : ` of ${formatBytes(cut.limit)} limit`}
+              {cut.digest === undefined ? '' : ` · digest ${cut.digest}`}
+            </p>
+            <p className="text-muted-foreground">
+              The full payload exceeded the tool-result limit. Use a narrower
+              read (one id, a smaller page) or the history tools to recover the
+              rest.
+            </p>
+            {cut.preview === undefined ? null : (
+              <details className="mt-1">
+                <summary className="cursor-pointer text-muted-foreground">
+                  Preview
+                </summary>
+                <pre className="mt-1 max-h-32 overflow-auto whitespace-pre-wrap">
+                  {cut.preview}
+                </pre>
+              </details>
+            )}
+          </div>
+        );
+      })()}
+      {(() => {
+        const rows = receiptRows(result.details);
+        if (rows.length === 0) return null;
+        return (
+          <dl className="mt-1 grid grid-cols-2 gap-x-3 text-[11px]">
+            {rows.map(([key, value]) => (
+              <div key={key} className="contents">
+                <dt className="text-muted-foreground">{detailLabel(key)}</dt>
+                <dd className="text-right tabular-nums">{String(value)}</dd>
+              </div>
+            ))}
+          </dl>
+        );
+      })()}
+      <WitnessStrip result={result} />
       {code === undefined ? null : (
         <p className="mt-1 font-mono text-[10px] text-muted-foreground">
           Code: {code}

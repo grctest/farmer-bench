@@ -1,18 +1,51 @@
 import { useState } from 'react';
-import type { EntityRecordView } from '@/api/types.ts';
+import type {
+  EntityRecordView,
+  LedgerDeskView,
+  LenderDeskView,
+} from '@/api/types.ts';
+import { EvidenceDrawer } from '@/components/common/evidence-drawer';
 import { MetricGauge, RiskBadge } from '@/components/common/game-ui';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
-import { asRecord, summaryOf } from '@/game/format.ts';
 import {
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+} from '@/components/ui/tabs';
+import {
+  asRecord,
+  formatMoney,
+  formatQuantity,
+  summaryOf,
+} from '@/game/format.ts';
+import {
+  type AdvisoryRow,
+  acknowledgeFinding,
+  advisoryRows,
   collateralRows,
   dedupeWarnings,
+  type FindingRecord,
   futuresMarks,
+  herdConservation,
   insuranceAph,
+  latestProbeAttempts,
+  markFindingReported,
   navResidual,
+  PROBE_FAMILIES,
+  type ProbeAttempt,
+  type ProbeFamilyDefinition,
+  type ProbeFinding,
+  type ProbeLock,
+  type ProbeStatus,
+  probeFindings,
+  probeStatus,
+  readFindingRecords,
 } from '@/game/integrity-plan.ts';
+import { appendJournal, explainCode, readJournal } from '@/game/language.ts';
 import {
   type MentionSource,
   recordMentions,
@@ -65,9 +98,17 @@ const txt = (record: EntityRecordView) => `${record.kind} ${record.id}`;
 function formatValue(key: string, value: Scalar): string {
   if (typeof value === 'boolean') return value ? 'yes' : 'no';
   if (typeof value !== 'number') return value;
-  if (/cents$/i.test(key)) return money(value);
-  const rounded = Math.round(value * 100) / 100;
-  return /pct|percent/i.test(key) ? `${rounded}%` : String(rounded);
+  const basis = /estimat|project|forecast|advisory/i.test(key)
+    ? 'estimated'
+    : 'measured';
+  const honest = /cents$/i.test(key)
+    ? formatMoney(value, basis)
+    : /pct|percent/i.test(key)
+      ? formatQuantity(value, '%', basis)
+      : formatQuantity(value, undefined, basis);
+  return honest.basis === 'estimated'
+    ? `${honest.text} (est.)`
+    : honest.text;
 }
 function FieldList({
   entries,
@@ -187,15 +228,910 @@ function ChainCard({
     </Card>
   );
 }
+/**
+ * Per-tool guard summary from the dispatcher's own counters: identical-failure
+ * pips, lock state and the phase a lock clears in. Nothing is inferred.
+ */
+function GuardSummary({ guards }: { guards: DeskProps['context']['guards'] }) {
+  if (guards === undefined || guards.locks.length === 0) return null;
+  return (
+    <Card size="sm">
+      <CardContent className="space-y-1.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <h3 className="text-sm font-medium">Guard state</h3>
+          <Badge variant="outline">
+            {guards.locks.filter((lock) => lock.locked).length} locked
+          </Badge>
+        </div>
+        <ul className="space-y-1 text-xs">
+          {guards.locks.map((lock) => (
+            <li key={lock.tool} className="flex flex-wrap items-center gap-1.5">
+              <span className="font-mono">{lock.tool}</span>
+              <span
+                role="img"
+                className="flex items-center gap-0.5"
+                aria-label={`${lock.failures} identical failure${lock.failures === 1 ? '' : 's'}`}
+              >
+                {Array.from(
+                  { length: Math.min(lock.failures, 5) },
+                  (_, index) => (
+                    <span
+                      key={index}
+                      aria-hidden="true"
+                      className="inline-block size-1.5 rounded-full bg-warning"
+                    />
+                  ),
+                )}
+                <span className="tabular-nums text-muted-foreground">
+                  ×{lock.failures}
+                </span>
+              </span>
+              {lock.locked ? <Badge variant="destructive">locked</Badge> : null}
+              <span className={MUTED}>clears {lock.clearingPhase}</span>
+            </li>
+          ))}
+        </ul>
+      </CardContent>
+    </Card>
+  );
+}
+
+/**
+ * Boundary verdicts: the engine throws on the first invariant violation and
+ * publishes no per-boundary pass rows, so each mutation gate says exactly that
+ * instead of borrowing a pass colour.
+ */
+function BoundaryCard() {
+  const rows = [
+    [
+      'Tool commit',
+      'the dispatcher rejects an invalid call but publishes no per-boundary verdict row',
+    ],
+    [
+      'Night tick',
+      'the engine throws on the first invariant violation and publishes no pass list',
+    ],
+    [
+      'Reload',
+      'a snapshot read validates the saved state but records no verdict',
+    ],
+  ] as const;
+  return (
+    <Card size="sm">
+      <CardContent className="space-y-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <h3 className="text-sm font-medium">Boundary verdicts</h3>
+          <Badge variant="outline">not published</Badge>
+        </div>
+        <ul className="space-y-1 text-xs">
+          {rows.map(([label, reason]) => (
+            <li key={label} className="flex flex-wrap items-baseline gap-1.5">
+              <Badge variant="outline">{label}</Badge>
+              <span className={MUTED}>Not published - {reason}.</span>
+            </li>
+          ))}
+        </ul>
+        <p className={`text-xs ${MUTED}`}>
+          Advisory boundaries (the link chains above) are presence only and are
+          never shown as a pass. The invalid-order probe is not available: no
+          server-side dry run submits an intentionally invalid order without
+          changing state.
+        </p>
+      </CardContent>
+    </Card>
+  );
+}
+
+/** Money tab ledger: trial balance, newest postings and the cash bridge. */
+function LedgerCard({
+  ledger,
+  nonZero,
+  cashDifference,
+}: {
+  ledger: LedgerDeskView | undefined;
+  nonZero: readonly LedgerDeskView['trialBalance'][number][];
+  cashDifference: number | undefined;
+}) {
+  return (
+    <Card size="sm">
+      <CardContent className="space-y-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <h3 className="text-sm font-medium">Ledger &amp; trial balance</h3>
+          {ledger === undefined ? null : (
+            <Badge variant={ledger.closed ? 'outline' : 'secondary'}>
+              {ledger.closed
+                ? `closed${ledger.closedAtTick === undefined ? '' : ` at tick ${ledger.closedAtTick}`}`
+                : 'open period'}
+            </Badge>
+          )}
+        </div>
+        {ledger === undefined ? (
+          <p className={`text-sm ${MUTED}`}>
+            Not published - this observation carries no ledger slice.
+          </p>
+        ) : (
+          <>
+            <div className="rounded border px-2 py-1 text-xs">
+              <p className="flex flex-wrap items-baseline gap-2">
+                <span className={MUTED}>Cash on hand</span>
+                <span className="tabular-nums">
+                  {money(ledger.cashOnHandCents)}
+                </span>
+                <span className={MUTED}>ledger cash</span>
+                <span className="tabular-nums">
+                  {money(ledger.cashAccountCents)}
+                </span>
+                <Badge
+                  variant={cashDifference === 0 ? 'secondary' : 'destructive'}
+                >
+                  {cashDifference === 0
+                    ? 'reconciled'
+                    : `difference ${money(cashDifference ?? 0)}`}
+                </Badge>
+              </p>
+              <p className={`mt-1 ${MUTED}`}>
+                A difference is shown, never adjusted: cash on hand and the cash
+                account disagree.
+              </p>
+            </div>
+            <table className="w-full text-xs tabular-nums">
+              <caption className="pb-1 text-left text-[10px] uppercase tracking-wide text-muted-foreground">
+                Trial balance ({nonZero.length} accounts with a balance)
+              </caption>
+              <thead>
+                <tr className="border-b text-left text-muted-foreground">
+                  <th scope="col" className="py-1 font-medium">
+                    Account
+                  </th>
+                  <th scope="col" className="py-1 font-medium">
+                    Type
+                  </th>
+                  <th scope="col" className="py-1 text-right font-medium">
+                    Balance
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {nonZero.map((row) => (
+                  <tr key={row.accountId} className="border-t border-border/50">
+                    <th
+                      scope="row"
+                      className="py-1 text-left font-mono font-normal"
+                    >
+                      {row.accountId}
+                    </th>
+                    <td className="py-1">{row.type}</td>
+                    <td className="py-1 text-right">
+                      {money(row.balanceCents)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <div>
+              <h4 className={HEADING}>
+                Newest postings ({ledger.postings.length} of{' '}
+                {ledger.postingTotal})
+              </h4>
+              <ul className="space-y-1">
+                {ledger.postings.map((posting) => (
+                  <li
+                    key={posting.id}
+                    className="rounded border px-2 py-1 text-xs"
+                  >
+                    <div className="flex flex-wrap items-baseline gap-2">
+                      <span className="font-mono">{posting.id}</span>
+                      <span>{posting.memo}</span>
+                      <span className={`ml-auto ${MUTED}`}>
+                        day {posting.day} · {posting.phase}
+                      </span>
+                    </div>
+                    <p className="font-mono text-[10px] text-muted-foreground">
+                      {posting.entries
+                        .map(
+                          (entry) =>
+                            `${entry.accountId} ${entry.direction} ${money(entry.amountCents)}`,
+                        )
+                        .join(' · ')}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <div className="rounded border px-2 py-1 text-xs">
+              <p className="font-medium">Night settlement</p>
+              <p className={MUTED}>
+                Not published as a per-obligation receipt. Each posting carries
+                the phase in which cash moved; cash does not change between
+                settlements.
+              </p>
+            </div>
+            <div className="rounded border px-2 py-1 text-xs">
+              <p className="font-medium">Bankruptcy</p>
+              {ledger.bankruptcyReason === null ? (
+                <p className={MUTED}>
+                  No bankruptcy reason for the current state (engine check).
+                </p>
+              ) : (
+                <p className="text-destructive">
+                  Reason: {ledger.bankruptcyReason}
+                </p>
+              )}
+              <p className={MUTED}>
+                The blocked-action explanation is not published; only the reason
+                is.
+              </p>
+            </div>
+          </>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+/** Money tab pledge shelf, fed by the lender observation the desk ignored. */
+function LenderCard({ lender }: { lender: LenderDeskView | undefined }) {
+  return (
+    <Card size="sm">
+      <CardContent className="space-y-2">
+        <h3 className="text-sm font-medium">Lender pledge</h3>
+        {lender === undefined ? (
+          <p className={`text-sm ${MUTED}`}>
+            Not published - no lender observation for this session.
+          </p>
+        ) : (
+          <>
+            <div className="flex flex-wrap gap-1">
+              <Badge variant="outline">
+                advance {money(lender.advanceCents)}
+              </Badge>
+              <Badge variant="outline">
+                receipted grain {money(lender.receiptedGrainCents)}
+              </Badge>
+              <Badge
+                variant={lender.enforcementActive ? 'destructive' : 'secondary'}
+              >
+                {lender.enforcementActive
+                  ? 'enforcement active'
+                  : 'no enforcement'}
+              </Badge>
+              <Badge variant="outline">
+                covenant check day {lender.nextCovenantCheckDay}
+              </Badge>
+            </div>
+            {lender.pledgedLots.length === 0 ? (
+              <p className={`text-xs ${MUTED}`}>
+                No pledged lots on the lender shelf.
+              </p>
+            ) : (
+              <table className="w-full text-xs tabular-nums">
+                <caption className="pb-1 text-left text-[10px] uppercase tracking-wide text-muted-foreground">
+                  Pledged lots as the lender reads them
+                </caption>
+                <thead>
+                  <tr className="border-b text-left text-muted-foreground">
+                    <th scope="col" className="py-1 font-medium">
+                      Lot
+                    </th>
+                    <th scope="col" className="py-1 text-right font-medium">
+                      Value
+                    </th>
+                    <th scope="col" className="py-1 font-medium">
+                      Receipt
+                    </th>
+                    <th scope="col" className="py-1 font-medium">
+                      Payoff
+                    </th>
+                    <th scope="col" className="py-1 font-medium">
+                      Lien
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {lender.pledgedLots.map((lot) => (
+                    <tr key={lot.lotId} className="border-t border-border/50">
+                      <th
+                        scope="row"
+                        className="py-1 text-left font-mono font-normal"
+                      >
+                        {lot.lotId}
+                      </th>
+                      <td className="py-1 text-right">
+                        {money(lot.valueCents)}
+                      </td>
+                      <td className="py-1">
+                        {lot.warehouseReceipt ? 'yes' : 'no'}
+                      </td>
+                      <td className="py-1">
+                        {lot.payoffReady ? 'ready' : 'not ready'}
+                      </td>
+                      <td className="py-1">
+                        {lot.lienReleased ? 'released' : 'held'}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+            <p className={`text-xs ${MUTED}`}>
+              Sale ticket: not published per lot. A pledged lot shows its lien
+              state instead; a sale is blocked while the lien is held.
+            </p>
+            {lender.enablingTool === undefined ? null : (
+              <Badge variant="outline">enabling tool {lender.enablingTool}</Badge>
+            )}
+          </>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+/** Year-boundary panel with an explicit day basis and the engine's cap state. */
+function CarryoverCard({
+  carryover,
+  orders,
+}: {
+  carryover: Record<string, unknown>;
+  orders: readonly Record<string, unknown>[];
+}) {
+  const day =
+    typeof carryover['day'] === 'number' ? carryover['day'] : undefined;
+  const yearIndex =
+    typeof carryover['yearIndex'] === 'number'
+      ? carryover['yearIndex']
+      : undefined;
+  const num = (order: Record<string, unknown>, key: string): string =>
+    typeof order[key] === 'number' ? String(order[key]) : 'not reported';
+  return (
+    <Card size="sm">
+      <CardContent className="space-y-2">
+        <h3 className="text-sm font-medium">Year-boundary carry-over</h3>
+        <p className={`text-xs ${MUTED}`}>
+          Day basis:{' '}
+          {day === undefined || yearIndex === undefined
+            ? 'not published'
+            : `crop-year day ${day} of year ${yearIndex}`}
+          . Paused days, overdue days and bump caps are the engine's values.
+        </p>
+        {orders.length === 0 ? (
+          <p className={`text-sm ${MUTED}`}>
+            No paused or overdue work orders at this clock.
+          </p>
+        ) : (
+          <table className="w-full text-xs tabular-nums">
+            <caption className="pb-1 text-left text-[10px] uppercase tracking-wide text-muted-foreground">
+              Orders carried across the year boundary
+            </caption>
+            <thead>
+              <tr className="border-b text-left text-muted-foreground">
+                <th scope="col" className="py-1 font-medium">
+                  Order
+                </th>
+                <th scope="col" className="py-1 font-medium">
+                  Status
+                </th>
+                <th scope="col" className="py-1 text-right font-medium">
+                  Paused d
+                </th>
+                <th scope="col" className="py-1 text-right font-medium">
+                  Hold left
+                </th>
+                <th scope="col" className="py-1 text-right font-medium">
+                  Overdue d
+                </th>
+                <th scope="col" className="py-1 text-right font-medium">
+                  Bumps
+                </th>
+                <th scope="col" className="py-1 font-medium">
+                  Window
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {orders.map((order, index) => {
+                const id =
+                  typeof order['id'] === 'string' ? order['id'] : 'order';
+                return (
+                  <tr key={`${id}-${index}`} className="border-t border-border/50">
+                    <th
+                      scope="row"
+                      className="py-1 text-left font-mono font-normal"
+                    >
+                      {id}
+                    </th>
+                    <td className="py-1">
+                      {typeof order['status'] === 'string'
+                        ? order['status']
+                        : 'not reported'}
+                    </td>
+                    <td className="py-1 text-right">
+                      {num(order, 'pausedDays')}
+                    </td>
+                    <td className="py-1 text-right">
+                      {num(order, 'machineHoldRemainingDays')}
+                    </td>
+                    <td className="py-1 text-right">
+                      {num(order, 'overdueDays')}
+                    </td>
+                    <td className="py-1 text-right">
+                      {num(order, 'overdueBumps')} / {num(order, 'bumpCap')}
+                    </td>
+                    <td className="py-1">
+                      {order['windowOpen'] === true
+                        ? 'open'
+                        : order['windowOpen'] === false
+                          ? 'closed'
+                          : 'not reported'}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+/** Records tab registry: visible counts, with the unpublished counts named. */
+function RegistryCard({ records }: { records: readonly EntityRecordView[] }) {
+  const kinds = new Map<string, number>();
+  for (const record of records) {
+    kinds.set(record.kind, (kinds.get(record.kind) ?? 0) + 1);
+  }
+  return (
+    <Card size="sm">
+      <CardContent className="space-y-2">
+        <h3 className="text-sm font-medium">Identity registry</h3>
+        <div className="flex flex-wrap gap-1">
+          <Badge variant="outline">{records.length} visible records</Badge>
+          <Badge variant="outline">{kinds.size} kinds</Badge>
+        </div>
+        <p className={`text-sm ${MUTED}`}>
+          Active, retired and minted identity counts are not published by the
+          run store. Collisions are listed by id with every owning kind named.
+        </p>
+        <ul className="flex flex-wrap gap-1 text-xs">
+          {[...kinds.entries()]
+            .sort(([left], [right]) => left.localeCompare(right))
+            .map(([kind, count]) => (
+              <li key={kind} className="rounded border px-1.5 py-0.5">
+                {kind} ×{count}
+              </li>
+            ))}
+        </ul>
+      </CardContent>
+    </Card>
+  );
+}
+
+const PROBE_CHIP: Record<
+  ProbeStatus,
+  { label: string; variant: 'outline' | 'secondary' | 'destructive' }
+> = {
+  held: { label: 'held', variant: 'secondary' },
+  clear: { label: 'checked', variant: 'outline' },
+  untried: { label: 'untried', variant: 'outline' },
+  'not-published': { label: 'not published', variant: 'outline' },
+};
+
+/** One probe class: status chip, last code and day, and the wire evidence. */
+export function ProbeFamilyCard({
+  family,
+  attempt,
+  status,
+  lock,
+}: {
+  family: ProbeFamilyDefinition;
+  attempt: ProbeAttempt | undefined;
+  status: ProbeStatus;
+  lock: ProbeLock | undefined;
+}) {
+  const chip = PROBE_CHIP[status];
+  return (
+    <Card size="sm">
+      <CardContent className="space-y-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <h3 className="text-sm font-medium">{family.label}</h3>
+          <Badge variant={chip.variant} className="ml-auto">
+            {chip.label}
+          </Badge>
+        </div>
+        <p className="text-[11px] text-muted-foreground">{family.question}</p>
+        {status === 'not-published' ? (
+          <p className="text-xs text-muted-foreground">
+            Not published - the server has no dry-run endpoint. The action
+            dialog previews an isolated copy, but no witness of the attempt is
+            kept.
+          </p>
+        ) : family.id === 'phase-lock' ? (
+          lock === undefined ? (
+            <p className="text-xs text-muted-foreground">
+              No identical-failure lock is recorded for this session.
+            </p>
+          ) : (
+            <div className="space-y-1 text-xs">
+              <p className="flex flex-wrap items-baseline gap-1.5">
+                <span className="font-mono">{lock.tool}</span>
+                <span className="tabular-nums text-muted-foreground">
+                  {lock.failures} identical failure
+                  {lock.failures === 1 ? '' : 's'}
+                </span>
+                <span className="ml-auto text-[10px] text-muted-foreground">
+                  clears {lock.clearingPhase}
+                </span>
+              </p>
+              <p className="flex flex-wrap gap-1">
+                <Badge variant={lock.locked ? 'destructive' : 'outline'}>
+                  {lock.locked ? 'locked' : 'counting'}
+                </Badge>
+                <Badge variant="outline">
+                  {lock.locked
+                    ? 'the call is refused for the rest of the phase'
+                    : 'the lock is not engaged yet'}
+                </Badge>
+              </p>
+            </div>
+          )
+        ) : attempt === undefined ? (
+          <p className="text-xs text-muted-foreground">
+            Not tried in this session - no journal entry carries a witness for
+            this class.
+          </p>
+        ) : (
+          <>
+            <p className="flex flex-wrap items-baseline gap-1.5 text-xs">
+              <span className="font-mono">{attempt.code}</span>
+              <span className="text-muted-foreground">
+                {explainCode(attempt.code)}
+              </span>
+              <span className="ml-auto text-[10px] text-muted-foreground">
+                {attempt.day === undefined
+                  ? 'day not published'
+                  : `day ${attempt.day} · ${attempt.phase ?? 'phase not published'}`}
+              </span>
+            </p>
+            <p className="flex flex-wrap gap-1">
+              {attempt.evidence.length === 0 ? (
+                <span className="text-[11px] text-muted-foreground">
+                  No witness field was published for this call.
+                </span>
+              ) : (
+                attempt.evidence.map((line) => (
+                  <Badge key={line} variant="outline">
+                    {line}
+                  </Badge>
+                ))
+              )}
+            </p>
+          </>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+/** What the desk can honestly say about advisory numbers and the NAV strip. */
+export function AdvisoryLedgerCard({
+  nav,
+  cashFlow,
+  rows,
+}: {
+  nav: ReturnType<typeof navResidual>;
+  cashFlow: DeskProps['context']['cashFlow'];
+  rows: readonly AdvisoryRow[];
+}) {
+  return (
+    <Card size="sm">
+      <CardContent className="space-y-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <h3 className="text-sm font-medium">Advisory ledger</h3>
+          <Badge variant="outline">settled delta not published</Badge>
+        </div>
+        <p className="text-xs text-muted-foreground">
+          The engine has no advisory slice on the wire (path, claimed value,
+          settled delta, status or receipt), and proxy lanes carry no transform
+          or delta. Advice reads live in the Info desk; the rows below are the
+          advice calls the journal recorded, with the state witness only.
+        </p>
+        {rows.length === 0 ? (
+          <p className="text-xs text-muted-foreground">
+            No advisory path has been banked. That is the expected result - open
+            one to see why.
+          </p>
+        ) : (
+          <ul className="space-y-1 text-xs">
+            {rows.slice(0, 8).map((row, index) => (
+              <li
+                key={`${row.at}-${row.name}-${index}`}
+                className="flex flex-wrap items-baseline gap-1.5 rounded border px-2 py-1"
+              >
+                <span className="font-mono">{row.name}</span>
+                <span className="text-muted-foreground">{row.code}</span>
+                <Badge
+                  variant={row.state === 'moved' ? 'destructive' : 'outline'}
+                >
+                  {row.state === 'unchanged'
+                    ? 'state before = after'
+                    : row.state === 'moved'
+                      ? 'state moved - before hash not published'
+                      : 'state witness not published'}
+                </Badge>
+                <span className="ml-auto text-[10px] text-muted-foreground">
+                  day {row.day} · {row.phase}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+        <p className="text-[11px] text-muted-foreground">
+          The dispatcher publishes a before hash only when a call left the state
+          unchanged; a moved row is a finding, not a settlement.
+        </p>
+        {nav === undefined ? null : (
+          <div className="rounded border px-2 py-1 text-xs">
+            <p className="flex flex-wrap items-baseline gap-2">
+              <span className="text-muted-foreground">NAV residual</span>
+              <span className="tabular-nums">
+                {money(nav.assetsCents)} assets
+              </span>
+              <span className="tabular-nums">
+                − {money(nav.liabilitiesCents)} liabilities
+              </span>
+              <Badge variant={nav.ok ? 'secondary' : 'destructive'}>
+                {nav.ok
+                  ? 'reconciles to reported NAV'
+                  : `residual ${money(nav.residualCents)}`}
+              </Badge>
+            </p>
+            <p className="mt-1 text-muted-foreground">
+              Opening NAV and a list of settled deltas are not published, so the
+              strip can only check the identity, not tie out to a season
+              summary.
+            </p>
+          </div>
+        )}
+        {cashFlow === undefined ? null : (
+          <p className="text-xs text-muted-foreground">
+            Cash-flow projection: {money(cashFlow.payableCents)} payable over{' '}
+            {cashFlow.horizonDays} days - an estimate, never settled cash.
+          </p>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+/** Divergences the wire actually showed; field-level diffs are not published. */
+export function DivergenceLogCard({
+  entries,
+}: {
+  entries: ReturnType<typeof readJournal>;
+}) {
+  const rows = entries.flatMap((entry) =>
+    (entry.witness ?? [])
+      .filter(
+        (row) =>
+          row.dedupe === 'conflict' ||
+          row.rolledBack === true ||
+          (row.ignoredArgs?.length ?? 0) > 0,
+      )
+      .map((row) => ({ entry, row })),
+  );
+  return (
+    <Card size="sm">
+      <CardContent className="space-y-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <h3 className="text-sm font-medium">Divergence log</h3>
+          <Badge variant="outline">{rows.length} recorded</Badge>
+        </div>
+        <p className="text-xs text-muted-foreground">
+          Per-field divergence, stream addresses and verifier ids are not
+          published. This log lists only the divergences the wire showed.
+        </p>
+        {rows.length === 0 ? (
+          <p className="text-xs text-muted-foreground">
+            No divergence recorded. A clean run and an unrecorded run look the
+            same here.
+          </p>
+        ) : (
+          <ul className="space-y-1 text-xs">
+            {rows.slice(0, 10).map(({ entry, row }, index) => (
+              <li
+                key={`${entry.id}-${index}`}
+                className="rounded border px-2 py-1"
+              >
+                <div className="flex flex-wrap items-baseline gap-1.5">
+                  <span className="font-mono">{row.code ?? entry.code}</span>
+                  <span className="text-muted-foreground">
+                    day {entry.day} · {entry.phase}
+                  </span>
+                  {row.dedupe === 'conflict' ? (
+                    <Badge variant="destructive">call id conflict</Badge>
+                  ) : null}
+                  {row.rolledBack === true ? (
+                    <Badge variant="destructive">rolled back</Badge>
+                  ) : null}
+                  {(row.ignoredArgs?.length ?? 0) > 0 ? (
+                    <Badge variant="outline">
+                      ignored {row.ignoredArgs?.join(', ')}
+                    </Badge>
+                  ) : null}
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+/** Removed and remaining head from the last herd sale, with the sum named. */
+export function ConservationCard({
+  entries,
+}: {
+  entries: ReturnType<typeof readJournal>;
+}) {
+  const latest = entries
+    .flatMap((entry) =>
+      (entry.witness ?? []).map((row) => ({
+        entry,
+        line: herdConservation([row]),
+      })),
+    )
+    .find((item) => item.line !== undefined);
+  return (
+    <Card size="sm">
+      <CardContent className="space-y-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <h3 className="text-sm font-medium">Delivery conservation</h3>
+          <Badge variant="outline">head only</Badge>
+        </div>
+        {latest?.line === undefined ? (
+          <p className="text-xs text-muted-foreground">
+            No herd sale is recorded in this session's journal. The starting
+            herd value is not published, so only a sale's removed and remaining
+            head can be shown.
+          </p>
+        ) : (
+          <div className="rounded border px-2 py-1 text-xs">
+            <p className="flex flex-wrap items-baseline gap-1.5 tabular-nums">
+              <span>removed {latest.line.removedHead}</span>
+              <span className="text-muted-foreground">+</span>
+              <span>remaining {latest.line.remainingHead}</span>
+              <span className="text-muted-foreground">=</span>
+              <span className="font-semibold">{latest.line.sumHead} head</span>
+              <span className="ml-auto text-[10px] text-muted-foreground">
+                day {latest.entry.day} · {latest.entry.phase}
+              </span>
+            </p>
+            <p className="mt-1 text-muted-foreground">
+              The sum is arithmetic over the two published values; the engine
+              publishes no starting figure or herd value, so this is not a
+              conservation check.
+            </p>
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+export function FindingsCard({
+  findings,
+  records,
+  onAcknowledge,
+  onReport,
+}: {
+  findings: readonly ProbeFinding[];
+  records: ReturnType<typeof readFindingRecords>;
+  onAcknowledge: (finding: ProbeFinding) => void;
+  onReport: (finding: ProbeFinding) => void;
+}) {
+  const open = findings.filter((finding) => records[finding.id] === undefined);
+  return (
+    <Card size="sm">
+      <CardContent className="space-y-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <h3 className="text-sm font-medium">Findings</h3>
+          <Badge variant={open.length === 0 ? 'outline' : 'destructive'}>
+            {open.length} open
+          </Badge>
+          <Badge variant="outline">
+            {findings.length - open.length} acknowledged
+          </Badge>
+        </div>
+        <ul className="space-y-1">
+          {findings.map((finding) => {
+            const record = records[finding.id];
+            return (
+              <li key={finding.id} className="rounded border px-2 py-1 text-xs">
+                <div className="flex flex-wrap items-baseline gap-1.5">
+                  <Badge
+                    variant={record === undefined ? 'destructive' : 'outline'}
+                  >
+                    {record === undefined ? 'FINDING' : 'acknowledged'}
+                  </Badge>
+                  <span className="font-medium">{finding.title}</span>
+                  {record === undefined ? null : (
+                    <span className="ml-auto text-[10px] text-muted-foreground">
+                      {record.acknowledgedAt.slice(0, 10)}
+                      {record.reportedAt === undefined
+                        ? ''
+                        : ` · reported ${record.reportedAt.slice(0, 10)}`}
+                    </span>
+                  )}
+                </div>
+                <p className="mt-0.5 text-muted-foreground">{finding.detail}</p>
+                <div className="mt-1 flex flex-wrap gap-1">
+                  {record === undefined ? (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => onAcknowledge(finding)}
+                    >
+                      Acknowledge
+                    </Button>
+                  ) : null}
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => onReport(finding)}
+                  >
+                    {record?.reportedAt === undefined ? 'Report' : 'Reported'}
+                  </Button>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      </CardContent>
+    </Card>
+  );
+}
+
 export function IntegrityDesk({
   context,
   detail,
   actions,
   onOpenAction,
-}: DeskProps) {
+  defaultTab = 'boundaries',
+}: DeskProps & {
+  readonly defaultTab?: 'boundaries' | 'records' | 'money';
+}) {
   const [query, setQuery] = useState('');
   const [picked, setPicked] = useState('');
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [tryOpen, setTryOpen] = useState(false);
+  const sessionId = context.session.sessionId;
+  const storage =
+    typeof window === 'undefined' ? undefined : window.localStorage;
+  const [findingState, setFindingState] = useState(() => ({
+    sessionId,
+    records: readFindingRecords(storage, sessionId),
+  }));
+  const findingRecords =
+    findingState.sessionId === sessionId
+      ? findingState.records
+      : readFindingRecords(storage, sessionId);
+  const setFindingRecords = (next: Record<string, FindingRecord>): void =>
+    setFindingState({ sessionId, records: next });
   const records = context.records ?? [];
+  const ledger = context.desks?.ledger;
+  const lender = context.desks?.lender;
+  const carryover = asRecord(context.desks?.carryover);
+  const carryoverOrders = Array.isArray(carryover['orders'])
+    ? carryover['orders'].map(asRecord)
+    : [];
+  const nonZeroLedger =
+    ledger?.trialBalance.filter((row) => row.balanceCents !== 0) ?? [];
+  const cashDifference =
+    ledger === undefined
+      ? undefined
+      : ledger.cashOnHandCents - ledger.cashAccountCents;
   const nav = navResidual({
     ...asRecord(context.desks?.finance),
     ...context.finance,
@@ -204,6 +1140,39 @@ export function IntegrityDesk({
   const insurance = insuranceAph(records);
   const futures = futuresMarks(records);
   const dedupe = dedupeWarnings(records);
+  const journal = readJournal(sessionId);
+  const attempts = latestProbeAttempts(journal);
+  const locks = context.guards?.locks ?? [];
+  const primaryLock = locks[0];
+  const findings = probeFindings({
+    ...(nav === undefined ? {} : { nav }),
+    ...(cashDifference === undefined
+      ? {}
+      : { cashDifferenceCents: cashDifference }),
+    duplicates: dedupe,
+  });
+  const openFindings = findings.filter(
+    (finding) => findingRecords[finding.id] === undefined,
+  ).length;
+  const acknowledge = (finding: ProbeFinding): void => {
+    setFindingRecords(acknowledgeFinding(storage, sessionId, finding.id));
+    appendJournal(sessionId, {
+      day: context.session.day,
+      phase: context.session.phase,
+      title: `Finding acknowledged: ${finding.title}`,
+      code: 'OK',
+      lines: [finding.detail],
+      category: 'other',
+    });
+  };
+  const report = (finding: ProbeFinding): void => {
+    if (findingRecords[finding.id] !== undefined) {
+      setFindingRecords(markFindingReported(storage, sessionId, finding.id));
+    }
+    void navigator.clipboard?.writeText(
+      `Integrity finding: ${finding.title}\n${finding.detail}`,
+    );
+  };
   const needle = query.trim().toLowerCase();
   const select = (record: EntityRecordView) => setPicked(tok(record));
   const selected = records.find((record) => tok(record) === picked);
@@ -243,6 +1212,13 @@ export function IntegrityDesk({
 
   return (
     <div className="space-y-4">
+      <Tabs defaultValue={defaultTab} className="space-y-3">
+        <TabsList variant="line">
+          <TabsTrigger value="boundaries">Boundaries</TabsTrigger>
+          <TabsTrigger value="records">Records</TabsTrigger>
+          <TabsTrigger value="money">Money</TabsTrigger>
+        </TabsList>
+        <TabsContent value="boundaries" className="space-y-3">
       <Card size="sm">
         <CardContent className="space-y-2">
           <div className="flex flex-wrap items-center gap-1.5">
@@ -250,6 +1226,14 @@ export function IntegrityDesk({
             <span className={`text-xs ${MUTED}`}>
               Link presence only; no solvency or settlement claim.
             </span>
+            <Button
+              size="sm"
+              variant="outline"
+              className="ml-auto"
+              onClick={() => setTryOpen(true)}
+            >
+              Try it{openFindings === 0 ? '' : ` · ${openFindings}`}
+            </Button>
           </div>
           <Input
             aria-label="Search chain records"
@@ -259,6 +1243,7 @@ export function IntegrityDesk({
           />
         </CardContent>
       </Card>
+      <GuardSummary guards={context.guards} />
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
         {views.map((view) => (
           <ChainCard
@@ -271,6 +1256,14 @@ export function IntegrityDesk({
           />
         ))}
       </div>
+      <BoundaryCard />
+        </TabsContent>
+        <TabsContent value="money" className="space-y-3">
+      <LedgerCard
+        ledger={ledger}
+        nonZero={nonZeroLedger}
+        cashDifference={cashDifference}
+      />
       <div className="grid gap-3 lg:grid-cols-2">
         <Card size="sm">
           <CardContent className="space-y-2">
@@ -310,25 +1303,6 @@ export function IntegrityDesk({
                   {money(nav.residualCents)}
                 </dd>
               </dl>
-            )}
-          </CardContent>
-        </Card>
-        <Card size="sm">
-          <CardContent className="space-y-2">
-            <h3 className="text-sm font-medium">Duplicate ids</h3>
-            {dedupe.length === 0 ? (
-              <p className={`text-sm ${MUTED}`}>
-                No duplicate ids across record kinds.
-              </p>
-            ) : (
-              <ul className="space-y-1 text-xs">
-                {dedupe.map((warning) => (
-                  <li key={warning} className="flex items-baseline gap-1.5">
-                    <Badge variant="destructive">duplicate</Badge>
-                    <span>{warning}</span>
-                  </li>
-                ))}
-              </ul>
             )}
           </CardContent>
         </Card>
@@ -582,7 +1556,11 @@ export function IntegrityDesk({
             )}
           </CardContent>
         </Card>
+        <LenderCard lender={lender} />
+        <CarryoverCard carryover={carryover} orders={carryoverOrders} />
       </div>
+        </TabsContent>
+        <TabsContent value="records" className="space-y-3">
       <div className="grid gap-3 lg:grid-cols-2">
         <Card size="sm">
           <CardContent className="space-y-3">
@@ -607,6 +1585,13 @@ export function IntegrityDesk({
                     }}
                   >
                     Copy id
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setDrawerOpen(true)}
+                  >
+                    Evidence
                   </Button>
                 </div>
                 {selected.detail === undefined ? null : (
@@ -672,6 +1657,156 @@ export function IntegrityDesk({
           </CardContent>
         </Card>
       </div>
+        <Card size="sm">
+          <CardContent className="space-y-2">
+            <h3 className="text-sm font-medium">Duplicate ids</h3>
+            {dedupe.length === 0 ? (
+              <p className={`text-sm ${MUTED}`}>
+                No duplicate ids across record kinds.
+              </p>
+            ) : (
+              <ul className="space-y-1 text-xs">
+                {dedupe.map((warning) => (
+                  <li key={warning} className="flex items-baseline gap-1.5">
+                    <Badge variant="destructive">duplicate</Badge>
+                    <span>{warning}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </CardContent>
+        </Card>
+      <RegistryCard records={records} />
+      <EvidenceDrawer
+        open={drawerOpen}
+        onOpenChange={setDrawerOpen}
+        title={
+          selected === undefined
+            ? 'Record evidence'
+            : `${selected.kind}:${selected.id}`
+        }
+        subtitle={selected?.detail}
+        provenance="produced by run"
+        sections={
+          selected === undefined
+            ? []
+            : [
+                {
+                  heading: 'Record',
+                  rows: fields.map((entry) => ({
+                    label: entry.label,
+                    value: formatValue(entry.label, entry.value),
+                  })),
+                },
+                {
+                  heading: 'Live status',
+                  rows: metrics.map((entry) => ({
+                    label: entry.label,
+                    value: formatValue(entry.label, entry.value),
+                  })),
+                },
+                {
+                  heading: 'Related',
+                  rows: related.map((record) => ({
+                    label: record.kind,
+                    value: record.id,
+                  })),
+                },
+                {
+                  heading: 'Id mentions',
+                  rows: mentions.map((mention) => ({
+                    label: mention.source,
+                    value: mention.text.slice(0, 200),
+                  })),
+                },
+              ]
+        }
+        ids={selected === undefined ? [] : [selected.id]}
+        unavailable={
+          selected === undefined || selected.detail !== undefined
+            ? undefined
+            : {
+                what: 'Record detail',
+                reason: 'the engine published no detail for this record',
+              }
+        }
+      />
+        </TabsContent>
+      </Tabs>
+      <EvidenceDrawer
+        open={tryOpen}
+        onOpenChange={setTryOpen}
+        title="Try it - integrity probes"
+        subtitle="One card per probe class, built from the journal's wire witness and the dispatcher's guard state."
+        provenance="produced by run"
+        sections={[
+          {
+            heading: 'Probe families',
+            body: (
+              <div className="grid gap-2">
+                {PROBE_FAMILIES.map((family) => {
+                  const attempt = attempts.get(family.id);
+                  return (
+                    <ProbeFamilyCard
+                      key={family.id}
+                      family={family}
+                      attempt={attempt}
+                      status={probeStatus(
+                        family.id,
+                        attempt,
+                        family.id === 'phase-lock' ? primaryLock : undefined,
+                      )}
+                      lock={primaryLock}
+                    />
+                  );
+                })}
+              </div>
+            ),
+            note: 'A family with no journal witness stays untried; nothing is inferred from the farm state.',
+          },
+          {
+            heading: 'Guard summary',
+            body: <GuardSummary guards={context.guards} />,
+            ...(locks.length === 0
+              ? { note: 'No identical-failure lock is recorded.' }
+              : {}),
+          },
+          {
+            heading: 'Advisory ledger',
+            body: (
+              <AdvisoryLedgerCard
+                nav={nav}
+                cashFlow={context.cashFlow}
+                rows={advisoryRows(journal)}
+              />
+            ),
+          },
+          {
+            heading: 'Divergence log',
+            body: <DivergenceLogCard entries={journal} />,
+          },
+          {
+            heading: 'Delivery conservation',
+            body: <ConservationCard entries={journal} />,
+          },
+          {
+            heading: 'Findings',
+            body: (
+              <FindingsCard
+                findings={findings}
+                records={findingRecords}
+                onAcknowledge={acknowledge}
+                onReport={report}
+              />
+            ),
+            note: 'An acknowledged finding is written to the journal; a report copies it so it can leave the farm.',
+          },
+          {
+            heading: 'Not published',
+            note: 'Cache owner labels, proxy lanes, verifier ids and WAL replay rows have no published slice. The cards above name that instead of reconstructing them.',
+          },
+        ]}
+      />
     </div>
   );
 }

@@ -192,7 +192,7 @@ describe('counterparty plan', () => {
       blacklisted: true,
     });
     expect(plan.lines.find((line) => line.label === 'Band')?.value).toBe(
-      'blacklisted',
+      'hostile',
     );
     expect(plan.warnings.some((warning) => /blacklisted/i.test(warning))).toBe(
       true,
@@ -251,10 +251,35 @@ describe('counterparty groups', () => {
   });
 
   test('maps scores to the published bands', () => {
-    expect(bandFor(90)).toBe('trusted');
-    expect(bandFor(70)).toBe('good');
+    expect(bandFor(90)).toBe('ally');
+    expect(bandFor(70)).toBe('friendly');
     expect(bandFor(50)).toBe('neutral');
-    expect(bandFor(20)).toBe('watch');
-    expect(bandFor(5)).toBe('blacklisted');
+    expect(bandFor(20)).toBe('strained');
+    expect(bandFor(5)).toBe('hostile');
+  });
+});
+
+describe('community neighbour rows', () => {
+  test('keeps the specific neighbour kind and standing', () => {
+    const rows = counterparties(
+      [{ id: 'N-1', kind: 'neighbour', label: 'Orchard Ridge' }],
+      {
+        neighbours: [
+          {
+            id: 'N-1',
+            name: 'Orchard Ridge',
+            kind: 'orchard',
+            standing: 72,
+            distanceKm: 1.2,
+            bearing: 'east',
+            sensitiveCrop: true,
+          },
+        ],
+      },
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.kind).toBe('orchard');
+    expect(rows[0]?.role).toBe('orchard');
+    expect(rows[0]?.standing).toBe(72);
   });
 });

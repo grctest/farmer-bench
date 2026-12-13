@@ -13,7 +13,11 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
-import { asRecord } from '@/game/format.ts';
+import {
+  asRecord,
+  formatMoney,
+  formatQuantity,
+} from '@/game/format.ts';
 import {
   certificationAudit,
   navDelta,
@@ -27,17 +31,22 @@ import type { DeskProps } from './desk-types';
 import { ProgramApplicationWizard } from './program-application-wizard';
 
 const PROGRAM_KIND =
-  /program|application|certif|lease|easement|policy|audit|chain/i;
+  /program|application|certif|lease|easement|policy|audit|chain|ecosystem/i;
 const PROGRAM_TOOL =
   /program|certif|compliance|application|audit|verif|lease|easement|conservation/i;
 
 function formatValue(key: string, value: string | number | boolean): string {
   if (typeof value === 'boolean') return value ? 'yes' : 'no';
-  if (typeof value === 'number')
-    return key.endsWith('Cents')
-      ? `$${(value / 100).toFixed(2)}`
-      : String(value);
-  return value;
+  if (typeof value !== 'number') return value;
+  const basis = /estimat|project|forecast|advisory/i.test(key)
+    ? 'estimated'
+    : 'measured';
+  const honest = key.endsWith('Cents')
+    ? formatMoney(value, basis)
+    : formatQuantity(value, undefined, basis);
+  return honest.basis === 'estimated'
+    ? `${honest.text} (est.)`
+    : honest.text;
 }
 
 function prefillFor(
@@ -459,6 +468,21 @@ export function ProgramsDesk({ context, actions, onOpenAction }: DeskProps) {
     /lease|easement/i.test(r.kind),
   ).length;
   const openDeadlines = context.deadlines.length;
+  const rawHints: unknown = context.desks?.sales?.programHints;
+  const programHints = (Array.isArray(rawHints) ? rawHints : [])
+    .map((entry) => asRecord(entry))
+    .flatMap((record) =>
+      typeof record['id'] === 'string'
+        ? [
+            {
+              id: record['id'],
+              ...(typeof record['enablingTool'] === 'string'
+                ? { enablingTool: record['enablingTool'] }
+                : {}),
+            },
+          ]
+        : [],
+    );
 
   const needle = query.trim().toLowerCase();
   const shown = programRecords.filter(
@@ -534,6 +558,49 @@ export function ProgramsDesk({ context, actions, onOpenAction }: DeskProps) {
         <StatChip label="Open deadlines" value={openDeadlines} />
       </div>
 
+      {programHints.length === 0 ? null : (
+        <Card>
+          <CardContent className="space-y-1 pt-3">
+            <h3 className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+              Applications on file
+            </h3>
+            <ul className="space-y-0.5 text-xs">
+              {programHints.map((hint) => {
+                const action =
+                  hint.enablingTool === undefined
+                    ? undefined
+                    : actions.find(
+                        (candidate) =>
+                          candidate.toolName === hint.enablingTool &&
+                          candidate.available,
+                      );
+                return (
+                  <li
+                    key={hint.id}
+                    className="flex flex-wrap items-center gap-2"
+                  >
+                    <span className="font-mono">{hint.id}</span>
+                    {action !== undefined ? (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => onOpenAction(action.id)}
+                      >
+                        {action.label}
+                      </Button>
+                    ) : hint.enablingTool === undefined ? null : (
+                      <span className="text-muted-foreground">
+                        Next: {hint.enablingTool}
+                      </span>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          </CardContent>
+        </Card>
+      )}
+
       <div className="grid gap-4 lg:grid-cols-2">
         <Card>
           <CardHeader>
@@ -578,6 +645,21 @@ export function ProgramsDesk({ context, actions, onOpenAction }: DeskProps) {
                                   {record.label}
                                 </span>
                               )}
+                              {Object.entries(record.fields ?? {})
+                                .filter(([key]) =>
+                                  /status|acres|payment|practice|count|deadline|program/i.test(
+                                    key,
+                                  ),
+                                )
+                                .slice(0, 4)
+                                .map(([key, value]) => (
+                                  <span
+                                    key={key}
+                                    className="rounded border px-1 text-[10px] text-muted-foreground"
+                                  >
+                                    {titleCase(key)}: {formatValue(key, value)}
+                                  </span>
+                                ))}
                             </button>
                           </li>
                         );

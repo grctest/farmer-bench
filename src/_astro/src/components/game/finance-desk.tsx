@@ -24,13 +24,23 @@ import {
   coopCapital,
   covenantRows,
   creditLine,
+  EMERGENCY_MICRO_LOAN_PREFIX,
+  type EmergencyCredit,
+  emergencyCredit,
   financeCalendar,
   collateralRows as financeCollateralRows,
   loanRows,
   navBreakdown,
+  obligationRows,
   policyDetail,
   policyRows,
 } from '@/game/finance-plan';
+import {
+  lenderDesk,
+  type LenderDeskView,
+  taxDesk,
+  type TaxDeskView,
+} from '@/game/desk-views';
 import { asRecord } from '@/game/format.ts';
 import { liveMetricsFor } from '@/game/record-context';
 import type { GameActionView } from '@/game/types';
@@ -73,7 +83,14 @@ const num = (value: unknown): number | undefined =>
 function deadlineLine({ deadline, days }: Deadline): string {
   const amount = num(deadline['amountCents']);
   const tool = deadline['enablingTool'];
-  const parts = [titleCase(String(deadline['kind'] ?? 'deadline'))];
+  const emergency = String(deadline['id'] ?? '').startsWith(
+    `term_loan:due:${EMERGENCY_MICRO_LOAN_PREFIX}`,
+  );
+  const parts = [
+    emergency
+      ? 'Emergency loan due'
+      : titleCase(String(deadline['kind'] ?? 'deadline')),
+  ];
   if (days !== undefined) parts.push(`in ${days}d`);
   if (amount !== undefined) parts.push(money(amount));
   if (typeof tool === 'string') parts.push(tool);
@@ -200,6 +217,484 @@ function DaysLeft({ days }: { days: number | undefined }) {
   return <span className="tabular-nums">{days}d</span>;
 }
 
+function dayCountdown(
+  targetYear: number | undefined,
+  targetDay: number | undefined,
+  yearIndex: number,
+  day: number,
+): number | undefined {
+  if (targetYear === undefined || targetDay === undefined) return undefined;
+  return (targetYear - yearIndex) * 365 + (targetDay - day);
+}
+
+function countdownLabel(days: number | undefined): string {
+  if (days === undefined) return '';
+  if (days < 0) return ` · ${Math.abs(days)}d overdue`;
+  if (days === 0) return ' · today';
+  return ` · in ${days}d`;
+}
+
+function LenderShelfCard({
+  lender,
+  actions,
+  onOpenAction,
+}: {
+  lender: LenderDeskView;
+  actions: readonly GameActionView[];
+  onOpenAction: DeskProps['onOpenAction'];
+}) {
+  const statusAction = actions.find(
+    (action) => action.toolName === lender.enablingTool,
+  );
+  const payoffAction = actions.find(
+    (action) => action.toolName === lender.payoffEnablingTool,
+  );
+  return (
+    <Panel title="Lender shelf">
+      <div className="flex flex-wrap items-center gap-2 text-xs">
+        <Badge variant={lender.enforcementActive ? 'destructive' : 'outline'}>
+          {lender.enforcementActive ? 'Enforcement active' : 'No enforcement'}
+        </Badge>
+        <span className="tabular-nums">
+          Advance {money(lender.advanceCents)}
+        </span>
+        <span className={`tabular-nums ${MUTED}`}>
+          Receipted grain {money(lender.receiptedGrainCents)}
+        </span>
+        <span className={`tabular-nums ${MUTED}`}>
+          Covenant check day {lender.nextCovenantCheckDay}
+        </span>
+        {statusAction === undefined ? null : (
+          <Button
+            size="sm"
+            variant="outline"
+            className="ml-auto"
+            onClick={() => onOpenAction(statusAction.id)}
+          >
+            {statusAction.label}
+          </Button>
+        )}
+      </div>
+      {lender.pledgedLots.length === 0 ? (
+        <p className={`text-xs ${MUTED}`}>
+          No pledged lots. Pledge a receipted lot to raise the borrowing base.
+        </p>
+      ) : (
+        <div className="overflow-auto">
+          <table className="w-full text-xs tabular-nums">
+            <caption className="pb-1 text-left text-[10px] uppercase tracking-wide text-muted-foreground">
+              Pledged lots, their value and lien state
+            </caption>
+            <thead>
+              <tr className="border-b text-left text-muted-foreground">
+                <th scope="col" className="py-1 font-medium">
+                  Lot
+                </th>
+                <th scope="col" className="py-1 text-right font-medium">
+                  Value
+                </th>
+                <th scope="col" className="py-1 font-medium">
+                  Receipt
+                </th>
+                <th scope="col" className="py-1 font-medium">
+                  Payoff
+                </th>
+                <th scope="col" className="py-1 font-medium">
+                  Lien
+                </th>
+                <th scope="col" className="py-1 font-medium">
+                  Action
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {lender.pledgedLots.map((lot) => (
+                <tr key={lot.lotId} className="border-b border-border/50">
+                  <th scope="row" className="py-1 text-left font-normal">
+                    <span className="font-mono text-[10px]">{lot.lotId}</span>
+                  </th>
+                  <td className="py-1 text-right">{money(lot.valueCents)}</td>
+                  <td className="py-1">
+                    {lot.warehouseReceipt ? 'yes' : 'no'}
+                  </td>
+                  <td className="py-1">{lot.payoffReady ? 'ready' : 'held'}</td>
+                  <td className="py-1">
+                    {lot.lienReleased ? 'released' : 'active'}
+                  </td>
+                  <td className="py-1">
+                    {payoffAction === undefined || !lot.payoffReady ? (
+                      <span className={MUTED}>-</span>
+                    ) : (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() =>
+                          onOpenAction(payoffAction.id, {
+                            collateral_id: lot.lotId,
+                          })
+                        }
+                      >
+                        Pay off
+                      </Button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Panel>
+  );
+}
+
+function TaxCard({
+  tax,
+  actions,
+  onOpenAction,
+}: {
+  tax: TaxDeskView;
+  actions: readonly GameActionView[];
+  onOpenAction: DeskProps['onOpenAction'];
+}) {
+  const verbs = ['file_tax_return', 'pay_estimated_tax', 'set_tax_election']
+    .flatMap((tool) => {
+      const action = actions.find(
+        (entry) => entry.toolName === tool && entry.available,
+      );
+      return action === undefined ? [] : [action];
+    })
+    .slice(0, 3);
+  const lines: readonly { readonly label: string; readonly value: number }[] =
+    [
+      { label: 'Income', value: tax.incomeCents },
+      { label: 'Tax due', value: tax.taxDueCents },
+      { label: 'Prepaid', value: tax.prepaidCents },
+      { label: 'Balance due', value: tax.balanceDueCents },
+    ];
+  return (
+    <Panel title="Tax sheet">
+      <div className="flex flex-wrap items-center gap-2 text-xs">
+        <Badge variant={tax.filedThisYear ? 'outline' : 'secondary'}>
+          {tax.filedThisYear ? 'Return filed' : 'Return not filed'}
+        </Badge>
+        {tax.extensionThisYear ? (
+          <Badge variant="outline">Extension on file</Badge>
+        ) : null}
+        {verbs.map((action) => (
+          <Button
+            key={action.id}
+            size="sm"
+            variant="outline"
+            onClick={() => onOpenAction(action.id)}
+          >
+            {action.label}
+          </Button>
+        ))}
+      </div>
+      <dl className="grid grid-cols-2 gap-x-3 gap-y-0.5 text-xs sm:grid-cols-4">
+        {lines.map((line) => (
+          <div key={line.label} className="contents">
+            <dt className={MUTED}>{line.label}</dt>
+            <dd className="text-right tabular-nums">
+              {money(line.value)}
+            </dd>
+          </div>
+        ))}
+      </dl>
+      <p className={`text-[11px] ${MUTED}`}>
+        Engine figures for the year to date. The balance is what remains after
+        prepaid tax; this sheet never estimates a liability.
+      </p>
+    </Panel>
+  );
+}
+
+function EmergencyCreditCard({
+  context,
+  actions,
+  onOpenAction,
+  credit,
+}: {
+  context: DeskProps['context'];
+  actions: readonly GameActionView[];
+  onOpenAction: DeskProps['onOpenAction'];
+  credit: EmergencyCredit;
+}) {
+  const [termsOpen, setTermsOpen] = useState(false);
+  const { day, yearIndex } = context.session;
+  const cashCents = context.finance.cashCents;
+  const loan = credit.loans.find((row) => row.defaulted) ?? credit.loans[0];
+  const receipt = credit.defaultReceipt;
+  const drawAction = actions.find(
+    (action) => action.toolName === 'request_emergency_micro',
+  );
+  const repayAction = actions.find(
+    (action) => action.toolName === 'repay_term_loan',
+  );
+  const solvencyAction = actions.find(
+    (action) => action.toolName === 'get_insolvency_status',
+  );
+  const dueInDays = dayCountdown(
+    loan?.dueYearIndex,
+    loan?.dueDay,
+    yearIndex,
+    day,
+  );
+  const nextChargeInDays = dayCountdown(
+    loan?.nextChargeYearIndex,
+    loan?.nextChargeDay,
+    yearIndex,
+    day,
+  );
+  const drawDueDay = day + (credit.periodDays ?? 10);
+  const drawDueDayOfYear = drawDueDay > 365 ? drawDueDay - 365 : drawDueDay;
+  const gapCents = Math.max(0, -cashCents);
+  const drawPrefill =
+    gapCents > 0
+      ? { amountCents: Math.min(credit.capCents ?? gapCents, gapCents) }
+      : {};
+  const rateLine = (
+    <>
+      <span className="font-medium">
+        {credit.periodRatePct === undefined
+          ? NOT_REPORTED
+          : `${credit.periodRatePct}%`}
+      </span>{' '}
+      every {credit.periodDays ?? 10} days · about{' '}
+      <span className="font-medium">
+        {credit.annualEquivalentPct === undefined
+          ? NOT_REPORTED
+          : `${credit.annualEquivalentPct}%`}
+      </span>{' '}
+      a year
+    </>
+  );
+  return (
+    <Panel title="Emergency credit">
+      {loan === undefined && credit.distressReason === undefined ? (
+        <p className={`text-sm ${MUTED}`}>
+          No emergency loan. This option appears only when cash is short.
+        </p>
+      ) : loan === undefined ? (
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge variant="destructive">Cash short</Badge>
+            <span className="tabular-nums">{money(cashCents)}</span>
+            <span className={`text-xs ${MUTED}`}>
+              {titleCase(credit.distressReason ?? 'distress')}
+            </span>
+          </div>
+          <p className="text-xs">
+            Borrow up to{' '}
+            <span className="font-medium tabular-nums">
+              {money(credit.capCents)}
+            </span>
+            . Repay by day {drawDueDayOfYear}
+            {drawDueDay > 365 ? ' next year' : ''}.
+          </p>
+          <p className="text-lg tabular-nums">{rateLine}</p>
+          <p className={`text-xs ${MUTED}`}>
+            This is short-term money. The charge repeats every{' '}
+            {credit.periodDays ?? 10} days.
+          </p>
+          <div className="flex flex-wrap gap-1.5">
+            <Button
+              size="sm"
+              disabled={drawAction === undefined || !drawAction.available}
+              title={drawAction?.reason ?? 'Draw the emergency loan'}
+              onClick={() =>
+                drawAction === undefined
+                  ? undefined
+                  : onOpenAction(drawAction.id, drawPrefill)
+              }
+            >
+              Draw
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={
+                solvencyAction === undefined || !solvencyAction.available
+              }
+              onClick={() =>
+                solvencyAction === undefined
+                  ? undefined
+                  : onOpenAction(solvencyAction.id)
+              }
+            >
+              View solvency status
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge
+              variant={
+                loan.defaulted
+                  ? 'destructive'
+                  : dueInDays !== undefined && dueInDays <= 3
+                    ? 'secondary'
+                    : 'outline'
+              }
+            >
+              {loan.defaulted
+                ? 'Default recorded'
+                : dueInDays !== undefined && dueInDays <= 3
+                  ? 'Due soon'
+                  : 'Open loan'}
+            </Badge>
+            <span className="font-mono text-xs">{loan.id}</span>
+            {dueInDays === undefined ? null : (
+              <span className={`text-xs ${MUTED}`}>
+                {dueInDays < 0 ? 'past due' : `due in ${dueInDays}d`}
+              </span>
+            )}
+          </div>
+          <dl className="grid grid-cols-2 gap-x-3 gap-y-0.5 text-xs sm:grid-cols-3">
+            <div className="contents">
+              <dt className={MUTED}>Principal</dt>
+              <dd className="text-right tabular-nums">
+                {money(loan.principalCents)}
+              </dd>
+            </div>
+            <div className="contents">
+              <dt className={MUTED}>Accrued charge</dt>
+              <dd className="text-right tabular-nums">
+                {money(loan.accruedChargeCents)}
+              </dd>
+            </div>
+            <div className="contents">
+              <dt className={MUTED}>Balance</dt>
+              <dd className="text-right tabular-nums">
+                {money(loan.balanceCents)}
+              </dd>
+            </div>
+            <div className="contents">
+              <dt className={MUTED}>Due</dt>
+              <dd className="text-right tabular-nums">
+                day {loan.dueDay ?? '—'}
+                {countdownLabel(dueInDays)}
+              </dd>
+            </div>
+            <div className="contents">
+              <dt className={MUTED}>Next charge</dt>
+              <dd className="text-right tabular-nums">
+                day {loan.nextChargeDay ?? '—'}
+                {countdownLabel(nextChargeInDays)}
+              </dd>
+            </div>
+          </dl>
+          <p className="text-lg tabular-nums">{rateLine}</p>
+          <div className="flex flex-wrap gap-1.5">
+            <Button
+              size="sm"
+              disabled={repayAction === undefined || !repayAction.available}
+              title={repayAction?.reason ?? 'Repay the emergency loan'}
+              onClick={() =>
+                repayAction === undefined
+                  ? undefined
+                  : onOpenAction(repayAction.id, {
+                      loanId: loan.id,
+                      ...(loan.balanceCents === undefined
+                        ? {}
+                        : { amountCents: loan.balanceCents }),
+                    })
+              }
+            >
+              Repay
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              aria-expanded={termsOpen}
+              onClick={() => setTermsOpen((open) => !open)}
+            >
+              View terms
+            </Button>
+          </div>
+          {termsOpen ? (
+            <dl className="grid grid-cols-2 gap-x-3 gap-y-0.5 text-xs">
+              <div className="contents">
+                <dt className={MUTED}>Cap</dt>
+                <dd className="text-right tabular-nums">
+                  {money(credit.capCents)}
+                </dd>
+              </div>
+              <div className="contents">
+                <dt className={MUTED}>Period charge</dt>
+                <dd className="text-right tabular-nums">
+                  {credit.periodRatePct === undefined
+                    ? NOT_REPORTED
+                    : `${credit.periodRatePct}%`}{' '}
+                  every {credit.periodDays ?? 10} days
+                </dd>
+              </div>
+              <div className="contents">
+                <dt className={MUTED}>Annual equivalent</dt>
+                <dd className="text-right tabular-nums">
+                  {credit.annualEquivalentPct === undefined
+                    ? NOT_REPORTED
+                    : `${credit.annualEquivalentPct}%`}
+                </dd>
+              </div>
+              <div className="contents">
+                <dt className={MUTED}>Due</dt>
+                <dd className="text-right tabular-nums">
+                  day {loan.dueDay ?? '—'}
+                </dd>
+              </div>
+              <div className="contents">
+                <dt className={MUTED}>Next charge</dt>
+                <dd className="text-right tabular-nums">
+                  day {loan.nextChargeDay ?? '—'}
+                </dd>
+              </div>
+            </dl>
+          ) : null}
+          {receipt === undefined ? null : (
+            <section
+              aria-label={`Default receipt ${receipt.loanId}`}
+              className="rounded border px-2 py-1.5"
+            >
+              <h3 className={HEADING}>Default receipt</h3>
+              <dl className="grid grid-cols-2 gap-x-3 gap-y-0.5 text-xs">
+                <div className="contents">
+                  <dt className={MUTED}>Loan</dt>
+                  <dd className="text-right font-mono">{receipt.loanId}</dd>
+                </div>
+                <div className="contents">
+                  <dt className={MUTED}>Remaining debt</dt>
+                  <dd className="text-right tabular-nums">
+                    {money(receipt.outstandingCents)}
+                  </dd>
+                </div>
+                <div className="contents">
+                  <dt className={MUTED}>Lender standing</dt>
+                  <dd className="text-right tabular-nums">
+                    {receipt.lenderStanding ?? '—'}
+                  </dd>
+                </div>
+                <div className="contents">
+                  <dt className={MUTED}>Credit rating</dt>
+                  <dd className="text-right">{receipt.creditRating ?? '—'}</dd>
+                </div>
+              </dl>
+              <p className={`mt-1 text-[11px] ${MUTED}`}>
+                A missed due day was recorded as a loan default: the rating fell
+                a band and lender standing dropped. The remaining debt stays on
+                the books, and a defaulted run is terminal - repay on the due
+                day, not after it.
+              </p>
+            </section>
+          )}
+        </div>
+      )}
+    </Panel>
+  );
+}
+
 export function FinanceDesk({ context, actions, onOpenAction }: DeskProps) {
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<EntityRecordView>();
@@ -222,6 +717,7 @@ export function FinanceDesk({ context, actions, onOpenAction }: DeskProps) {
     .map((deadline) => ({ deadline, days: num(deadline['daysUntil']) }))
     .sort((left, right) => (left.days ?? Infinity) - (right.days ?? Infinity));
   const nearest = deadlines[0];
+  const obligations = obligationRows(context.deadlines, actions);
   const nav = finance.navCents;
   const collateral = portfolio.reduce((sum, r) => sum + collateralOf(r), 0);
   const navPct =
@@ -241,6 +737,9 @@ export function FinanceDesk({ context, actions, onOpenAction }: DeskProps) {
   }
   const currentDay = context.session.day;
   const credit = creditLine(context.records);
+  const emergency = emergencyCredit(context.desks?.finance);
+  const lender = lenderDesk(context);
+  const tax = taxDesk(context);
   const loans = loanRows(context.records);
   const liens = financeCollateralRows(context.records);
   const covenants = covenantRows(context.records, currentDay);
@@ -477,12 +976,18 @@ export function FinanceDesk({ context, actions, onOpenAction }: DeskProps) {
         left.label.localeCompare(right.label),
     )
     .slice(0, 16);
+  const chipValue = (cents: number | undefined): string =>
+    cents === undefined ? 'Not published' : money(cents);
   const chips: [string, string][] = [
-    ['Cash', money(finance.cashCents)],
-    ['Debt', money(finance.debtCents)],
-    ['NAV', money(nav)],
-    ['Operating line', money(finance.operatingLineCents)],
+    ['Cash', chipValue(finance.cashCents)],
+    ['Debt', chipValue(finance.debtCents)],
+    ['NAV', chipValue(nav)],
+    ['Operating line', chipValue(finance.operatingLineCents)],
   ];
+  if (lender !== undefined) {
+    chips.push(['Borrowing base', money(lender.advanceCents)]);
+    chips.push(['Covenant check', `day ${lender.nextCovenantCheckDay}`]);
+  }
   if (nearest !== undefined) {
     chips.push(['Nearest deadline', deadlineLine(nearest)]);
   }
@@ -576,6 +1081,25 @@ export function FinanceDesk({ context, actions, onOpenAction }: DeskProps) {
           </>
         )}
       </Panel>
+
+      {lender === undefined ? null : (
+        <LenderShelfCard
+          lender={lender}
+          actions={actions}
+          onOpenAction={onOpenAction}
+        />
+      )}
+
+      {tax === undefined ? null : (
+        <TaxCard tax={tax} actions={actions} onOpenAction={onOpenAction} />
+      )}
+
+      <EmergencyCreditCard
+        context={context}
+        actions={actions}
+        onOpenAction={onOpenAction}
+        credit={emergency}
+      />
 
       <div className="grid gap-3 lg:grid-cols-2">
         <Panel title="Borrowing base">
@@ -1018,26 +1542,69 @@ export function FinanceDesk({ context, actions, onOpenAction }: DeskProps) {
         </Panel>
 
         <Panel title="Obligations">
-          {deadlines.length === 0 ? (
+          {obligations.length === 0 ? (
             <p className={`text-sm ${MUTED}`}>No deadlines reported.</p>
           ) : (
             <ul
               aria-label="Upcoming obligations"
               className="max-h-56 space-y-0.5 overflow-auto text-xs"
             >
-              {deadlines.map((entry, index) => (
+              {obligations.map((entry) => (
                 <li
-                  key={`${String(entry.deadline['id'] ?? 'deadline')}-${index}`}
+                  key={entry.id}
                   className="flex flex-wrap items-baseline gap-2"
                 >
-                  {entry.days === undefined ? null : (
-                    <Badge
-                      variant={entry.days <= 7 ? 'destructive' : 'outline'}
-                    >
-                      {entry.days}d
-                    </Badge>
+                  <Badge
+                    variant={
+                      entry.severity === 'overdue' ||
+                      entry.severity === 'critical'
+                        ? 'destructive'
+                        : entry.severity === 'soon'
+                          ? 'secondary'
+                          : 'outline'
+                    }
+                  >
+                    {entry.daysUntil === undefined
+                      ? 'undated'
+                      : entry.daysUntil < 0
+                        ? `${-entry.daysUntil}d late`
+                        : `${entry.daysUntil}d`}
+                  </Badge>
+                  <span>{titleCase(entry.kind)}</span>
+                  {entry.amountCents === undefined ||
+                  entry.amountCents <= 0 ? null : (
+                    <span className="tabular-nums">
+                      {money(entry.amountCents)}
+                    </span>
                   )}
-                  <span>{deadlineLine(entry)}</span>
+                  {entry.dueDay === undefined ? (
+                    <span className={MUTED}>due date not published</span>
+                  ) : (
+                    <span className={`tabular-nums ${MUTED}`}>
+                      due Y{entry.dueYearIndex ?? 0} day {entry.dueDay}
+                    </span>
+                  )}
+                  {entry.actionId === undefined ? (
+                    entry.enablingTool === undefined ? null : (
+                      <span className="rounded border px-1.5 py-0.5 font-mono text-[10px]">
+                        {entry.enablingTool}
+                      </span>
+                    )
+                  ) : (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="ml-auto h-6"
+                      disabled={!entry.actionAvailable}
+                      onClick={() => {
+                        if (entry.actionId !== undefined) {
+                          onOpenAction(entry.actionId);
+                        }
+                      }}
+                    >
+                      {entry.actionLabel}
+                    </Button>
+                  )}
                 </li>
               ))}
             </ul>

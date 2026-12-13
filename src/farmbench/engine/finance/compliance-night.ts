@@ -8,6 +8,7 @@
  */
 import { rngPhaseCoordinate, uniform } from '../../core/rng.ts';
 import { INSPECTION_FINE_CENTS } from '../compliance.ts';
+import { EMERGENCY_MICRO_LOAN_PREFIX } from '../credit.ts';
 import { accountBalanceCents, payOrAccrue } from '../ledger.ts';
 import { recordViolationReputation } from '../reputation.ts';
 import type { FarmState } from '../state/types.ts';
@@ -174,6 +175,31 @@ export function statusNoticesNight(
           phase: clock.phase,
           code: 'CREDIT_PRODUCT_ACTIVE',
           message: 'Credit products are active',
+        },
+      ],
+    };
+  }
+  // Emergency micro-loan reminders: one notice at seven days out and one at
+  // one day out, deduplicated by loan id so a repeated Night cannot spam.
+  const absoluteDay = clock.yearIndex * 365 + clock.day;
+  for (const loan of next.finance.termLoans ?? []) {
+    if (!loan.id.startsWith(EMERGENCY_MICRO_LOAN_PREFIX)) continue;
+    const dueInDays = loan.dueYearIndex * 365 + loan.dueDay - absoluteDay;
+    const threshold = dueInDays <= 1 ? 1 : dueInDays <= 7 ? 7 : undefined;
+    if (threshold === undefined) continue;
+    const id = `NOTICE-MICRO-DUE-${threshold}-${loan.id}`;
+    if (next.notices.some((notice) => notice.id === id)) continue;
+    next = {
+      ...next,
+      notices: [
+        ...next.notices,
+        {
+          id,
+          day: clock.day,
+          yearIndex: clock.yearIndex,
+          phase: clock.phase,
+          code: 'EMERGENCY_LOAN_DUE',
+          message: `Emergency micro-loan ${loan.id} is ${dueInDays <= 0 ? 'due today' : `due in ${dueInDays} day${dueInDays === 1 ? '' : 's'}`} (${loan.balanceCents}c); repay it with repay_term_loan`,
         },
       ],
     };

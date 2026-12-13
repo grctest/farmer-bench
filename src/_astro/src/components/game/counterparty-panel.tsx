@@ -27,6 +27,12 @@ const HEADING =
 const ROW =
   'flex w-full flex-wrap items-center gap-2 rounded px-2 py-1 text-left text-xs hover:bg-muted';
 
+function asRecord(value: unknown): Record<string, unknown> {
+  return typeof value === 'object' && value !== null
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
 const PREFILL_KEYS = [
   'counterparty_id',
   'counterpartyId',
@@ -121,15 +127,24 @@ function RowButton({
   );
 }
 
+interface StandingChange {
+  readonly neighbourId?: string;
+  readonly day?: number;
+  readonly kind: string;
+  readonly delta: number;
+}
+
 function SelectedCounterparty({
   row,
   records,
   actions,
+  standingChanges,
   onOpenAction,
 }: {
   row: CounterpartyRow;
   records: readonly EntityRecordView[];
   actions: readonly GameActionView[];
+  standingChanges: readonly StandingChange[];
   onOpenAction: CounterpartyPanelProps['onOpenAction'];
 }) {
   const plan = counterpartyPlan(row);
@@ -178,6 +193,7 @@ function SelectedCounterparty({
           <MetricGauge
             label="Standing"
             value={row.standing}
+            unit="/100"
             tone={
               row.standing < 35
                 ? 'danger'
@@ -196,6 +212,34 @@ function SelectedCounterparty({
           ))}
         </dl>
       </StatusCard>
+
+      {standingChanges.length === 0 ? null : (
+        <StatusCard
+          title="Standing changes"
+          status={`${standingChanges.length}`}
+          tone="warning"
+        >
+          <ul className="space-y-0.5 text-xs tabular-nums">
+            {standingChanges.map((change, index) => (
+              <li
+                key={`${change.day ?? 'unknown'}-${change.kind}-${index}`}
+                className="flex flex-wrap items-baseline gap-2"
+              >
+                <span className={MUTED}>day {change.day ?? '–'}</span>
+                <span>{titleCase(change.kind)}</span>
+                <span
+                  className={
+                    change.delta < 0 ? 'ml-auto text-destructive' : 'ml-auto'
+                  }
+                >
+                  {change.delta > 0 ? '+' : ''}
+                  {change.delta} standing
+                </span>
+              </li>
+            ))}
+          </ul>
+        </StatusCard>
+      )}
 
       {termLines.length === 0 ? null : (
         <StatusCard title="Terms & payments" tone="warning">
@@ -309,6 +353,40 @@ export function CounterpartyPanel({
     matchesQuery(row, needle),
   );
   const groups = counterpartyGroups(rows);
+  const standing = asRecord(asRecord(community)['standing']);
+  const averageStanding =
+    typeof standing['averageStanding'] === 'number'
+      ? standing['averageStanding']
+      : undefined;
+  const communityBand =
+    typeof standing['band'] === 'string' ? standing['band'] : undefined;
+  const neighbourCount =
+    typeof standing['neighbourCount'] === 'number'
+      ? standing['neighbourCount']
+      : undefined;
+  const intakeRemaining =
+    typeof standing['intakeRemainingUnits'] === 'number'
+      ? standing['intakeRemainingUnits']
+      : undefined;
+  const complaintChain = Array.isArray(standing['complaintChain'])
+    ? standing['complaintChain'].flatMap((entry): StandingChange[] => {
+        const record = asRecord(entry);
+        if (typeof record['standingDelta'] !== 'number') return [];
+        return [
+          {
+            ...(typeof record['neighbourId'] === 'string'
+              ? { neighbourId: record['neighbourId'] }
+              : {}),
+            ...(typeof record['day'] === 'number'
+              ? { day: record['day'] }
+              : {}),
+            kind:
+              typeof record['kind'] === 'string' ? record['kind'] : 'complaint',
+            delta: record['standingDelta'],
+          },
+        ];
+      })
+    : [];
 
   return (
     <Card size="sm">
@@ -318,6 +396,20 @@ export function CounterpartyPanel({
           <Badge variant="outline">
             {rows.length} of {records.length} records
           </Badge>
+          {averageStanding === undefined ? null : (
+            <Badge variant="outline">
+              Community {averageStanding}/100
+              {communityBand === undefined
+                ? ''
+                : ` · ${titleCase(communityBand)}`}
+            </Badge>
+          )}
+          {neighbourCount === undefined ? null : (
+            <Badge variant="outline">{neighbourCount} neighbours</Badge>
+          )}
+          {intakeRemaining === undefined ? null : (
+            <Badge variant="outline">Intake {intakeRemaining} units left</Badge>
+          )}
         </div>
         <Input
           aria-label="Search counterparties"
@@ -361,6 +453,11 @@ export function CounterpartyPanel({
                 row={selected}
                 records={records}
                 actions={actions}
+                standingChanges={complaintChain.filter(
+                  (change) =>
+                    change.neighbourId === undefined ||
+                    change.neighbourId === selected.id,
+                )}
                 onOpenAction={onOpenAction}
               />
             )}

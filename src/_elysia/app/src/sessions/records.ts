@@ -82,6 +82,32 @@ function kindFor(key: string): string {
   return KIND_ALIASES[singularKey] ?? singularKey;
 }
 
+/** Generic containers keep the parent kind instead of becoming `record`. */
+const GENERIC_CONTAINER = /^(records?|entries|items|rows|list)$/i;
+
+/**
+ * Feature kinds for the second-stage systems. The same key (`facilities`,
+ * `lines`, `batches`) means different things under different parents, so the
+ * parent kind decides the projected kind instead of a key-only regex.
+ */
+const PARENT_KIND_OVERRIDES: Readonly<
+  Record<string, Readonly<Record<string, string>>>
+> = {
+  manureStorage: {
+    facilities: 'manureFacility',
+    windrows: 'compostWindrow',
+    hauls: 'manureHaul',
+  },
+  valueAdded: { lines: 'processingLine', batches: 'processingBatch' },
+  compliance: { manureApplicationRecords: 'manureApplication' },
+};
+
+function childKind(key: string, parentKind: string): string {
+  const override = PARENT_KIND_OVERRIDES[parentKind]?.[key];
+  if (override !== undefined) return override;
+  return GENERIC_CONTAINER.test(key) ? parentKind : kindFor(key);
+}
+
 function singular(key: string): string {
   if (key.endsWith('ies')) return `${key.slice(0, -3)}y`;
   if (key.endsWith('ses')) return key.slice(0, -2);
@@ -96,9 +122,17 @@ function camel(kind: string): string {
     .join('');
 }
 
+/**
+ * Ids that describe what a record is rather than which record it is. A nested
+ * perennial block has only `cropId`, so naming it after the crop collapsed two
+ * orchards into one record; the enclosing field id is the real identity.
+ */
+const DESCRIPTIVE_ID_KEY = /^(crop|species|product|variety|cultivar|breed|kind|type|role|category|status)Id$/i;
+
 function idOf(
   record: Record<string, unknown>,
   kind: string,
+  parentId?: string,
 ): string | undefined {
   const direct = record['id'];
   if (typeof direct === 'string' && direct.length > 0) return direct;
@@ -106,12 +140,16 @@ function idOf(
     const value = record[key];
     if (typeof value === 'string' && value.length > 0) return value;
   }
+  let descriptive: string | undefined;
   for (const [key, value] of Object.entries(record)) {
-    if (/id$/i.test(key) && typeof value === 'string' && value.length > 0) {
-      return value;
+    if (!/id$/i.test(key) || typeof value !== 'string' || value.length === 0) {
+      continue;
     }
+    if (!DESCRIPTIVE_ID_KEY.test(key)) return value;
+    descriptive ??= value;
   }
-  return undefined;
+  if (descriptive === undefined) return undefined;
+  return parentId ?? descriptive;
 }
 
 function labelOf(record: Record<string, unknown>): string | undefined {
@@ -181,14 +219,19 @@ export function collectEntityRecords(state: FarmState): EntityRecord[] {
   const seenObjects = new WeakSet<object>();
   let nodes = 0;
 
-  const walk = (value: unknown, kind: string, depth: number): void => {
+  const walk = (
+    value: unknown,
+    kind: string,
+    depth: number,
+    parentId?: string,
+  ): void => {
     if (nodes > MAX_NODES || out.length >= MAX_RECORDS || depth > MAX_DEPTH) {
       return;
     }
     nodes += 1;
     if (Array.isArray(value)) {
       for (const item of value.slice(0, MAX_ARRAY)) {
-        walk(item, kind, depth + 1);
+        walk(item, kind, depth + 1, parentId);
       }
       return;
     }
@@ -196,7 +239,7 @@ export function collectEntityRecords(state: FarmState): EntityRecord[] {
     if (seenObjects.has(value)) return;
     seenObjects.add(value);
     const record = value as Record<string, unknown>;
-    const id = idOf(record, kind);
+    const id = idOf(record, kind, parentId);
     if (id !== undefined) {
       const key = `${kind}:${id}`;
       if (!seenIds.has(key)) {
@@ -219,7 +262,7 @@ export function collectEntityRecords(state: FarmState): EntityRecord[] {
       if (SKIP_KEYS.has(key)) continue;
       if (entry === null || entry === undefined) continue;
       if (typeof entry !== 'object') continue;
-      walk(entry, kindFor(key), depth + 1);
+      walk(entry, childKind(key, kind), depth + 1, id);
     }
   };
 

@@ -1,4 +1,5 @@
 import { asRecord } from './format';
+import type { SaleGateBlock, SaleGateView } from './herd-plan';
 
 /**
  * Display bands for the bulk-tank temperature on the Dairy desk.
@@ -85,6 +86,15 @@ export interface DairyHerdRow {
   readonly productUnits?: number;
   readonly withdrawal?: DairyWithdrawal;
   readonly healthPct?: number;
+  readonly standstill?: {
+    readonly daysRemaining: number;
+    readonly quarantined: boolean;
+  };
+  /** Somatic cell count from the parlour crew readout; null means unmeasured. */
+  readonly scc?: number | null;
+  readonly qualifiedCrew?: number;
+  /** The parlour's next enabling tool for this herd. */
+  readonly nextStep?: string;
 }
 
 export interface MilkSummary {
@@ -155,7 +165,14 @@ function withdrawalOf(value: unknown): DairyWithdrawal | undefined {
  */
 export function dairyHerdRows(
   herds: readonly unknown[],
+  parlourCrew: readonly unknown[] = [],
 ): readonly DairyHerdRow[] {
+  const crewByHerd = new Map<string, Record<string, unknown>>();
+  for (const raw of parlourCrew) {
+    const crew = asRecord(raw);
+    const herdId = asText(crew['herdId']);
+    if (herdId !== undefined) crewByHerd.set(herdId, crew);
+  }
   const rows: DairyHerdRow[] = [];
   for (const raw of herds) {
     const herd = asRecord(raw);
@@ -183,6 +200,15 @@ export function dairyHerdRows(
     const productUnits = asNumber(herd['productUnits']);
     const withdrawal = withdrawalOf(herd['withdrawal']);
     const healthPct = asNumber(herd['healthPct']);
+    const standstillRecord = asRecord(herd['standstill']);
+    const standstillDays = asNumber(standstillRecord['daysRemaining']);
+    const standstillQuarantined = standstillRecord['quarantined'] === true;
+    const parlour = crewByHerd.get(id);
+    const sccRaw = parlour?.['scc'];
+    const scc =
+      typeof sccRaw === 'number' ? sccRaw : sccRaw === null ? null : undefined;
+    const qualifiedCrew = asNumber(parlour?.['qualifiedCrew']);
+    const nextStep = asText(parlour?.['enablingTool']);
     rows.push({
       id,
       ...(species === undefined ? {} : { species }),
@@ -197,6 +223,17 @@ export function dairyHerdRows(
       ...(productUnits === undefined ? {} : { productUnits }),
       ...(withdrawal === undefined ? {} : { withdrawal }),
       ...(healthPct === undefined ? {} : { healthPct }),
+      ...(standstillDays === undefined && !standstillQuarantined
+        ? {}
+        : {
+            standstill: {
+              daysRemaining: standstillDays ?? 0,
+              quarantined: standstillQuarantined,
+            },
+          }),
+      ...(scc === undefined ? {} : { scc }),
+      ...(qualifiedCrew === undefined ? {} : { qualifiedCrew }),
+      ...(nextStep === undefined ? {} : { nextStep }),
     });
   }
   return rows;
@@ -234,5 +271,117 @@ export function milkSummary(rows: readonly DairyHerdRow[]): MilkSummary {
     dumpingHerdIds,
     coolerDownHerdIds,
     withdrawalHerdIds,
+  };
+}
+
+function withdrawalDetail(
+  withdrawal: DairyWithdrawal | undefined,
+): string | undefined {
+  if (withdrawal === undefined) return undefined;
+  const parts: string[] = [];
+  if (withdrawal.product !== undefined) parts.push(withdrawal.product);
+  if (withdrawal.daysRemaining !== undefined) {
+    parts.push(`${withdrawal.daysRemaining} day(s) left`);
+  } else if (withdrawal.ticksRemaining !== undefined) {
+    parts.push(`${withdrawal.ticksRemaining} tick(s) left`);
+  }
+  return parts.length === 0 ? undefined : parts.join(' · ');
+}
+
+/**
+ * Ordered sale gate for a milk sale, in the engine's check order: movement
+ * standstill, quarantine, treatment withdrawal, milk hold, cold chain, buyer
+ * test. Every row is a published herd field; a check the herd observation
+ * does not carry is `not-published` with the reason, never a green pass.
+ */
+export function milkSaleGate(row: DairyHerdRow): SaleGateView {
+  const standstill = row.standstill;
+  const blocks: SaleGateBlock[] = [
+    standstill !== undefined && standstill.daysRemaining > 0
+      ? {
+          id: 'standstill',
+          label: 'Movement standstill',
+          status: 'blocked',
+          detail: `${standstill.daysRemaining} day(s) remaining.`,
+          daysRemaining: standstill.daysRemaining,
+          remedy: 'manage_livestock action:standstill_status',
+        }
+      : { id: 'standstill', label: 'Movement standstill', status: 'open' },
+    standstill?.quarantined === true
+      ? {
+          id: 'quarantine',
+          label: 'Quarantine',
+          status: 'blocked',
+          detail: 'The herd is under a disease quarantine.',
+          remedy: 'manage_livestock action:standstill_status',
+        }
+      : { id: 'quarantine', label: 'Quarantine', status: 'open' },
+    withdrawalActive(row.withdrawal)
+      ? {
+          id: 'withdrawal',
+          label: 'Treatment withdrawal',
+          status: 'blocked',
+          ...(withdrawalDetail(row.withdrawal) === undefined
+            ? {}
+            : { detail: withdrawalDetail(row.withdrawal) }),
+        }
+      : { id: 'withdrawal', label: 'Treatment withdrawal', status: 'open' },
+    {
+      id: 'milk-hold',
+      label: 'Milk hold',
+      status: 'not-published',
+      detail:
+        'A post-report milk hold is saved on the herd but not projected into the herd observation; a milk sale returns MILK_HOLD while one is active.',
+    },
+    row.coolerWorking === false
+      ? {
+          id: 'cold-chain',
+          label: 'Cold chain',
+          status: 'blocked',
+          detail:
+            'The bulk-tank cooler is down; milk cannot be held at temperature.',
+          remedy: 'manage_dairy',
+        }
+      : row.tankBand === 'critical'
+        ? {
+            id: 'cold-chain',
+            label: 'Cold chain',
+            status: 'warn',
+            detail: `Bulk tank ${row.tankTempC ?? '?'} °C is above the safe maximum; the engine may dump milk.`,
+            remedy: 'manage_dairy',
+          }
+        : row.tankBand === 'warm'
+          ? {
+              id: 'cold-chain',
+              label: 'Cold chain',
+              status: 'warn',
+              detail: `Bulk tank ${row.tankTempC ?? '?'} °C is above the cooling target.`,
+              remedy: 'manage_dairy',
+            }
+          : row.tankBand === 'no-reading'
+            ? {
+                id: 'cold-chain',
+                label: 'Cold chain',
+                status: 'not-published',
+                detail:
+                  'No bulk-tank temperature is reported for this herd; the cooler and dump share are the only cold-chain truth on the row.',
+              }
+            : {
+                id: 'cold-chain',
+                label: 'Cold chain',
+                status: 'open',
+                detail: `Bulk tank ${row.tankTempC ?? '?'} °C.`,
+              },
+    {
+      id: 'buyer-test',
+      label: 'Buyer residue test',
+      status: 'not-published',
+      detail:
+        'Residue and antibiotic screens run at settlement; the sale response reports the outcome.',
+    },
+  ];
+  return {
+    blocked: blocks.some((block) => block.status === 'blocked'),
+    blocks,
   };
 }

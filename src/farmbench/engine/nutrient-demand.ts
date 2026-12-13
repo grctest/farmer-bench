@@ -705,6 +705,22 @@ export interface NutrientSufficiencyProfile {
 }
 
 /**
+ * Engine word for a nutrient sufficiency read: the minimum of nutrient and pH
+ * quality, with pH named as the limiter when it is the lower one. Shared by
+ * the field status tool and the field observation so both say the same thing.
+ */
+export function nutrientSufficiencyBand(
+  nutrientQuality: number,
+  phQuality: number,
+): string {
+  const quality = Math.min(nutrientQuality, phQuality);
+  if (quality < 0.6)
+    return phQuality < nutrientQuality ? 'pH limited' : 'deficient';
+  if (quality > 1) return 'excessive';
+  return 'adequate';
+}
+
+/**
  * Single read-model for the sufficiency/uptake lens: per-nutrient uptake
  * fractions, the Liebig-limiting nutrient, beta-peak timing and pH quality.
  * Built from helpers so a read tool can expose the state the agent must act on.

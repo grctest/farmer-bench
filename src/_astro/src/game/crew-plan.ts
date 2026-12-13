@@ -9,6 +9,7 @@ const CONTRACTOR_SERVICES = [
   'spraying',
   'combineHarvest',
   'till',
+  'plant',
   'drill',
 ] as const;
 
@@ -37,6 +38,12 @@ function finite(value: unknown): number | undefined {
     : undefined;
 }
 
+function stringList(value: unknown): string[] {
+  return Array.isArray(value)
+    ? value.filter((entry): entry is string => typeof entry === 'string')
+    : [];
+}
+
 function firstText(facts: Facts, keys: readonly string[]): string | undefined {
   for (const key of keys) {
     const value = text(facts[key]);
@@ -62,6 +69,11 @@ export interface ContractorQuoteWeekRow {
   readonly rateCentsPerAcre: number;
   readonly remainingCapacityPct: number;
   readonly crewDays?: number;
+  readonly poolCrewDays?: number;
+  readonly bookedCrewDays?: number;
+  /** Exact share of the pool already booked, when both counts are published. */
+  readonly bookedSharePct?: number;
+  readonly baseRateCents?: number;
 }
 
 export interface ContractorQuoteTableRow {
@@ -70,6 +82,7 @@ export interface ContractorQuoteTableRow {
   readonly weeks: readonly ContractorQuoteWeekRow[];
   readonly cheapestWeek?: number;
   readonly nextWeekWithCapacity?: number;
+  readonly peakWeek?: number;
 }
 
 /**
@@ -93,6 +106,24 @@ export function contractorQuoteTable(
       week.poolCrewDays === undefined
         ? {}
         : { crewDays: week.availableCrewDays ?? week.poolCrewDays }),
+      ...(week.poolCrewDays === undefined
+        ? {}
+        : { poolCrewDays: week.poolCrewDays }),
+      ...(week.bookedCrewDays === undefined
+        ? {}
+        : { bookedCrewDays: week.bookedCrewDays }),
+      ...(week.poolCrewDays === undefined ||
+      week.bookedCrewDays === undefined ||
+      week.poolCrewDays <= 0
+        ? {}
+        : {
+            bookedSharePct: Math.round(
+              (week.bookedCrewDays / week.poolCrewDays) * 100,
+            ),
+          }),
+      ...(week.baseRateCents === undefined
+        ? {}
+        : { baseRateCents: week.baseRateCents }),
     }));
     let cheapestWeek: number | undefined;
     let cheapestRate: number | undefined;
@@ -103,12 +134,14 @@ export function contractorQuoteTable(
       }
     }
     const nextWeek = finite(quote.nextWeekWithCapacity);
+    const peakWeek = finite(quote.peakWeek);
     rows.push({
       service,
       firstWeek: quote.firstWeek,
       weeks,
       ...(cheapestWeek === undefined ? {} : { cheapestWeek }),
       ...(nextWeek === undefined ? {} : { nextWeekWithCapacity: nextWeek }),
+      ...(peakWeek === undefined ? {} : { peakWeek }),
     });
   }
   return rows;
@@ -271,6 +304,66 @@ export interface TaskQueueRow {
   readonly dueDay?: number;
   readonly daysLeft?: number;
   readonly priority?: string | number;
+  readonly label?: string;
+  readonly reviewState?: string;
+  readonly attendance?: string;
+  readonly workQuality?: string;
+  readonly progressHours?: number;
+  readonly requiredHours?: number;
+}
+
+/** The four delegation lanes, in lifecycle order. */
+export const DELEGATION_LANES = [
+  'queued',
+  'assigned',
+  'in-review',
+  'done',
+] as const;
+
+export type DelegationLane = (typeof DELEGATION_LANES)[number];
+
+export const DELEGATION_LANE_LABELS: Readonly<Record<DelegationLane, string>> =
+  {
+    queued: 'Queued',
+    assigned: 'Assigned',
+    'in-review': 'In review',
+    done: 'Done',
+  };
+
+/**
+ * Which delegation lane a task record belongs to, from its published status.
+ * Legacy one-day tickets have no status and stay queued; a done ticket waits
+ * for review, and verified/failed/refused tickets are closed.
+ */
+export function delegationLane(row: TaskQueueRow): DelegationLane {
+  switch (row.status) {
+    case undefined:
+      return 'queued';
+    case 'accepted':
+      return 'assigned';
+    case 'done':
+      return 'in-review';
+    case 'verified':
+    case 'failed':
+    case 'refused':
+      return 'done';
+    default:
+      return 'assigned';
+  }
+}
+
+/** Groups task records into the four delegation lanes, preserving order. */
+export function delegationLanes(
+  rows: readonly TaskQueueRow[],
+): Readonly<Record<DelegationLane, readonly TaskQueueRow[]>> {
+  const lanes: Record<DelegationLane, TaskQueueRow[]> = {
+    queued: [],
+    assigned: [],
+    'in-review': [],
+    done: [],
+  };
+  for (const row of rows) lanes[delegationLane(row)].push(row);
+  return lanes;
 }
 
 /** Task, duty, assignment and delegation records with their queue fields. */
@@ -306,6 +399,17 @@ export function taskQueue(
         typeof rawPriority === 'string' || typeof rawPriority === 'number'
           ? rawPriority
           : undefined;
+      const reviewState = firstText(facts, ['reviewState', 'review_state']);
+      const attendance = firstText(facts, ['attendance']);
+      const workQuality = firstText(facts, ['workQuality', 'work_quality']);
+      const progressHours = firstNumber(facts, [
+        'progressHours',
+        'progress_hours',
+      ]);
+      const requiredHours = firstNumber(facts, [
+        'requiredHours',
+        'required_hours',
+      ]);
       return {
         id: record.id,
         kind: record.kind,
@@ -314,6 +418,12 @@ export function taskQueue(
         ...(dueDay === undefined ? {} : { dueDay }),
         ...(daysLeft === undefined ? {} : { daysLeft }),
         ...(priority === undefined ? {} : { priority }),
+        ...(record.label === undefined ? {} : { label: record.label }),
+        ...(reviewState === undefined ? {} : { reviewState }),
+        ...(attendance === undefined ? {} : { attendance }),
+        ...(workQuality === undefined ? {} : { workQuality }),
+        ...(progressHours === undefined ? {} : { progressHours }),
+        ...(requiredHours === undefined ? {} : { requiredHours }),
       };
     });
 }
@@ -604,6 +714,70 @@ export function payrollBoard(workers: readonly unknown[]): PayrollBoard {
   return { rows, headcount: rows.length, roleCounts };
 }
 
+/** The payroll obligation as the deadline projection publishes it. */
+export interface PayrollDeadline {
+  readonly dueInDays: number;
+  readonly amountCents: number;
+  readonly severity?: string;
+  readonly enablingTool?: string;
+}
+
+/**
+ * Carries the payroll deadline from the shared deadline projection. The
+ * engine may publish several payroll rows, so the earliest dated one wins;
+ * a row without a due day is ignored rather than treated as due today.
+ */
+export function payrollDeadline(
+  deadlines: readonly unknown[],
+): PayrollDeadline | undefined {
+  let best: PayrollDeadline | undefined;
+  for (const raw of deadlines) {
+    const record = asRecord(raw);
+    if (record['kind'] !== 'payroll') continue;
+    const dueInDays = finite(record['daysUntil']);
+    if (dueInDays === undefined) continue;
+    const candidate: PayrollDeadline = {
+      dueInDays,
+      amountCents: finite(record['amountCents']) ?? 0,
+      ...(text(record['severity']) === undefined
+        ? {}
+        : { severity: text(record['severity']) as string }),
+      ...(text(record['enablingTool']) === undefined
+        ? {}
+        : { enablingTool: text(record['enablingTool']) as string }),
+    };
+    if (best === undefined || candidate.dueInDays < best.dueInDays) {
+      best = candidate;
+    }
+  }
+  return best;
+}
+
+/** Pay already earned but held back, and how late payroll is. */
+export interface PayrollHold {
+  readonly withheldCents: number;
+  readonly accruedCents: number;
+  readonly overdueDays: number;
+}
+
+/**
+ * Sums the per-worker pay fields the crew-readiness projection publishes.
+ * Withholding is escrowed pay, kept separate from accrued wages; overdue
+ * days are the worst worker value because one late payroll covers them all.
+ */
+export function payrollHold(readinessCrew: readonly unknown[]): PayrollHold {
+  let withheldCents = 0;
+  let accruedCents = 0;
+  let overdueDays = 0;
+  for (const raw of readinessCrew) {
+    const record = asRecord(raw);
+    withheldCents += finite(record['withheldPayCents']) ?? 0;
+    accruedCents += finite(record['payAccruedCents']) ?? 0;
+    overdueDays = Math.max(overdueDays, finite(record['payrollOverdueDays']) ?? 0);
+  }
+  return { withheldCents, accruedCents, overdueDays };
+}
+
 export interface CertificationLedgerRow {
   readonly workerId: string;
   readonly name: string;
@@ -692,5 +866,125 @@ export function trainingProgress(
     ...(nextAttemptDay === undefined ? {} : { nextAttemptDay }),
     ...(nextAttemptYearIndex === undefined ? {} : { nextAttemptYearIndex }),
     ...(trainingDays === undefined ? {} : { trainingDays }),
+  };
+}
+
+export type FatigueBand = 'Rested' | 'Tired' | 'Overloaded';
+
+/** Coarse fatigue band shared by the crew card and the task wizard. */
+export function fatigueBand(fatigue: number): FatigueBand {
+  if (fatigue >= 80) return 'Overloaded';
+  if (fatigue >= 50) return 'Tired';
+  return 'Rested';
+}
+
+export interface WorkerReadiness {
+  readonly hoursToday?: number;
+  readonly shiftHours?: number;
+  readonly hoursBudget?: number;
+  readonly overtimeHours?: number;
+  readonly specialty?: string | null;
+  readonly qualifiedOperations: readonly string[];
+  readonly spanUsed?: number;
+  readonly spanLimit?: number;
+  readonly directReports?: number;
+  readonly noShowProb?: number;
+  readonly payAccruedCents?: number;
+  readonly withheldPayCents?: number;
+  readonly dutyStatus?: string;
+  readonly certAttempts?: number;
+  readonly nextAttemptDay?: number | null;
+  readonly spendLimitCents?: number;
+  readonly stockChoresQualified: readonly string[];
+  readonly specialtyNote?: string;
+  readonly dutyCount?: number;
+  readonly overdueDutyIds: readonly string[];
+  readonly blockedCapabilities: readonly string[];
+  readonly alternatives: readonly string[];
+  readonly parlorQualified?: boolean;
+  readonly cdlExemptMiles?: number;
+  readonly payrollOverdueDays?: number;
+  readonly rampDaysRemaining?: number;
+  readonly nightExposureCount?: number;
+  readonly fatigueBand: FatigueBand;
+  readonly owner: boolean;
+}
+
+/**
+ * Published readiness fields for one worker row. Every value comes from the
+ * server projection; absent values stay absent rather than being guessed.
+ */
+export function workerReadiness(worker: unknown): WorkerReadiness {
+  const record = asRecord(worker);
+  const qualified = Array.isArray(record['qualifiedOperations'])
+    ? record['qualifiedOperations'].filter(
+        (entry): entry is string => typeof entry === 'string',
+      )
+    : [];
+  const specialty = record['specialty'];
+  const hoursToday = finite(record['hoursUsedToday']);
+  const shiftHours = finite(record['shiftHours']);
+  const hoursBudget = finite(record['hoursBudget']);
+  const overtimeHours = finite(record['overtimeHours']);
+  const spanUsed = finite(record['spanUsed']);
+  const spanLimit = finite(record['spanLimit']);
+  const directReports = finite(record['directReports']);
+  const noShowProb = finite(record['noShowProb']);
+  const payAccruedCents = finite(record['payAccruedCents']);
+  const withheldPayCents = finite(record['withheldPayCents']);
+  const dutyStatus = text(record['dutyStatus']);
+  const certAttempts = finite(record['certAttempts']);
+  const nextAttemptDay =
+    typeof record['nextAttemptDay'] === 'number'
+      ? record['nextAttemptDay']
+      : record['nextAttemptDay'] === null
+        ? null
+        : undefined;
+  const spendLimitCents = finite(record['spendLimitCents']);
+  const stockChoresQualified = stringList(record['stockChoresQualified']);
+  const specialtyNote = text(record['specialtyNote']);
+  const dutyCount = finite(record['dutyCount']);
+  const overdueDutyIds = stringList(record['overdueDutyIds']);
+  const blockedCapabilities = stringList(record['blockedCapabilities']);
+  const alternatives = stringList(record['alternatives']);
+  const parlorQualified = record['parlorQualified'] === true ? true : undefined;
+  const cdlExemptMiles = finite(record['cdlExemptMiles']);
+  const payrollOverdueDays = finite(record['payrollOverdueDays']);
+  const rampDaysRemaining = finite(record['rampDaysRemaining']);
+  const nightExposureCount = finite(record['nightExposureCount']);
+  return {
+    ...(hoursToday === undefined ? {} : { hoursToday }),
+    ...(shiftHours === undefined ? {} : { shiftHours }),
+    ...(hoursBudget === undefined ? {} : { hoursBudget }),
+    ...(overtimeHours === undefined ? {} : { overtimeHours }),
+    ...(specialty === null || typeof specialty === 'string'
+      ? { specialty }
+      : {}),
+    qualifiedOperations: qualified,
+    ...(spanUsed === undefined ? {} : { spanUsed }),
+    ...(spanLimit === undefined ? {} : { spanLimit }),
+    ...(directReports === undefined ? {} : { directReports }),
+    ...(noShowProb === undefined ? {} : { noShowProb }),
+    ...(payAccruedCents === undefined ? {} : { payAccruedCents }),
+    ...(withheldPayCents === undefined ? {} : { withheldPayCents }),
+    ...(dutyStatus === undefined ? {} : { dutyStatus }),
+    ...(certAttempts === undefined ? {} : { certAttempts }),
+    ...(nextAttemptDay === undefined ? {} : { nextAttemptDay }),
+    ...(spendLimitCents === undefined ? {} : { spendLimitCents }),
+    stockChoresQualified,
+    ...(specialtyNote === undefined ? {} : { specialtyNote }),
+    ...(dutyCount === undefined ? {} : { dutyCount }),
+    overdueDutyIds,
+    blockedCapabilities,
+    alternatives,
+    ...(parlorQualified === undefined ? {} : { parlorQualified }),
+    ...(cdlExemptMiles === undefined ? {} : { cdlExemptMiles }),
+    ...(payrollOverdueDays === undefined ? {} : { payrollOverdueDays }),
+    ...(rampDaysRemaining === undefined ? {} : { rampDaysRemaining }),
+    ...(nightExposureCount === undefined ? {} : { nightExposureCount }),
+    fatigueBand: fatigueBand(
+      finite(record['fatigue']) ?? 0,
+    ),
+    owner: record['owner'] === true,
   };
 }

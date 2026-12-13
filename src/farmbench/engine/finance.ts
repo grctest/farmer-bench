@@ -1,6 +1,6 @@
 /** Implements farm finance actions such as borrowing, repayment, and cash management. */
 import { compareCodeUnits } from '../core/canonical.ts';
-import { ToolInputError } from '../core/errors.ts';
+import { FarmBenchError, ToolInputError } from '../core/errors.ts';
 import type { SimClock } from './clock.ts';
 import { adjustNeighbourStanding } from './community.ts';
 import {
@@ -19,6 +19,7 @@ import {
   emergencyMicroLoanInterestCents,
   isCreditProduct,
   lenderStandingTermFactor,
+  openEmergencyMicroLoan,
   pledgedCollateralHeadroomCents,
   recordLoanDefaultConsequences,
 } from './credit.ts';
@@ -753,19 +754,36 @@ export function requestEmergencyMicro(
   if (!Number.isSafeInteger(drawnCents) || drawnCents <= 0) {
     throw new RangeError('emergency micro draw must be positive');
   }
+  const existingLoan = openEmergencyMicroLoan(state);
+  if (existingLoan !== undefined) {
+    throw new FarmBenchError(
+      'LIMIT_REACHED',
+      `emergency micro-loan ${existingLoan.id} is already open; repay it before drawing again`,
+    );
+  }
   const dueDay = clock.day + EMERGENCY_MICRO_PERIOD_DAYS;
   const dueYearIndex = dueDay > 365 ? clock.yearIndex + 1 : clock.yearIndex;
   const dueDayOfYear = dueDay > 365 ? dueDay - 365 : dueDay;
   const crossesYearBoundary = dueYearIndex > clock.yearIndex;
   const funds = state.programsState?.funds ?? {};
   const priorSequence = funds['emergency_micro_seq'];
-  const sequence =
+  let sequence =
     typeof priorSequence === 'number' &&
     Number.isSafeInteger(priorSequence) &&
     priorSequence >= 0
       ? priorSequence + 1
       : 1;
-  const loanId = `${EMERGENCY_MICRO_LOAN_PREFIX}${clock.yearIndex}-${clock.day}-${sequence}`;
+  // Never reuse an id: a stale sequence counter must not mint a second draw
+  // under a repaid (or still open) loan's id.
+  let loanId = `${EMERGENCY_MICRO_LOAN_PREFIX}${clock.yearIndex}-${clock.day}-${sequence}`;
+  for (let attempt = 0; attempt < 1_000; attempt += 1) {
+    const reused =
+      (state.finance.termLoans ?? []).some((loan) => loan.id === loanId) ||
+      funds[termLoanRepaidKey(loanId)] !== undefined;
+    if (!reused) break;
+    sequence += 1;
+    loanId = `${EMERGENCY_MICRO_LOAN_PREFIX}${clock.yearIndex}-${clock.day}-${sequence}`;
+  }
   const withSequence: FarmState = {
     ...state,
     programsState: {
@@ -777,6 +795,7 @@ export function requestEmergencyMicro(
     id: loanId,
     balanceCents: drawnCents,
     annualInterestBps: 0,
+    principalCents: drawnCents,
     microInterestChargedThroughDay: clock.yearIndex * 365 + clock.day,
     dueYearIndex,
     dueDay: dueDayOfYear,
@@ -806,6 +825,130 @@ export function requestEmergencyMicro(
     dueYearIndex,
     dueDay: dueDayOfYear,
     crossesYearBoundary,
+  };
+}
+
+/** Funds-seam key recording a fully repaid term loan. */
+export function termLoanRepaidKey(loanId: string): string {
+  return `term_loan_repaid:${loanId}`;
+}
+
+/** Result of a voluntary term-loan repayment. */
+export interface TermLoanRepayment {
+  readonly state: FarmState;
+  readonly loanId: string;
+  readonly paidCents: number;
+  readonly principalPortionCents: number;
+  readonly interestPortionCents: number;
+  readonly remainingCents: number;
+  readonly closed: boolean;
+  readonly clearedDefault: boolean;
+}
+
+// @lat: [[finance#Credit and debt]]
+/**
+ * Repays a term loan (including an emergency micro draw) from cash.
+ * Purpose: the only voluntary exit from a term loan; the posting is the
+ * balance authority, so the loan list and the `term_loan` account move by the
+ * same amount and a repaid id is stamped on the funds seam.
+ */
+export function repayTermLoan(
+  state: FarmState,
+  loanId: string,
+  amountCents?: number,
+  postingClock: FarmState['clock'] = state.clock,
+): TermLoanRepayment {
+  const loans = state.finance.termLoans ?? [];
+  const loan = loans.find((item) => item.id === loanId);
+  if (loan === undefined) {
+    throw new FarmBenchError('UNKNOWN_ID', `unknown term loan: ${loanId}`);
+  }
+  const requested = amountCents ?? loan.balanceCents;
+  if (!Number.isSafeInteger(requested) || requested <= 0) {
+    throw new ToolInputError(
+      'repayment amount must be a positive safe integer',
+    );
+  }
+  const payable = Math.min(requested, loan.balanceCents);
+  if (state.finance.cashCents < payable) {
+    throw new FarmBenchError(
+      'INSUFFICIENT_FUNDS',
+      `insufficient cash to repay ${loanId}: ${state.finance.cashCents}c available, ${payable}c required`,
+    );
+  }
+  // The flat period charge is capitalized into balanceCents, so a payment
+  // clears accrued charge first and principal second.
+  const principalCents = loan.principalCents ?? loan.balanceCents;
+  const accruedCents = Math.max(0, loan.balanceCents - principalCents);
+  const interestPortionCents = Math.min(payable, accruedCents);
+  const principalPortionCents = payable - interestPortionCents;
+  const remainingCents = loan.balanceCents - payable;
+  const closed = remainingCents === 0;
+  const clearedDefault = closed && state.finance.defaultedLoanId === loanId;
+  const { defaultedLoanId, ...financeBase } = state.finance;
+  const nextLoans = closed
+    ? loans.filter((item) => item.id !== loanId)
+    : loans.map((item) =>
+        item.id !== loanId
+          ? item
+          : {
+              ...item,
+              balanceCents: remainingCents,
+              ...(item.principalCents === undefined
+                ? {}
+                : {
+                    principalCents: Math.max(
+                      0,
+                      item.principalCents - principalPortionCents,
+                    ),
+                  }),
+            },
+      );
+  const funds = state.programsState?.funds ?? {};
+  const posted = applyEffects(
+    {
+      ...state,
+      finance: {
+        ...financeBase,
+        termLoans: nextLoans,
+        ...(clearedDefault || defaultedLoanId === undefined
+          ? {}
+          : { defaultedLoanId }),
+      },
+      ...(closed
+        ? {
+            programsState: {
+              applications: state.programsState?.applications ?? [],
+              funds: { ...funds, [termLoanRepaidKey(loanId)]: payable },
+            },
+          }
+        : {}),
+    },
+    [
+      {
+        type: 'post',
+        memo: `Term loan repayment ${loanId}`,
+        entries: [
+          {
+            accountId: 'term_loan',
+            direction: 'debit',
+            amountCents: payable,
+          },
+          { accountId: 'cash', direction: 'credit', amountCents: payable },
+        ],
+      },
+    ],
+    postingClock,
+  );
+  return {
+    state: posted,
+    loanId,
+    paidCents: payable,
+    principalPortionCents,
+    interestPortionCents,
+    remainingCents,
+    closed,
+    clearedDefault,
   };
 }
 

@@ -1,0 +1,99 @@
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import type { SaleGateStatus, SaleGateView } from '@/game/herd-plan';
+import type { GameActionView } from '@/game/types';
+
+const HEADING =
+  'mb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground';
+const MUTED = 'text-muted-foreground';
+
+const STATUS_LABEL: Record<SaleGateStatus, string> = {
+  blocked: 'Blocked',
+  open: 'Clear',
+  warn: 'Check',
+  'not-published': 'Not checked',
+};
+
+const STATUS_VARIANT: Record<
+  SaleGateStatus,
+  'destructive' | 'secondary' | 'outline'
+> = {
+  blocked: 'destructive',
+  open: 'secondary',
+  warn: 'outline',
+  'not-published': 'outline',
+};
+
+/**
+ * One ordered sale gate shared by every sale family (livestock, milk, flower,
+ * grain, cull). Purpose: a blocked sale always names the check that refused it
+ * and, when the catalogue carries one, the remedy action instead of looking
+ * like a bug. Owner: this file. Sync: the gate view is built per family in
+ * `herd-plan.ts`, `dairy-plan.ts`, `flower-plan.ts` and `sale-estimate.ts` from
+ * published observation fields only.
+ */
+export function SaleGateBanner({
+  gate,
+  actions = [],
+  onOpenAction,
+  title = 'Sale gate',
+}: {
+  gate: SaleGateView;
+  actions?: readonly GameActionView[];
+  onOpenAction?: (id: string, prefill?: Record<string, unknown>) => void;
+  title?: string;
+}) {
+  const remedyAction = (
+    remedy: string | undefined,
+  ): GameActionView | undefined => {
+    if (remedy === undefined) return undefined;
+    const tool = remedy.split(' ')[0];
+    return actions.find((entry) => entry.toolName === tool && entry.available);
+  };
+  return (
+    <section aria-label={title} className="space-y-1">
+      <h4 className={HEADING}>{title}</h4>
+      <ol className="space-y-1 text-xs">
+        {gate.blocks.map((block) => {
+          const action = remedyAction(block.remedy);
+          return (
+            <li
+              key={block.id}
+              className="flex flex-wrap items-baseline gap-1.5 rounded border px-2 py-1"
+            >
+              <Badge variant={STATUS_VARIANT[block.status]}>
+                {STATUS_LABEL[block.status]}
+              </Badge>
+              <span className="font-medium">{block.label}</span>
+              {block.detail === undefined ? null : (
+                <span className={MUTED}>{block.detail}</span>
+              )}
+              {block.daysRemaining === undefined ? null : (
+                <span className="tabular-nums">
+                  {block.daysRemaining} day(s) left
+                </span>
+              )}
+              {block.remedy === undefined ? null : action === undefined ||
+                onOpenAction === undefined ? (
+                <span className={MUTED}>Next step: {block.remedy}</span>
+              ) : (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => onOpenAction(action.id, {})}
+                >
+                  {action.label}
+                </Button>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+      <p className={`text-[11px] ${MUTED}`}>
+        Checks run in engine order; the first block is what a sale would refuse
+        on. &quot;Not checked&quot; means the observation does not publish that
+        check.
+      </p>
+    </section>
+  );
+}

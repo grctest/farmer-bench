@@ -168,6 +168,70 @@ describe('settlement preview', () => {
     ).toBeUndefined();
   });
 
+  test('keeps land basis and gain as memo lines, not cash', () => {
+    const ticket = settlementPreview({
+      parcelId: 'P-1',
+      salePriceCents: 5_000_000,
+      costBasisCents: 3_000_000,
+      bookBasisCents: 3_000_000,
+      capitalGainCents: 2_000_000,
+      closingCostsCents: 100_000,
+      netCashCents: 4_900_000,
+      mortgagePayoffCents: 1_000_000,
+      cashProceedsCents: 3_900_000,
+    });
+    expect(ticket?.netCents).toBe(3_900_000);
+    const kinds = new Map(
+      ticket?.lines.map((row) => [row.label, row.kind] as const),
+    );
+    expect(kinds.get('Cost basis (memo)')).toBe('memo');
+    expect(kinds.get('Book basis (memo)')).toBe('memo');
+    expect(kinds.get('Capital gain (memo)')).toBe('memo');
+    expect(kinds.get('Closing costs')).toBe('fee');
+    expect(kinds.get('Mortgage payoff')).toBe('fee');
+    expect(
+      ticketCheck({
+        salePriceCents: 5_000_000,
+        costBasisCents: 3_000_000,
+        capitalGainCents: 2_000_000,
+        closingCostsCents: 100_000,
+        mortgagePayoffCents: 1_000_000,
+        cashProceedsCents: 3_900_000,
+      }),
+    ).toEqual({
+      componentsCents: 3_900_000,
+      netCents: 3_900_000,
+      differenceCents: 0,
+      matches: true,
+    });
+  });
+
+  test('signs capital as a debit and a liability as memo', () => {
+    const ticket = settlementPreview({
+      capitalCents: 900_000,
+      decommissionLiabilityCents: 200_000,
+      annualRevenueCents: 120_000,
+      paybackYears: 6.4,
+      netCents: 120_000,
+    });
+    const lines = ticket?.lines ?? [];
+    expect(lines.find((row) => row.label === 'Capital cost')?.kind).toBe('fee');
+    expect(
+      lines.find((row) => row.label === 'Decommission liability (memo)')
+        ?.kind,
+    ).toBe('memo');
+    expect(lines.find((row) => row.label === 'Payback')?.value).toBe(
+      '6.4 years',
+    );
+    expect(
+      ticketWaterfall({
+        capitalCents: 900_000,
+        decommissionLiabilityCents: 200_000,
+        annualRevenueCents: 120_000,
+      }).map((line) => line.direction),
+    ).toEqual(['debit', 'memo', 'credit']);
+  });
+
   test('orders net rows after every other kind', () => {
     const ticket = settlementPreview({
       netCents: 900,

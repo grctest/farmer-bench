@@ -6,6 +6,7 @@ export type SettlementRowKind =
   | 'adjustment'
   | 'fee'
   | 'premium'
+  | 'memo'
   | 'net';
 
 export interface SettlementRow {
@@ -34,21 +35,28 @@ export interface SettlementPreview {
 }
 
 const SETTLEMENT_KEY =
-  /cents|price|quantity|qty|bushel|pct|percent|shrink|discount|basis|fee|premium|net|proceed|payable|commission|checkoff|storage|handling|freight|drying|moisture|dock|levy|charge|tax|gross|amount|total|deduct|penalt|adjust/i;
+  /cents|price|quantity|qty|bushel|pct|percent|shrink|discount|basis|fee|premium|net|proceed|payable|commission|checkoff|storage|handling|freight|drying|moisture|dock|levy|charge|tax|gross|amount|total|deduct|penalt|adjust|payback/i;
 const ESTIMATE_KEY = /estimat|project|forecast|indicative/i;
 const NET_KEY = /net|proceed|payable/i;
 const PREMIUM_KEY = /premium|bonus|incentive/i;
 const FEE_KEY =
-  /fee|handling|freight|commission|checkoff|storage|cost|levy|charge|tax|drying|toll/i;
+  /fee|handling|freight|commission|checkoff|storage|cost|levy|charge|tax|drying|toll|payoff|capital|reserve|closing/i;
 const ADJUSTMENT_KEY =
   /basis|discount|dock|shrink|moisture|grade|damage|foreign|test.?weight|adjust|penalt|deduct/i;
+/**
+ * Non-cash lines: a cost basis, a paper gain, a liability or a NAV move is
+ * shown on the ticket but never counted as money in or out.
+ */
+const MEMO_KEY =
+  /costbasis|bookbasis|capitalgain|navdelta|bookvalue|liabilit|equity|apprais/i;
 
 const KIND_ORDER: Readonly<Record<SettlementRowKind, number>> = {
   base: 0,
   adjustment: 1,
   premium: 2,
-  fee: 3,
-  net: 4,
+  memo: 3,
+  fee: 4,
+  net: 5,
 };
 
 const LABELS: Readonly<Record<string, string>> = {
@@ -67,6 +75,20 @@ const LABELS: Readonly<Record<string, string>> = {
   netCents: 'Net',
   netQuantity: 'Net quantity',
   shrinkPct: 'Shrink',
+  salePriceCents: 'Sale price',
+  costBasisCents: 'Cost basis (memo)',
+  bookBasisCents: 'Book basis (memo)',
+  capitalGainCents: 'Capital gain (memo)',
+  mortgagePayoffCents: 'Mortgage payoff',
+  closingCostsCents: 'Closing costs',
+  netCashCents: 'Net sale',
+  cashProceedsCents: 'Cash proceeds',
+  capitalCents: 'Capital cost',
+  decommissionLiabilityCents: 'Decommission liability (memo)',
+  decommissionReserveCents: 'Decommission reserve',
+  annualRevenueCents: 'Annual revenue',
+  navDeltaCents: 'NAV change (memo)',
+  paybackYears: 'Payback',
 };
 
 function format(key: string, value: Scalar): string {
@@ -74,6 +96,7 @@ function format(key: string, value: Scalar): string {
   if (typeof value !== 'number') return value;
   if (/cents/i.test(key)) return money(value);
   const rounded = Math.round(value * 100) / 100;
+  if (/years/i.test(key)) return `${rounded} years`;
   return /pct|percent/i.test(key) ? `${rounded}%` : String(rounded);
 }
 
@@ -116,6 +139,7 @@ function flattenDetails(details: SettlementDetails): [string, Scalar][] {
 
 function rowKind(key: string): SettlementRowKind {
   if (NET_KEY.test(key)) return 'net';
+  if (MEMO_KEY.test(key)) return 'memo';
   if (PREMIUM_KEY.test(key)) return 'premium';
   if (FEE_KEY.test(key)) return 'fee';
   if (ADJUSTMENT_KEY.test(key)) return 'adjustment';
@@ -136,7 +160,10 @@ function netCentsOf(
       /cents/i.test(entry[0]) &&
       NET_KEY.test(entry[0]),
   );
-  const exact = cents.find(([key]) => /^netCents$/i.test(key));
+  const exact =
+    cents.find(([key]) => /^netCents$/i.test(key)) ??
+    cents.find(([key]) => /^cashProceedsCents$/i.test(key)) ??
+    cents.find(([key]) => /^netCashCents$/i.test(key));
   return exact?.[1] ?? cents[0]?.[1];
 }
 
@@ -195,11 +222,11 @@ type TicketDetails = Readonly<Record<string, string | number | boolean>>;
 function receiptKind(kind: SettlementRowKind): NonNullable<ReceiptRow['kind']> {
   if (kind === 'net') return 'total';
   if (kind === 'premium') return 'credit';
-  if (kind === 'base') return 'info';
+  if (kind === 'base' || kind === 'memo') return 'info';
   return 'debit';
 }
 
-export type TicketDirection = 'credit' | 'debit';
+export type TicketDirection = 'credit' | 'debit' | 'memo';
 
 export interface TicketWaterfallLine {
   readonly key: string;
@@ -219,14 +246,17 @@ export interface TicketCheck {
 const CENTS_KEY = /cents/i;
 const NOT_A_TOTAL_KEY = /per.?unit|rate|pricePer|pct|percent|multiplier|index/i;
 const DEBIT_KEY =
-  /discount|dock|fee|shrink|drying|basis|freight|handling|commission|levy|cost|penalt|deduct/i;
+  /discount|dock|fee|shrink|drying|basis|freight|handling|commission|levy|cost|penalt|deduct|payoff|capital|reserve|closing/i;
 
 function ticketDirection(key: string): TicketDirection {
+  if (MEMO_KEY.test(key)) return 'memo';
   return DEBIT_KEY.test(key) ? 'debit' : 'credit';
 }
 
 function signedCents(key: string, cents: number): number {
-  return ticketDirection(key) === 'debit' ? -Math.abs(cents) : cents;
+  const direction = ticketDirection(key);
+  if (direction === 'memo') return 0;
+  return direction === 'debit' ? -Math.abs(cents) : cents;
 }
 
 function ticketLabel(key: string): string {
@@ -288,9 +318,16 @@ export function ticketCheck(
 ): TicketCheck | undefined {
   if (details === undefined) return undefined;
   const entries = centsEntries(details);
-  const net = entries.find(([key]) => NET_KEY.test(key));
+  const nets = entries.filter(([key]) => NET_KEY.test(key));
+  const net =
+    nets.find(([key]) => /^netCents$/i.test(key)) ??
+    nets.find(([key]) => /^cashProceedsCents$/i.test(key)) ??
+    nets.find(([key]) => /^netCashCents$/i.test(key)) ??
+    nets[0];
   if (net === undefined) return undefined;
-  const components = entries.filter(([key]) => !NET_KEY.test(key));
+  const components = entries.filter(
+    ([key]) => !NET_KEY.test(key) && ticketDirection(key) !== 'memo',
+  );
   if (components.length < 2) return undefined;
   if (![net, ...components].every(([, cents]) => Number.isInteger(cents))) {
     return undefined;

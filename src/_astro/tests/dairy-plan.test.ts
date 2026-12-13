@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import {
   dairyHerdRows,
+  milkSaleGate,
   milkSummary,
   tankBand,
   tankBandLabel,
@@ -191,5 +192,108 @@ describe('milk summary', () => {
       coolerDownHerdIds: [],
       withdrawalHerdIds: [],
     });
+  });
+});
+
+describe('parlour crew join', () => {
+  test('reads SCC, qualified crew and the next step by herd id', () => {
+    const rows = dairyHerdRows(
+      [{ id: 'H-1', speciesId: 'dairy_cow' }],
+      [
+        {
+          herdId: 'H-1',
+          scc: 240_000,
+          qualifiedCrew: 2,
+          enablingTool: 'sell_direct',
+        },
+      ],
+    );
+    expect(rows[0]?.scc).toBe(240_000);
+    expect(rows[0]?.qualifiedCrew).toBe(2);
+    expect(rows[0]?.nextStep).toBe('sell_direct');
+  });
+
+  test('an unmeasured SCC stays null, never zero', () => {
+    const rows = dairyHerdRows(
+      [{ id: 'H-1', speciesId: 'dairy_cow' }],
+      [{ herdId: 'H-1', scc: null }],
+    );
+    expect(rows[0]?.scc).toBeNull();
+  });
+
+  test('a herd without a parlour row stays undefined', () => {
+    const rows = dairyHerdRows([{ id: 'H-2', speciesId: 'dairy_cow' }], []);
+    expect(rows[0]?.scc).toBeUndefined();
+    expect(rows[0]?.nextStep).toBeUndefined();
+  });
+});
+
+describe('milk sale gate', () => {
+  test('lists every check in engine order and never passes an unpublished one', () => {
+    const [row] = dairyHerdRows([
+      { id: 'H-1', speciesId: 'dairy_cow', tankTempC: 3.5, coolerWorking: true },
+    ]);
+    const gate = milkSaleGate(row!);
+    expect(gate.blocks.map((block) => block.id)).toEqual([
+      'standstill',
+      'quarantine',
+      'withdrawal',
+      'milk-hold',
+      'cold-chain',
+      'buyer-test',
+    ]);
+    expect(gate.blocked).toBe(false);
+    const hold = gate.blocks.find((block) => block.id === 'milk-hold');
+    expect(hold?.status).toBe('not-published');
+    expect(hold?.detail).toContain('MILK_HOLD');
+  });
+
+  test('a standstill and quarantine block with a remedy', () => {
+    const [row] = dairyHerdRows([
+      {
+        id: 'H-1',
+        speciesId: 'dairy_cow',
+        standstill: { daysRemaining: 3, quarantined: true },
+      },
+    ]);
+    const gate = milkSaleGate(row!);
+    expect(gate.blocked).toBe(true);
+    expect(gate.blocks[0]?.status).toBe('blocked');
+    expect(gate.blocks[0]?.remedy).toContain('standstill_status');
+    expect(gate.blocks[1]?.status).toBe('blocked');
+  });
+
+  test('a withdrawal and a down cooler block, a warm tank only warns', () => {
+    const [down] = dairyHerdRows([
+      {
+        id: 'H-1',
+        speciesId: 'dairy_cow',
+        coolerWorking: false,
+        withdrawal: { daysRemaining: 2, product: 'milk' },
+      },
+    ]);
+    const blocked = milkSaleGate(down!);
+    expect(
+      blocked.blocks.find((block) => block.id === 'withdrawal')?.status,
+    ).toBe('blocked');
+    expect(
+      blocked.blocks.find((block) => block.id === 'cold-chain')?.status,
+    ).toBe('blocked');
+    const [warm] = dairyHerdRows([
+      { id: 'H-2', speciesId: 'dairy_cow', tankTempC: 8, coolerWorking: true },
+    ]);
+    const warned = milkSaleGate(warm!);
+    expect(warned.blocked).toBe(false);
+    expect(
+      warned.blocks.find((block) => block.id === 'cold-chain')?.status,
+    ).toBe('warn');
+  });
+
+  test('a herd with no tank reading says the cold chain is not published', () => {
+    const [row] = dairyHerdRows([{ id: 'H-3', speciesId: 'dairy_cow' }]);
+    const gate = milkSaleGate(row!);
+    expect(
+      gate.blocks.find((block) => block.id === 'cold-chain')?.status,
+    ).toBe('not-published');
   });
 });

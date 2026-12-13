@@ -257,4 +257,85 @@ describe('observation rows and alerts with enabling tools', () => {
       expect(alert.deadlineDay).toBeGreaterThanOrEqual(0);
     }
   });
+
+  test('herd ration projection publishes completeness, missing lines and the switch clock', () => {
+    const base = starter();
+    const state: FarmState = {
+      ...base,
+      clock: { ...base.clock, day: 4 },
+      livestock: base.livestock.map((herd) =>
+        herd.id === 'H-001'
+          ? {
+              ...herd,
+              feedReserveKg: 100,
+              feedReserveValueCents: 3000,
+              feedLot: {
+                rationId: 'R-LAY',
+                components: ['layer-ration'],
+                lastRationChangeYearIndex: 0,
+                lastRationChangeDay: 1,
+              },
+            }
+          : herd,
+      ),
+    };
+    const row = herdDecisionProjection(herdIn(state, 'H-001'), state);
+    expect(row.ration).toMatchObject({
+      rationId: 'R-LAY',
+      components: ['layer-ration'],
+      complete: true,
+      completeness: 1,
+      missing: [],
+      outputMultiplier: 1,
+      feedDaysRemaining: expect.any(Number),
+      feedValueCentsPerKg: 30,
+      switchPenalty: {
+        active: true,
+        daysOnRation: 3,
+        daysLeft: 4,
+        endsYearIndex: 0,
+        endsDay: 8,
+        healthPenaltyPerDay: 0.6,
+      },
+    });
+  });
+
+  test('ration projection names missing components and wraps the switch window across a year', () => {
+    const base = starter();
+    const state: FarmState = {
+      ...base,
+      clock: { ...base.clock, yearIndex: 1, day: 3 },
+      livestock: base.livestock.map((herd) =>
+        herd.id === 'H-001'
+          ? {
+              ...herd,
+              feedLot: {
+                components: ['hay'],
+                lastRationChangeYearIndex: 0,
+                lastRationChangeDay: 360,
+              },
+            }
+          : herd,
+      ),
+    };
+    const row = herdDecisionProjection(herdIn(state, 'H-001'), state);
+    expect(row.ration).toMatchObject({
+      complete: false,
+      missing: ['layer-ration'],
+      outputMultiplier: 0.45,
+      switchPenalty: {
+        active: false,
+        daysOnRation: 8,
+        daysLeft: 0,
+        endsYearIndex: 1,
+        endsDay: 2,
+      },
+    });
+  });
+
+  test('no ration projection before a feed lot is recorded', () => {
+    const base = starter();
+    const row = herdDecisionProjection(herdIn(base, 'H-001'), base);
+    expect(row.ration).toBeUndefined();
+  });
 });

@@ -1,16 +1,18 @@
-import { MetricGauge } from '@/components/common/game-ui';
+import { MetricGauge, NotPublished } from '@/components/common/game-ui';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardTitle } from '@/components/ui/card';
 import {
   type DairyHerdRow,
   dairyHerdRows,
+  milkSaleGate,
   milkSummary,
   tankBandLabel,
   withdrawalActive,
 } from '@/game/dairy-plan';
 import type { GameActionView } from '@/game/types';
 import type { DeskProps } from './desk-types';
+import { SaleGateBanner } from './sale-gate-banner';
 
 const DAIRY_ACTION = /dairy|milk|cooler|tank|mastitis/i;
 const MUTED = 'text-muted-foreground';
@@ -140,6 +142,13 @@ function HerdMilkRoom({
         </Badge>
       </div>
 
+      <SaleGateBanner
+        gate={milkSaleGate(row)}
+        actions={actions}
+        onOpenAction={onOpenAction}
+        title={`Milk sale gate · ${row.id}`}
+      />
+
       {row.tankTempC === undefined ? (
         <p className={`text-xs ${MUTED}`}>
           No bulk-tank temperature reported for this herd.
@@ -192,7 +201,27 @@ function HerdMilkRoom({
         <dd className="text-right tabular-nums">
           {row.healthPct === undefined ? 'Not reported' : `${row.healthPct}%`}
         </dd>
+        <dt className={MUTED}>SCC</dt>
+        <dd className="text-right tabular-nums">
+          {row.scc === undefined || row.scc === null
+            ? 'Not reported'
+            : `${row.scc.toLocaleString('en-US')} cells/mL`}
+        </dd>
+        <dt className={MUTED}>Qualified crew</dt>
+        <dd className="text-right tabular-nums">
+          {row.qualifiedCrew === undefined ? 'Not reported' : row.qualifiedCrew}
+        </dd>
       </dl>
+
+      <NotPublished
+        field="Milk fat, protein and component price"
+        reason="The herd observation publishes SCC only; fat and protein are saved on the herd but not projected, and no milk price is published in this view. The processor settlement is the authority."
+      />
+      {row.nextStep === undefined ? null : (
+        <p className={`text-[11px] ${MUTED}`}>
+          Parlour next step: {row.nextStep}
+        </p>
+      )}
 
       <p
         className={`text-xs ${
@@ -230,7 +259,7 @@ function HerdMilkRoom({
 }
 
 export function DairyDesk({ context, actions, onOpenAction }: DeskProps) {
-  const rows = dairyHerdRows(context.herds);
+  const rows = dairyHerdRows(context.herds, context.parlourCrew ?? []);
   const summary = milkSummary(rows);
   const tools = dairyActions(actions);
 

@@ -173,6 +173,265 @@ export function fieldStress(field: unknown): StressChip[] {
   return chips.slice(0, MAX_STRESS_CHIPS);
 }
 
+/** Where a risk chip's number comes from, so the card can label it. */
+export type RiskAuthority = 'advisory' | 'scout' | 'settled' | 'persisted';
+
+export interface RiskChip extends StressChip {
+  readonly id: string;
+  /** Short "why" line behind the chip, e.g. the profile name. */
+  readonly detail?: string;
+  readonly authority?: RiskAuthority;
+  /** Pressure as a share of its threshold, for the bar and notch. */
+  readonly ratio?: number;
+}
+
+function percent(value: number): string {
+  return `${Math.round(value * 100)}%`;
+}
+
+/**
+ * Field risk strip: the decision readouts already published on the field
+ * observation - pest pressure against its threshold, same-mode spray
+ * resistance, pollination shortfall and bloom-spray hive hazard, weed band,
+ * wildlife pressure, residue, active amendments, soil water against field
+ * capacity, irrigation stage weight and the water gate's next refusal. Every
+ * number is read, never re-derived; a missing value stays absent instead of
+ * becoming a plausible default.
+ */
+export function fieldRisk(field: unknown): RiskChip[] {
+  const record = asRecord(field);
+  const chips: RiskChip[] = [];
+
+  const pest = asRecord(record['pestPressure']);
+  const pestPressure = numberIn(pest, ['pressure']);
+  const actionThreshold = numberIn(pest, ['actionThreshold']);
+  if (pestPressure !== undefined) {
+    const ratio =
+      actionThreshold === undefined || actionThreshold <= 0
+        ? undefined
+        : Math.round((pestPressure / actionThreshold) * 100) / 100;
+    const state =
+      ratio === undefined ? 'threshold not reported' : ratio >= 1 ? 'above threshold' : ratio >= 0.8 ? 'near threshold' : 'below threshold';
+    const profileName = textIn(pest, ['profileName', 'profileId']);
+    const kind = textIn(pest, ['kind']);
+    const provisional = pest['provisional'] === true;
+    const degreeDayShare = numberIn(pest, ['degreeDayShare']);
+    chips.push({
+      id: 'pest-pressure',
+      label: 'Pest pressure',
+      value: `${Math.round(pestPressure * 100) / 100}${actionThreshold === undefined ? '' : ` / ${actionThreshold}`} · ${state}`,
+      tone: ratio === undefined ? 'info' : ratio >= 1 ? 'danger' : ratio >= 0.8 ? 'warning' : 'success',
+      ...(ratio === undefined ? {} : { ratio }),
+      authority: 'advisory',
+      ...(profileName === undefined && kind === undefined && degreeDayShare === undefined && !provisional
+        ? {}
+        : {
+            detail: [
+              profileName,
+              kind,
+              provisional ? 'provisional - loss band is estimate/low' : undefined,
+              degreeDayShare === undefined
+                ? undefined
+                : `${Math.round(degreeDayShare * 100)}% of degree days`,
+            ]
+              .filter((part): part is string => part !== undefined)
+              .join(' · '),
+          }),
+    });
+  }
+
+  const resistance = asRecord(record['sprayResistance']);
+  const sameMode = numberIn(resistance, ['sameModeResistance']);
+  if (sameMode !== undefined && sameMode > 0) {
+    const lastSpray = asRecord(resistance['lastSpray']);
+    const mode = textIn(lastSpray, ['modeOfAction']);
+    const product = textIn(lastSpray, ['productId']);
+    const day = numberIn(lastSpray, ['day']);
+    chips.push({
+      id: 'spray-resistance',
+      label: 'Resistance',
+      value: `${percent(sameMode)} same-mode`,
+      tone: sameMode >= 0.5 ? 'danger' : sameMode >= 0.2 ? 'warning' : 'info',
+      authority: 'persisted',
+      detail: [
+        mode === undefined ? undefined : `mode ${mode}`,
+        product,
+        day === undefined ? undefined : `day ${day}`,
+      ]
+        .filter((part): part is string => part !== undefined)
+        .join(' · '),
+    });
+  }
+
+  const pollination = asRecord(record['pollination']);
+  const pollinationFactor = numberIn(pollination, ['factor']);
+  const hiveRisk = pollination['bloomSprayHiveRisk'] === true;
+  const shortfallPct = numberIn(pollination, ['shortfallPct']);
+  if (pollinationFactor !== undefined || hiveRisk) {
+    chips.push({
+      id: 'pollination',
+      label: 'Pollination',
+      value:
+        pollinationFactor === undefined
+          ? 'bee hazard at bloom'
+          : `${percent(pollinationFactor)} set${hiveRisk ? ' · bee hazard' : ''}`,
+      tone: hiveRisk ? 'danger' : (shortfallPct ?? 0) >= 10 ? 'warning' : 'info',
+      authority: 'settled',
+      detail: [
+        shortfallPct === undefined ? undefined : `${round(shortfallPct)}% shortfall`,
+        hiveRisk ? 'do not spray beside foraging hives at bloom' : undefined,
+      ]
+        .filter((part): part is string => part !== undefined)
+        .join(' · '),
+    });
+  }
+
+  const weedStage = textIn(record, ['weedStage']);
+  const weedPressure = numberIn(record, ['weedPressure']);
+  if (weedStage !== undefined || weedPressure !== undefined) {
+    chips.push({
+      id: 'weed-band',
+      label: 'Weed band',
+      value: [
+        weedStage === undefined ? undefined : titleCase(weedStage),
+        weedPressure === undefined ? undefined : percent(weedPressure),
+      ]
+        .filter((part): part is string => part !== undefined)
+        .join(' · '),
+      tone:
+        weedStage === 'large'
+          ? 'danger'
+          : weedStage === 'medium'
+            ? 'warning'
+            : 'info',
+      authority: 'advisory',
+      detail: 'seedbank stage band; the raw seedbank stays hidden',
+    });
+  }
+
+  const herbicide = numberIn(record, ['herbicideCarryover']);
+  if (herbicide !== undefined) {
+    chips.push({
+      id: 'herbicide-carryover',
+      label: 'Carryover',
+      value: `${round(herbicide)} residue`,
+      tone: herbicide >= 0.4 ? 'warning' : 'info',
+      authority: 'persisted',
+      detail: 'check the following crop before planting',
+    });
+  }
+
+  const wildlife = asRecord(record['wildlifeObservation']);
+  if (Object.keys(wildlife).length > 0) {
+    const pressure = wildlife['pressure'];
+    const stale = wildlife['stale'] === true;
+    const ageDays = numberIn(wildlife, ['observationAgeDays']);
+    chips.push({
+      id: 'wildlife',
+      label: 'Wildlife',
+      value: `${typeof pressure === 'number' ? Math.round(pressure * 100) / 100 : 'not published'}${stale ? ' · stale' : ''}`,
+      tone: stale ? 'warning' : 'info',
+      authority: 'scout',
+      detail:
+        ageDays === undefined
+          ? undefined
+          : `scouted ${ageDays} day(s) ago`,
+    });
+  }
+
+  const residueKgHa = numberIn(record, ['residueKgHa']);
+  if (residueKgHa !== undefined) {
+    chips.push({
+      id: 'residue',
+      label: 'Residue',
+      value: `${Math.round(residueKgHa)} kg/ha`,
+      tone: 'muted',
+      authority: 'persisted',
+    });
+  }
+
+  const amendmentCount = numberIn(record, ['amendmentCount']);
+  if (amendmentCount !== undefined && amendmentCount > 0) {
+    chips.push({
+      id: 'amendments',
+      label: 'Amended',
+      value: `${amendmentCount} active`,
+      tone: 'info',
+      authority: 'persisted',
+      detail: 'slow-release effects persist through the season',
+    });
+  }
+
+  const soilWaterMm = numberIn(record, ['soilWaterMm']);
+  const fieldCapacityMm = numberIn(record, ['fieldCapacityMm']);
+  const wiltingPointMm = numberIn(record, ['wiltingPointMm']);
+  if (soilWaterMm !== undefined) {
+    const fraction =
+      fieldCapacityMm === undefined || fieldCapacityMm <= 0
+        ? undefined
+        : soilWaterMm / fieldCapacityMm;
+    chips.push({
+      id: 'soil-water',
+      label: 'Soil water',
+      value:
+        fieldCapacityMm === undefined
+          ? `${round(soilWaterMm)} mm`
+          : `${round(soilWaterMm)} / ${round(fieldCapacityMm)} mm`,
+      tone:
+        fraction === undefined
+          ? 'info'
+          : fraction < 0.15
+            ? 'danger'
+            : fraction < 0.35
+              ? 'warning'
+              : 'info',
+      authority: 'advisory',
+      ...(wiltingPointMm === undefined
+        ? {}
+        : { detail: `wilting point ${round(wiltingPointMm)} mm` }),
+    });
+  }
+
+  const windowAdvice = asRecord(
+    asRecord(record['waterBudget'])['irrigationWindowAdvice'],
+  );
+  const stageWeight = numberIn(windowAdvice, ['weight']);
+  if (stageWeight !== undefined) {
+    const peakStages = Array.isArray(windowAdvice['peakStages'])
+      ? windowAdvice['peakStages'].filter(
+          (entry): entry is string => typeof entry === 'string',
+        )
+      : [];
+    const inPeak = windowAdvice['inPeakWindow'] === true;
+    chips.push({
+      id: 'water-stage',
+      label: 'Water stage',
+      value: `×${stageWeight}${inPeak ? ' · peak window' : ''}`,
+      tone: inPeak ? 'warning' : 'muted',
+      authority: 'advisory',
+      ...(peakStages.length === 0
+        ? {}
+        : { detail: `peak: ${peakStages.join(', ')}` }),
+    });
+  }
+
+  const waterService = asRecord(record['waterService']);
+  const gateCode = textIn(waterService, ['nextRejectionCode']);
+  if (gateCode !== undefined) {
+    const gateReason = textIn(waterService, ['nextRejectionReason']);
+    chips.push({
+      id: 'water-gate',
+      label: 'Water gate',
+      value: gateCode.replace(/_/g, ' ').toLowerCase(),
+      tone: 'danger',
+      authority: 'advisory',
+      ...(gateReason === undefined ? {} : { detail: gateReason }),
+    });
+  }
+
+  return chips;
+}
+
 export interface RotationHint {
   readonly after: string;
   readonly note?: string;
@@ -213,9 +472,26 @@ function normalizeCrop(cropId: string): string {
   return cropId.toLowerCase().replace(/[^a-z0-9]/g, '');
 }
 
+function guideFor(
+  crops: readonly unknown[] | undefined,
+  cropId: string | undefined,
+): CropGuide | undefined {
+  if (crops === undefined || cropId === undefined) return undefined;
+  const wanted = normalizeCrop(cropId);
+  for (const crop of crops) {
+    const record = asRecord(crop);
+    const id = textIn(record, ['cropId', 'crop_id', 'id']);
+    if (id !== undefined && normalizeCrop(id) === wanted) return cropGuide(crop);
+    const guide = cropGuide(crop);
+    if (normalizeCrop(guide.name) === wanted) return guide;
+  }
+  return undefined;
+}
+
 export function rotationHint(
   field: unknown,
   records: readonly EntityRecordView[],
+  crops?: readonly unknown[],
 ): RotationHint | undefined {
   const record = asRecord(field);
   const fieldId = textIn(record, ['fieldId', 'field_id', 'id']);
@@ -237,12 +513,21 @@ export function rotationHint(
 
   const current = currentCrop(record);
   const normalized = normalizeCrop(previous);
-  const note =
-    current !== undefined && normalizeCrop(current) === normalized
-      ? 'continuous-crop penalty risk'
-      : LEGUMES.has(normalized)
-        ? 'legume N credit possible'
-        : undefined;
+  const sameCrop = current !== undefined && normalizeCrop(current) === normalized;
+  const currentGuide = guideFor(crops, current);
+  const isOilseed = currentGuide?.category === 'oilseed';
+  const currentName = currentGuide?.name ?? 'this crop';
+  let note: string | undefined;
+  if (sameCrop) {
+    note = 'continuous-crop penalty risk';
+  } else if (normalized === 'soybean') {
+    // The soybean harvest banks legume N in the soil and the next crop reads
+    // it; never imply the credit belongs to the next crop's own biology.
+    note = 'soybean banked legume N in the soil';
+    if (isOilseed) note += `; ${currentName} fixes no nitrogen of its own`;
+  } else if (LEGUMES.has(normalized)) {
+    note = 'legume N credit possible';
+  }
   return { after: previous, ...(note === undefined ? {} : { note }) };
 }
 
@@ -252,6 +537,10 @@ export interface CropGuide {
   readonly daysToMaturity?: number;
   readonly seedRate?: string;
   readonly standLifeYears?: number;
+  /** Catalog crop flags (e.g. pollination_dependent, root_crop). */
+  readonly flags?: readonly string[];
+  /** Catalog pollination effect strength: strong, light or fs25_boosted. */
+  readonly pollinationEffect?: string;
 }
 
 export function cropGuide(crop: unknown): CropGuide {
@@ -271,6 +560,14 @@ export function cropGuide(crop: unknown): CropGuide {
     'standLifeYears',
     'stand_life_years',
   ]);
+  const rawFlags = record['flags'];
+  const flags = Array.isArray(rawFlags)
+    ? rawFlags.filter((flag): flag is string => typeof flag === 'string')
+    : undefined;
+  const pollinationEffect = textIn(record, [
+    'pollinationEffect',
+    'pollination_effect',
+  ]);
   return {
     name,
     ...(category === undefined ? {} : { category }),
@@ -281,12 +578,181 @@ export function cropGuide(crop: unknown): CropGuide {
           seedRate: unit === undefined ? `${quantity}` : `${quantity} ${unit}`,
         }),
     ...(standLifeYears === undefined ? {} : { standLifeYears }),
+    ...(flags === undefined || flags.length === 0 ? {} : { flags }),
+    ...(pollinationEffect === undefined ? {} : { pollinationEffect }),
   };
+}
+
+export interface PlantingCalendarWindow {
+  readonly startMonth: number;
+  readonly startDay: number;
+  readonly endMonth: number;
+  readonly endDay: number;
+}
+
+export interface PlantingWindows {
+  readonly window?: PlantingCalendarWindow;
+  readonly optimal?: PlantingCalendarWindow;
+}
+
+function calendarWindow(value: unknown): PlantingCalendarWindow | undefined {
+  const record = asRecord(value);
+  const start = asRecord(record['start']);
+  const end = asRecord(record['end']);
+  const startMonth = numberIn(start, ['month']);
+  const startDay = numberIn(start, ['day']);
+  const endMonth = numberIn(end, ['month']);
+  const endDay = numberIn(end, ['day']);
+  if (
+    startMonth === undefined ||
+    startDay === undefined ||
+    endMonth === undefined ||
+    endDay === undefined
+  ) {
+    return undefined;
+  }
+  return { startMonth, startDay, endMonth, endDay };
+}
+
+/** Catalog planting window and optimum window, when the crop publishes them. */
+export function plantingWindows(crop: unknown): PlantingWindows {
+  const record = asRecord(crop);
+  const planting = asRecord(record['planting']);
+  const window =
+    calendarWindow(record['plantingWindow']) ??
+    calendarWindow(planting['window']);
+  const optimal =
+    calendarWindow(record['optimalPlantingWindow']) ??
+    calendarWindow(planting['optimal_window']);
+  return {
+    ...(window === undefined ? {} : { window }),
+    ...(optimal === undefined ? {} : { optimal }),
+  };
+}
+
+export interface Band {
+  readonly min: number;
+  readonly max: number;
+}
+
+/** Handling bands a crop publishes for harvest, storage and drying. */
+export interface CropHandlingProfile {
+  readonly handlingClass?: string;
+  readonly moistureKind?: string;
+  readonly idealHarvest?: Band;
+  readonly safeStorage?: Band;
+  readonly severeMoisturePct?: number;
+  readonly dryingGatePct?: number;
+  readonly drydownPctPerDay?: number;
+  readonly testWeightLbPerBu?: Band;
+  readonly shortTermHoldingHours?: Band;
+}
+
+function bandIn(
+  record: Record<string, unknown>,
+  keys: readonly string[],
+): Band | undefined {
+  for (const key of keys) {
+    const raw = record[key];
+    if (typeof raw === 'number' && Number.isFinite(raw)) {
+      return { min: raw, max: raw };
+    }
+    const range = asRecord(raw);
+    const min = numberIn(range, ['min']);
+    const max = numberIn(range, ['max']);
+    if (min !== undefined && max !== undefined) return { min, max };
+    if (min !== undefined) return { min, max: min };
+  }
+  return undefined;
+}
+
+/**
+ * Crop handling profile: the market band, safe-storage band, severe gate,
+ * drying gate, field drydown, test weight and holding hours the catalog
+ * publishes. Reads the projected `handling` block, or the same keys flat.
+ */
+export function cropHandlingProfile(
+  crop: unknown,
+): CropHandlingProfile | undefined {
+  const record = asRecord(crop);
+  const handling = asRecord(record['handling']);
+  const source = Object.keys(handling).length === 0 ? record : handling;
+  const idealHarvest = bandIn(source, [
+    'idealHarvestMoisturePct',
+    'idealHarvest',
+    'ideal_harvest_moisture_pct',
+  ]);
+  const safeStorage = bandIn(source, [
+    'safeStorageMoisturePct',
+    'safeStorage',
+    'safe_storage_moisture_pct',
+  ]);
+  const severeMoisturePct = numberIn(source, [
+    'severeMoisturePct',
+    'elevatorSevereMoisturePct',
+    'elevator_severe_moisture_pct',
+  ]);
+  const dryingGatePct = numberIn(source, [
+    'dryingGatePct',
+    'elevatorDryingGatePct',
+    'elevator_drying_gate_pct',
+  ]);
+  const drydownPctPerDay = numberIn(source, [
+    'drydownPctPerDay',
+    'fieldDrydownRatePctPerDay',
+    'field_drydown_rate_pct_per_day',
+  ]);
+  const testWeightLbPerBu = bandIn(source, [
+    'testWeightLbPerBu',
+    'test_weight_lb_per_bu',
+  ]);
+  const shortTermHoldingHours = bandIn(source, [
+    'shortTermHoldingHours',
+    'short_term_holding_hours',
+  ]);
+  const handlingClass = textIn(source, ['handlingClass', 'handling_class']);
+  const moistureKind = textIn(source, ['moistureKind', 'moisture_kind']);
+  if (
+    idealHarvest === undefined &&
+    safeStorage === undefined &&
+    severeMoisturePct === undefined &&
+    dryingGatePct === undefined &&
+    drydownPctPerDay === undefined &&
+    testWeightLbPerBu === undefined &&
+    shortTermHoldingHours === undefined &&
+    handlingClass === undefined &&
+    moistureKind === undefined
+  ) {
+    return undefined;
+  }
+  return {
+    ...(handlingClass === undefined ? {} : { handlingClass }),
+    ...(moistureKind === undefined ? {} : { moistureKind }),
+    ...(idealHarvest === undefined ? {} : { idealHarvest }),
+    ...(safeStorage === undefined ? {} : { safeStorage }),
+    ...(severeMoisturePct === undefined ? {} : { severeMoisturePct }),
+    ...(dryingGatePct === undefined ? {} : { dryingGatePct }),
+    ...(drydownPctPerDay === undefined ? {} : { drydownPctPerDay }),
+    ...(testWeightLbPerBu === undefined ? {} : { testWeightLbPerBu }),
+    ...(shortTermHoldingHours === undefined
+      ? {}
+      : { shortTermHoldingHours }),
+  };
+}
+
+export interface HarvestMoistureReadout {
+  readonly valuePct: number;
+  readonly estimate: boolean;
+  readonly idealHarvest?: Band;
+  readonly safeStorage?: Band;
+  readonly severeMoisturePct?: number;
+  readonly dryingGatePct?: number;
 }
 
 export interface HarvestReadiness {
   readonly ready: boolean;
   readonly reasons: readonly string[];
+  readonly moisture?: HarvestMoistureReadout;
 }
 
 export function harvestReadiness(
@@ -302,7 +768,7 @@ export function harvestReadiness(
     textIn(stand, ['stage', 'growthStage']);
   const gddFraction =
     numberIn(record, ['gddFraction']) ?? numberIn(stand, ['gddFraction']);
-  const moisturePct =
+  const directMoisture =
     numberIn(record, [
       'moisturePct',
       'grainMoisturePct',
@@ -315,6 +781,14 @@ export function harvestReadiness(
       'harvestMoisturePct',
       'moisture',
     ]);
+  // The engine publishes the harvest moisture estimate inside the explain
+  // block; a top-level search alone reports "no moisture" while an estimate
+  // exists. Keep the source so the card can label it as an estimate.
+  const qualitySplit = asRecord(asRecord(record['explain'])['qualitySplit']);
+  const explainMoisture = numberIn(qualitySplit, ['moisturePct']);
+  const moisturePct = directMoisture ?? explainMoisture;
+  const moistureIsEstimate =
+    directMoisture === undefined && explainMoisture !== undefined;
 
   const reasons: string[] = [];
   let ready = false;
@@ -335,19 +809,108 @@ export function harvestReadiness(
     }
   }
 
+  const handling = crop === undefined ? undefined : cropHandlingProfile(crop);
+  const market = handling?.idealHarvest;
+  const storage = handling?.safeStorage;
+  const severe = handling?.severeMoisturePct;
+  const produce = handling?.handlingClass === 'produce';
   if (moisturePct !== undefined) {
-    reasons.push(
-      moisturePct > 15
-        ? `Moisture ${round(moisturePct)}% is above 15%; dry before storage or expect a drying charge.`
-        : `Moisture ${round(moisturePct)}% is inside the 15% harvest window.`,
-    );
+    const label = moistureIsEstimate
+      ? `Estimated moisture ${round(moisturePct)}%`
+      : `Moisture ${round(moisturePct)}%`;
+    if (produce) {
+      // Fruit water is maturity, not grain moisture: never a drying charge.
+      if (market !== undefined && moisturePct > market.max) {
+        reasons.push(
+          `${label} fruit water is above the ${market.min}-${market.max}% mature band; immature fruit is graded down, not dried.`,
+        );
+      } else if (market !== undefined && moisturePct < market.min) {
+        reasons.push(
+          `${label} fruit water is below the ${market.min}-${market.max}% mature band; check the fruit before hand-harvest.`,
+        );
+      } else if (market !== undefined) {
+        reasons.push(
+          `${label} fruit water is inside the ${market.min}-${market.max}% mature band.`,
+        );
+      } else {
+        reasons.push(
+          `${label} is fruit water, not grain moisture; no elevator drying gate applies.`,
+        );
+      }
+    } else if (
+      market !== undefined ||
+      storage !== undefined ||
+      severe !== undefined
+    ) {
+      if (severe !== undefined && moisturePct > severe) {
+        reasons.push(
+          `${label} is above the ${severe}% severe gate; the elevator may reject it.`,
+        );
+      } else if (storage !== undefined && moisturePct <= storage.max) {
+        reasons.push(
+          `${label} is inside the ${storage.min}-${storage.max}% safe-storage band.`,
+        );
+      } else if (
+        market !== undefined &&
+        moisturePct >= market.min &&
+        moisturePct <= market.max
+      ) {
+        reasons.push(
+          `${label} is inside the ${market.min}-${market.max}% market band; dry before binning.`,
+        );
+      } else if (market !== undefined && moisturePct > market.max) {
+        reasons.push(
+          `${label} is above the ${market.min}-${market.max}% market band; dry before storage or expect a drying charge.`,
+        );
+      } else {
+        const floor = market?.min ?? storage?.min;
+        reasons.push(
+          `${label} is below the ${floor ?? 0}% band; harvest losses rise when the crop is too dry.`,
+        );
+      }
+      const rate = handling?.drydownPctPerDay;
+      if (
+        rate !== undefined &&
+        rate > 0 &&
+        market !== undefined &&
+        moisturePct > market.max
+      ) {
+        const days = Math.ceil((moisturePct - market.max) / rate);
+        reasons.push(
+          `At the published ${rate}%/day drydown, about ${days} more day(s) to the ${market.max}% market band (estimate).`,
+        );
+      }
+    } else {
+      reasons.push(
+        moisturePct > 15
+          ? `${label} is above 15%; dry before storage or expect a drying charge.`
+          : `${label} is inside the 15% harvest window.`,
+      );
+    }
   }
 
   if (stage === undefined && gddFraction === undefined) {
     reasons.push('No stage or GDD reported for this field.');
   }
 
-  return { ready, reasons };
+  return {
+    ready,
+    reasons,
+    ...(moisturePct === undefined
+      ? {}
+      : {
+          moisture: {
+            valuePct: round(moisturePct),
+            estimate: moistureIsEstimate,
+            ...(market === undefined ? {} : { idealHarvest: market }),
+            ...(storage === undefined ? {} : { safeStorage: storage }),
+            ...(severe === undefined ? {} : { severeMoisturePct: severe }),
+            ...(handling?.dryingGatePct === undefined
+              ? {}
+              : { dryingGatePct: handling.dryingGatePct }),
+          },
+        }),
+  };
 }
 
 const MAX_LOSS_LINES = 8;
@@ -435,9 +998,17 @@ export interface FieldRotationRow {
   readonly advice?: string;
 }
 
+export interface FieldSeasonRow {
+  readonly cropId: string;
+  readonly yearIndex?: number;
+  readonly yieldPerAcre?: number;
+}
+
 export interface FieldHistoryRow {
   readonly fieldId: string;
   readonly seasons: readonly string[];
+  /** The same seasons with the year and settled yield the engine reports. */
+  readonly seasonRows?: readonly FieldSeasonRow[];
   readonly distinctCrops: number;
   readonly diversityIndex?: number;
   readonly rotation?: FieldRotationRow;
@@ -451,15 +1022,27 @@ export function fieldHistoryRow(
   for (const raw of fieldHistory ?? []) {
     const record = asRecord(raw);
     if (record['fieldId'] !== fieldId) continue;
-    const seasons = (Array.isArray(record['seasons']) ? record['seasons'] : [])
-      .map((season) =>
-        typeof season === 'string'
-          ? season
-          : typeof asRecord(season)['cropId'] === 'string'
-            ? (asRecord(season)['cropId'] as string)
-            : undefined,
-      )
-      .filter((cropId): cropId is string => cropId !== undefined);
+    const seasonRows = (Array.isArray(record['seasons'])
+      ? record['seasons']
+      : []
+    ).flatMap((season): FieldSeasonRow[] => {
+      if (typeof season === 'string') return [{ cropId: season }];
+      const entry = asRecord(season);
+      const cropId = entry['cropId'];
+      if (typeof cropId !== 'string') return [];
+      return [
+        {
+          cropId,
+          ...(typeof entry['yearIndex'] === 'number'
+            ? { yearIndex: entry['yearIndex'] }
+            : {}),
+          ...(typeof entry['yieldPerAcre'] === 'number'
+            ? { yieldPerAcre: entry['yieldPerAcre'] }
+            : {}),
+        },
+      ];
+    });
+    const seasons = seasonRows.map((season) => season.cropId);
     const distinctCrops =
       typeof record['distinctCrops'] === 'number'
         ? record['distinctCrops']
@@ -492,6 +1075,7 @@ export function fieldHistoryRow(
     return {
       fieldId,
       seasons,
+      seasonRows,
       distinctCrops,
       ...(typeof record['diversityIndex'] === 'number'
         ? { diversityIndex: record['diversityIndex'] }

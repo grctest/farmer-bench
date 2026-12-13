@@ -37,7 +37,9 @@ import {
 } from '../src/farmbench/validity/nightly-harness.ts';
 import {
   comparePerformanceProfile,
+  comparePerformanceProfileStrict,
   PERFORMANCE_BASELINE,
+  performanceBaselineRows,
   runPerformanceProfile,
   runPerformanceSuite,
 } from '../src/farmbench/validity/performance.ts';
@@ -80,7 +82,8 @@ a file. --check compares reportHash and the promoted seedSetHash to a prior
 artifact; exit 1 when the report is blocked or either field differs.
 
 --profile emits a canonical-hashed benchmark-shaped profile. --out writes it
-to a file; a missing committed label or a parity mismatch fails closed.
+to a file; a missing committed label, a parity mismatch, or a p95 above the
+committed baseline tolerance fails closed.
 
 --collect builds M13-09 evidence from deterministic exploit/dominance/security
 checks plus verified run archives and calibration evidence. Externally-derived
@@ -276,7 +279,8 @@ async function runProfile(
   pretty: boolean,
 ): Promise<number> {
   const profile = await runPerformanceProfile();
-  const comparison = comparePerformanceProfile(profile);
+  const comparison = comparePerformanceProfileStrict(profile);
+  const baselineComparison = performanceBaselineRows(profile);
   const expectedLabels = Object.keys(PERFORMANCE_BASELINE.expectedP95Ms).sort();
   const presentLabels = [
     ...new Set(profile.samples.map((sample) => sample.label)),
@@ -305,10 +309,16 @@ async function runProfile(
     kind: 'performance_profile',
     schemaVersion: 1,
     profile,
+    baseline: {
+      schemaVersion: PERFORMANCE_BASELINE.schemaVersion,
+      label: PERFORMANCE_BASELINE.label,
+      toleranceMultiplier: PERFORMANCE_BASELINE.toleranceMultiplier,
+    },
     comparison,
+    baselineComparison,
     parity: parityView,
     labelCoverage,
-    pass: labelCoverage.pass && parityView.pass,
+    pass: labelCoverage.pass && parityView.pass && comparison.pass,
   };
   const artifact = { ...payload, hash: canonicalHash(payload) };
   const outPath = argumentValue(args, '--out');

@@ -42,15 +42,102 @@ export interface HerdSnapshot extends HerdChoice {
   readonly treatments?: unknown;
   readonly nutrition?: unknown;
   readonly welfare?: unknown;
+  readonly eggLay?: unknown;
+  readonly flock?: unknown;
+  readonly standstill?: unknown;
+  readonly mineral?: unknown;
+  readonly ration?: unknown;
+  readonly withdrawalClocks?: unknown;
+  readonly poultryBatches?: unknown;
+  readonly beddingDry?: unknown;
+  readonly tankTempC?: unknown;
+  readonly thi?: unknown;
+  readonly windChillC?: unknown;
+  readonly thermalThreshold?: unknown;
+  readonly droughtForageFactor?: unknown;
+  readonly coverDaysRemaining?: unknown;
+  readonly tankTargetC?: unknown;
+  readonly tankSafeMaxC?: unknown;
+  readonly tankFullDumpC?: unknown;
+  readonly coolerWorking?: unknown;
+  readonly dumpShare?: unknown;
+  readonly newbornHead?: unknown;
+  readonly coldWetRisk?: unknown;
+  readonly flyRiskBand?: unknown;
+  readonly predationRiskBand?: unknown;
+  readonly predationProtectionPct?: unknown;
+  readonly predationRecoverySteps?: unknown;
+  readonly daysToPeak?: unknown;
+}
+
+/** One herd's care-due row from `readiness.herdCare`. */
+export interface HerdCareRow {
+  readonly herdId: string;
+  readonly due: readonly string[];
+  readonly neglected: boolean;
+  readonly withdrawalTicks: number;
+  readonly disease?: {
+    readonly pathogen: string;
+    readonly severity: number;
+    readonly quarantined: boolean;
+  };
+  readonly housingHeadroom?: number;
+  readonly beddingAgeDays?: number;
+  readonly dueDay?: number;
+  readonly enablingTool?: string;
+  readonly blockedCapabilities: readonly string[];
+  readonly alternatives: readonly string[];
+}
+
+/**
+ * Care-due rows the engine already publishes under `readiness.herdCare`.
+ * Nothing is recomputed: a chore is due because the engine says so.
+ */
+export function herdCareRows(readiness: unknown): HerdCareRow[] {
+  const rows = asRecord(readiness)['herdCare'];
+  if (!Array.isArray(rows)) return [];
+  return rows.flatMap((raw) => {
+    const row = asRecord(raw);
+    const herdId = asText(row['herdId']);
+    if (herdId === undefined) return [];
+    const disease = asRecord(row['disease']);
+    const pathogen = asText(disease['pathogen']);
+    const severity = asNumber(disease['severity']);
+    const housingHeadroom = asNumber(row['housingHeadroom']);
+    const beddingAgeDays = asNumber(row['beddingAgeDays']);
+    const dueDay = asNumber(row['dueDay']);
+    const enablingTool = asText(row['enablingTool']);
+    return [
+      {
+        herdId,
+        due: asTextList(row['due']),
+        neglected: row['neglected'] === true,
+        withdrawalTicks: asNumber(row['withdrawalTicks']) ?? 0,
+        ...(pathogen === undefined
+          ? {}
+          : {
+              disease: {
+                pathogen,
+                severity: severity ?? 0,
+                quarantined: disease['quarantined'] === true,
+              },
+            }),
+        ...(housingHeadroom === undefined ? {} : { housingHeadroom }),
+        ...(beddingAgeDays === undefined ? {} : { beddingAgeDays }),
+        ...(dueDay === undefined ? {} : { dueDay }),
+        ...(enablingTool === undefined ? {} : { enablingTool }),
+        blockedCapabilities: asTextList(row['blockedCapabilities']),
+        alternatives: asTextList(row['alternatives']),
+      },
+    ];
+  });
 }
 
 export interface ReproEntry {
   readonly label: string;
   readonly day?: number;
   readonly daysLeft?: number;
-}
-
-export interface LinkedRow {
+}export interface LinkedRow {
   readonly id: string;
   readonly kind: string;
   readonly label: string;
@@ -97,6 +184,15 @@ function asText(value: unknown): string | undefined {
   if (typeof value === 'string') return value.length === 0 ? undefined : value;
   if (typeof value === 'number' && Number.isFinite(value)) return String(value);
   return undefined;
+}
+
+function asTextList(value: unknown): string[] {
+  return Array.isArray(value)
+    ? value.flatMap((entry) => {
+        const text = asText(entry);
+        return text === undefined ? [] : [text];
+      })
+    : [];
 }
 
 function words(key: string): string {
@@ -235,12 +331,38 @@ export function herdSections(
 }
 
 /**
+ * Days until calving, or undefined when the due date is in another year and
+ * the countdown cannot be honest. A bare `dueDay - currentDay` reads a due
+ * date next spring as a large negative number in the fall.
+ */
+function calvingDaysLeft(
+  herd: HerdSnapshot,
+  currentDay?: number,
+  currentYearIndex?: number,
+): number | undefined {
+  if (currentDay === undefined) return undefined;
+  const due = asRecord(herd.calvingDue);
+  const dueDay = asNumber(due['dueDay']);
+  if (dueDay === undefined) return undefined;
+  const dueYearIndex = asNumber(due['dueYearIndex']);
+  if (
+    dueYearIndex !== undefined &&
+    currentYearIndex !== undefined &&
+    dueYearIndex !== currentYearIndex
+  ) {
+    return undefined;
+  }
+  return dueDay - currentDay;
+}
+
+/**
  * Breeding, calving and lactation entries for a herd. When `currentDay` is
  * supplied, a reported calving due day also gets its days left.
  */
 export function reproTimeline(
   herd: HerdSnapshot,
   currentDay?: number,
+  currentYearIndex?: number,
 ): readonly ReproEntry[] {
   const entries: ReproEntry[] = [];
   const breeding = asRecord(herd.breeding);
@@ -259,10 +381,11 @@ export function reproTimeline(
   }
   const dueDay = asNumber(asRecord(herd.calvingDue)['dueDay']);
   if (dueDay !== undefined) {
+    const daysLeft = calvingDaysLeft(herd, currentDay, currentYearIndex);
     entries.push({
       label: 'Calving due',
       day: dueDay,
-      ...(currentDay === undefined ? {} : { daysLeft: dueDay - currentDay }),
+      ...(daysLeft === undefined ? {} : { daysLeft }),
     });
   }
   const lactationDay = asNumber(herd.lactationDay);
@@ -433,6 +556,7 @@ export interface LifecycleStage {
 export function herdLifecycle(
   herd: HerdSnapshot,
   currentDay?: number,
+  currentYearIndex?: number,
 ): readonly LifecycleStage[] {
   const stages: LifecycleStage[] = [];
   const breeding = asRecord(herd.breeding);
@@ -452,11 +576,12 @@ export function herdLifecycle(
   }
   const dueDay = asNumber(asRecord(herd.calvingDue)['dueDay']);
   if (dueDay !== undefined) {
+    const daysLeft = calvingDaysLeft(herd, currentDay, currentYearIndex);
     stages.push({
       id: 'calving',
       label: 'Calving due',
       day: dueDay,
-      ...(currentDay === undefined ? {} : { daysLeft: dueDay - currentDay }),
+      ...(daysLeft === undefined ? {} : { daysLeft }),
     });
   }
   const lactationDay = asNumber(herd.lactationDay);
@@ -618,13 +743,10 @@ export function isSaleAction(actionId: string): boolean {
   return SALE_ACTION_IDS.has(actionId);
 }
 
-/**
- * Withdrawal or quarantine block for a herd's sale actions, with the cause and
- * the days remaining so a disabled Sell button never looks like a bug.
- */
-export function saleBlock(
+/** Withdrawal-only block from the published treatment clocks. */
+function withdrawalSaleBlock(
   herd: HerdSnapshot,
-  records: readonly EntityRecordView[] = [],
+  records: readonly EntityRecordView[],
 ): SaleBlock | undefined {
   const withdrawal = asRecord(herd.withdrawal);
   const clocks = withdrawalClocks(herd, records).filter(
@@ -649,4 +771,1098 @@ export function saleBlock(
     ...(daysRemaining === undefined ? {} : { daysRemaining }),
     ...(source === undefined ? {} : { source }),
   };
+}
+
+/**
+ * First blocking cause for a herd's sale actions, in the engine's gate order:
+ * movement standstill, then quarantine, then treatment withdrawal, with the
+ * cause and days remaining so a disabled Sell button never looks like a bug.
+ */
+export function saleBlock(
+  herd: HerdSnapshot,
+  records: readonly EntityRecordView[] = [],
+): SaleBlock | undefined {
+  const standstill = standstillReadout(herd);
+  if (standstill !== undefined && standstill.daysRemaining > 0) {
+    return {
+      reason: 'A movement standstill blocks this sale.',
+      daysRemaining: standstill.daysRemaining,
+      source: 'Standstill',
+    };
+  }
+  if (standstill?.quarantined === true) {
+    return {
+      reason: 'A disease quarantine blocks this sale.',
+      source: 'Quarantine',
+    };
+  }
+  return withdrawalSaleBlock(herd, records);
+}
+
+export type SaleGateBlockId =
+  | 'standstill'
+  | 'quarantine'
+  | 'withdrawal'
+  | 'milk-hold'
+  | 'cold-chain'
+  | 'certificate'
+  | 'contract'
+  | 'traceability'
+  | 'phi'
+  | 'moisture'
+  | 'sample-grade'
+  | 'cooler'
+  | 'vase-life'
+  | 'grade'
+  | 'price'
+  | 'buyer-test';
+
+/**
+ * `warn` is a published check that does not refuse the sale but prices or
+ * flags it (a drying discount, a suspected sample grade, a cull lot).
+ */
+export type SaleGateStatus = 'blocked' | 'open' | 'warn' | 'not-published';
+
+/** One row of the ordered sale gate shown before a herd or cull sale. */
+export interface SaleGateBlock {
+  readonly id: SaleGateBlockId;
+  readonly label: string;
+  readonly status: SaleGateStatus;
+  /** Engine reason, or why the check could not be made. */
+  readonly detail?: string;
+  readonly daysRemaining?: number;
+  /** Resolvable tool that can clear the block, when one exists. */
+  readonly remedy?: string;
+}
+
+/** Ordered sale gate: every check in engine order with its honest state. */
+export interface SaleGateView {
+  readonly blocked: boolean;
+  readonly blocks: readonly SaleGateBlock[];
+}
+
+/**
+ * Ordered sale gate for one herd, mirroring the engine's check order
+ * (`livestock-sale-gate.ts`): standstill, quarantine, withdrawal, then the
+ * checks the herd observation does not publish. A check the observation
+ * cannot prove is `not-published`, never a green pass.
+ */
+export function saleGate(
+  herd: HerdSnapshot,
+  records: readonly EntityRecordView[] = [],
+): SaleGateView {
+  const standstill = standstillReadout(herd);
+  const withdrawal = withdrawalSaleBlock(herd, records);
+  const blocks: SaleGateBlock[] = [
+    standstill !== undefined && standstill.daysRemaining > 0
+      ? {
+          id: 'standstill',
+          label: 'Movement standstill',
+          status: 'blocked',
+          detail: `${standstill.daysRemaining} day(s) remaining.`,
+          daysRemaining: standstill.daysRemaining,
+          remedy: 'manage_livestock action:standstill_status',
+        }
+      : { id: 'standstill', label: 'Movement standstill', status: 'open' },
+    standstill?.quarantined === true
+      ? {
+          id: 'quarantine',
+          label: 'Quarantine',
+          status: 'blocked',
+          detail: 'The herd is under a disease quarantine.',
+          remedy: 'manage_livestock action:standstill_status',
+        }
+      : { id: 'quarantine', label: 'Quarantine', status: 'open' },
+    withdrawal === undefined
+      ? { id: 'withdrawal', label: 'Treatment withdrawal', status: 'open' }
+      : {
+          id: 'withdrawal',
+          label: 'Treatment withdrawal',
+          status: 'blocked',
+          detail: withdrawal.reason,
+          ...(withdrawal.daysRemaining === undefined
+            ? {}
+            : { daysRemaining: withdrawal.daysRemaining }),
+        },
+    {
+      id: 'certificate',
+      label: 'Movement certificate',
+      status: 'not-published',
+      detail:
+        'The herd observation carries no movement certificate; the engine checks it at sale time.',
+    },
+    {
+      id: 'traceability',
+      label: 'Traceability',
+      status: 'not-published',
+      detail:
+        'Traceability is published per saleable lot, not per herd; the sale receipt reports it.',
+    },
+    {
+      id: 'buyer-test',
+      label: 'Buyer test',
+      status: 'not-published',
+      detail:
+        'No buyer test is recorded in the herd observation; the sale response reports any residue test.',
+    },
+  ];
+  return {
+    blocked: blocks.some((block) => block.status === 'blocked'),
+    blocks,
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* Species module registry                                             */
+/* ------------------------------------------------------------------ */
+
+export type HerdSpeciesFamily =
+  | 'poultry'
+  | 'dairy'
+  | 'sheep'
+  | 'beef'
+  | 'feedlot'
+  | 'swine'
+  | 'guardian'
+  | 'bees'
+  | 'other';
+
+export type HerdTabId =
+  | 'home'
+  | 'feed'
+  | 'health'
+  | 'breeding'
+  | 'sell'
+  | 'history'
+  | 'eggs'
+  | 'lifecycle'
+  | 'milking'
+  | 'wool'
+  | 'batch'
+  | 'litter'
+  | 'protection'
+  | 'grazing';
+
+export interface HerdTabSpec {
+  readonly id: HerdTabId;
+  readonly label: string;
+  readonly hint: string;
+}
+
+const TAB_LIBRARY: Record<HerdTabId, HerdTabSpec> = {
+  home: {
+    id: 'home',
+    label: 'Home',
+    hint: 'Housing, condition gauge and feed/water reserve meters.',
+  },
+  feed: {
+    id: 'feed',
+    label: 'Feed',
+    hint: 'Ration records plus feed and water days remaining.',
+  },
+  health: {
+    id: 'health',
+    label: 'Health',
+    hint: 'Withdrawal clocks, sale blocks and herd alerts.',
+  },
+  breeding: {
+    id: 'breeding',
+    label: 'Breeding',
+    hint: 'Reproduction timeline and the current lifecycle stage.',
+  },
+  sell: {
+    id: 'sell',
+    label: 'Sell',
+    hint: 'Cull quote and whether a sale is blocked right now.',
+  },
+  history: {
+    id: 'history',
+    label: 'History',
+    hint: 'Every linked record that references this herd.',
+  },
+  eggs: {
+    id: 'eggs',
+    label: 'Eggs',
+    hint: 'Eggs ready to collect, laying head, lay multiplier and flock lighting.',
+  },
+  lifecycle: {
+    id: 'lifecycle',
+    label: 'Lifecycle',
+    hint: 'Poultry batches from incubating to rearing, laying and finish.',
+  },
+  milking: {
+    id: 'milking',
+    label: 'Milking',
+    hint: 'Lactation, bulk-tank temperature, cooler state and dump share.',
+  },
+  wool: {
+    id: 'wool',
+    label: 'Wool',
+    hint: 'Fleece and copper band, condition score and fly risk.',
+  },
+  batch: {
+    id: 'batch',
+    label: 'Batch',
+    hint: 'Average weight, market readiness and pen conditions.',
+  },
+  litter: {
+    id: 'litter',
+    label: 'Litter',
+    hint: 'Newborns, bedding state and cold-wet risk.',
+  },
+  protection: {
+    id: 'protection',
+    label: 'Protection',
+    hint: 'Predation risk band, protection effect and recovery steps.',
+  },
+  grazing: {
+    id: 'grazing',
+    label: 'Grazing',
+    hint: 'Heat index, cold stress, drought forage factor and forage cover.',
+  },
+};
+
+export interface SpeciesModule {
+  readonly family: HerdSpeciesFamily;
+  readonly label: string;
+  readonly tabs: readonly HerdTabId[];
+  /** False when the species must never be offered a sale action. */
+  readonly sellable: boolean;
+  /** Why a non-sellable species is kept off the sale list. */
+  readonly sellNote?: string;
+  /** Set when another desk owns this species and the herd page only links it. */
+  readonly redirect?: string;
+}
+
+/**
+ * One descriptor per species family: which tabs apply, whether the animal can
+ * be sold and whether another desk owns it. New species become a row here
+ * instead of a fork of the herd page.
+ */
+export function speciesModule(speciesId: string | undefined): SpeciesModule {
+  const id = (speciesId ?? '').toLowerCase();
+  if (/layer|broiler|chicken|poultry|hen|duck|turkey|goose/.test(id)) {
+    return {
+      family: 'poultry',
+      label: 'Poultry',
+      tabs: ['home', 'feed', 'eggs', 'health', 'lifecycle', 'sell', 'history'],
+      sellable: true,
+    };
+  }
+  if (/dairy/.test(id)) {
+    return {
+      family: 'dairy',
+      label: 'Dairy',
+      tabs: [
+        'home',
+        'feed',
+        'milking',
+        'grazing',
+        'health',
+        'breeding',
+        'sell',
+        'history',
+      ],
+      sellable: true,
+    };
+  }
+  if (/sheep|lamb|goat/.test(id)) {
+    return {
+      family: 'sheep',
+      label: 'Sheep',
+      tabs: [
+        'home',
+        'feed',
+        'wool',
+        'grazing',
+        'health',
+        'breeding',
+        'sell',
+        'history',
+      ],
+      sellable: true,
+    };
+  }
+  if (/feedlot/.test(id)) {
+    return {
+      family: 'feedlot',
+      label: 'Feedlot',
+      tabs: ['home', 'feed', 'batch', 'grazing', 'health', 'sell', 'history'],
+      sellable: true,
+    };
+  }
+  if (/beef|cow_calf|cattle/.test(id)) {
+    return {
+      family: 'beef',
+      label: 'Beef cattle',
+      tabs: [
+        'home',
+        'feed',
+        'grazing',
+        'health',
+        'breeding',
+        'sell',
+        'history',
+      ],
+      sellable: true,
+    };
+  }
+  if (/swine|pig|hog|sow/.test(id)) {
+    return {
+      family: 'swine',
+      label: 'Swine',
+      tabs: ['home', 'feed', 'litter', 'health', 'breeding', 'sell', 'history'],
+      sellable: true,
+    };
+  }
+  if (/guardian|dog/.test(id)) {
+    return {
+      family: 'guardian',
+      label: 'Guardian dog',
+      tabs: ['home', 'feed', 'health', 'protection', 'history'],
+      sellable: false,
+      sellNote:
+        'A guardian dog is retired, not sold: the engine has no sale path for it.',
+    };
+  }
+  if (/bee|hive|colony|apiary/.test(id)) {
+    return {
+      family: 'bees',
+      label: 'Bees',
+      tabs: ['home', 'feed', 'health', 'history'],
+      sellable: false,
+      sellNote: 'Hives are managed through the apiary tools, not sold as a herd.',
+      redirect: 'Open the Apiary desk to manage hives, queens and honey.',
+    };
+  }
+  return {
+    family: 'other',
+    label: 'Herd',
+    tabs: ['home', 'feed', 'health', 'breeding', 'sell', 'history'],
+    sellable: true,
+  };
+}
+
+/** Tabs for one species in display order, with label and one-line hint. */
+export function herdTabsFor(
+  speciesId: string | undefined,
+): readonly HerdTabSpec[] {
+  return speciesModule(speciesId).tabs.map((id) => TAB_LIBRARY[id]);
+}
+
+/** True when the species must never be offered a sale-class action. */
+export function speciesSellable(speciesId: string | undefined): boolean {
+  return speciesModule(speciesId).sellable;
+}
+
+/* ------------------------------------------------------------------ */
+/* Herd observation detail readers                                     */
+/* ------------------------------------------------------------------ */
+
+export interface EggLayReadout {
+  readonly uncollectedEggs: number;
+  readonly layingHead: number;
+  readonly layMultiplier: number;
+  readonly enablingTool?: string;
+}
+
+/** Poultry egg-lay readout the observation publishes; undefined off-poultry. */
+export function eggLayReadout(herd: HerdSnapshot): EggLayReadout | undefined {
+  const record = asRecord(herd.eggLay);
+  const uncollectedEggs = asNumber(record['uncollectedEggs']);
+  const layingHead = asNumber(record['layingHead']);
+  const layMultiplier = asNumber(record['layMultiplier']);
+  if (
+    uncollectedEggs === undefined &&
+    layingHead === undefined &&
+    layMultiplier === undefined
+  ) {
+    return undefined;
+  }
+  const enablingTool = asText(record['enablingTool']);
+  return {
+    uncollectedEggs: uncollectedEggs ?? 0,
+    layingHead: layingHead ?? 0,
+    layMultiplier: layMultiplier ?? 1,
+    ...(enablingTool === undefined ? {} : { enablingTool }),
+  };
+}
+
+export interface FlockReadout {
+  readonly registered: boolean;
+  readonly photoperiodHours?: number;
+  readonly daysToMolt?: number | null;
+  readonly moltRecoveryRemaining?: number;
+  readonly enablingTool?: string;
+}
+
+/** Poultry flock program readout; undefined when the flock block is absent. */
+export function flockReadout(herd: HerdSnapshot): FlockReadout | undefined {
+  const record = asRecord(herd.flock);
+  if (Object.keys(record).length === 0) return undefined;
+  const photoperiodHours = asNumber(record['photoperiodHours']);
+  const daysToMolt = record['daysToMolt'];
+  const moltRecoveryRemaining = asNumber(record['moltRecoveryRemaining']);
+  const enablingTool = asText(record['enablingTool']);
+  return {
+    registered: record['registered'] === true,
+    ...(photoperiodHours === undefined ? {} : { photoperiodHours }),
+    ...(daysToMolt === null
+      ? { daysToMolt: null }
+      : asNumber(daysToMolt) === undefined
+        ? {}
+        : { daysToMolt: asNumber(daysToMolt) }),
+    ...(moltRecoveryRemaining === undefined
+      ? {}
+      : { moltRecoveryRemaining }),
+    ...(enablingTool === undefined ? {} : { enablingTool }),
+  };
+}
+
+export interface StandstillReadout {
+  readonly daysRemaining: number;
+  readonly quarantined: boolean;
+}
+
+/** Movement standstill / quarantine the observation publishes, when active. */
+export function standstillReadout(
+  herd: HerdSnapshot,
+): StandstillReadout | undefined {
+  const record = asRecord(herd.standstill);
+  const daysRemaining = asNumber(record['daysRemaining']);
+  const quarantined = record['quarantined'] === true;
+  if ((daysRemaining ?? 0) <= 0 && !quarantined) return undefined;
+  return { daysRemaining: daysRemaining ?? 0, quarantined };
+}
+
+export interface MineralCopperReadout {
+  readonly speciesId?: string;
+  readonly sensitive?: boolean;
+  readonly toxicMgPerHead?: number | null;
+  readonly copperMgPerKg?: number;
+  readonly mineralInventoryKg?: number;
+  readonly dailyNeedKg?: number;
+  readonly doseMgPerHead?: number;
+  readonly severityPct?: number;
+  readonly marginMgPerHead?: number | null;
+  readonly recommendedProductId?: string | null;
+  readonly note?: string;
+  readonly withdrawal?: {
+    readonly active: boolean;
+    readonly copperCause: boolean;
+    readonly ticksRemaining?: number;
+    readonly daysRemaining?: number;
+    readonly untilYearIndex?: number;
+    readonly untilDay?: number;
+  };
+  readonly saleGate?: {
+    readonly allowed?: boolean;
+    readonly code?: string;
+    readonly attributionCapped?: boolean;
+    readonly attributionCapHead?: number;
+  };
+}
+
+export interface MineralReadout {
+  readonly deficiencyFlags: readonly string[];
+  readonly copperBand?: string;
+  readonly copper?: MineralCopperReadout;
+}
+
+/** Parses the bounded copper projection; every value stays engine-shaped. */
+function mineralCopperReadout(
+  value: unknown,
+): MineralCopperReadout | undefined {
+  const record = asRecord(value);
+  if (Object.keys(record).length === 0) return undefined;
+  const withdrawal = asRecord(record['withdrawal']);
+  const gate = asRecord(record['saleGate']);
+  const speciesId = asText(record['speciesId']);
+  const toxicMgPerHead =
+    record['toxicMgPerHead'] === null
+      ? null
+      : asNumber(record['toxicMgPerHead']);
+  const marginMgPerHead =
+    record['marginMgPerHead'] === null
+      ? null
+      : asNumber(record['marginMgPerHead']);
+  const recommendedProductId =
+    record['recommendedProductId'] === null
+      ? null
+      : asText(record['recommendedProductId']);
+  const copperMgPerKg = asNumber(record['copperMgPerKg']);
+  const mineralInventoryKg = asNumber(record['mineralInventoryKg']);
+  const dailyNeedKg = asNumber(record['dailyNeedKg']);
+  const doseMgPerHead = asNumber(record['doseMgPerHead']);
+  const severityPct = asNumber(record['severityPct']);
+  const note = asText(record['note']);
+  const ticksRemaining = asNumber(withdrawal['ticksRemaining']);
+  const daysRemaining = asNumber(withdrawal['daysRemaining']);
+  const untilYearIndex = asNumber(withdrawal['untilYearIndex']);
+  const untilDay = asNumber(withdrawal['untilDay']);
+  const gateCode = asText(gate['code']);
+  const attributionCapHead = asNumber(gate['attributionCapHead']);
+  return {
+    ...(speciesId === undefined ? {} : { speciesId }),
+    ...(typeof record['sensitive'] === 'boolean'
+      ? { sensitive: record['sensitive'] }
+      : {}),
+    ...(toxicMgPerHead === undefined ? {} : { toxicMgPerHead }),
+    ...(copperMgPerKg === undefined ? {} : { copperMgPerKg }),
+    ...(mineralInventoryKg === undefined ? {} : { mineralInventoryKg }),
+    ...(dailyNeedKg === undefined ? {} : { dailyNeedKg }),
+    ...(doseMgPerHead === undefined ? {} : { doseMgPerHead }),
+    ...(severityPct === undefined ? {} : { severityPct }),
+    ...(marginMgPerHead === undefined ? {} : { marginMgPerHead }),
+    ...(recommendedProductId === undefined ? {} : { recommendedProductId }),
+    ...(note === undefined ? {} : { note }),
+    ...(Object.keys(withdrawal).length === 0
+      ? {}
+      : {
+          withdrawal: {
+            active: withdrawal['active'] === true,
+            copperCause: withdrawal['copperCause'] === true,
+            ...(ticksRemaining === undefined ? {} : { ticksRemaining }),
+            ...(daysRemaining === undefined ? {} : { daysRemaining }),
+            ...(untilYearIndex === undefined ? {} : { untilYearIndex }),
+            ...(untilDay === undefined ? {} : { untilDay }),
+          },
+        }),
+    ...(Object.keys(gate).length === 0
+      ? {}
+      : {
+          saleGate: {
+            ...(gate['allowed'] === undefined
+              ? {}
+              : { allowed: gate['allowed'] === true }),
+            ...(gateCode === undefined ? {} : { code: gateCode }),
+            ...(gate['attributionCapped'] === undefined
+              ? {}
+              : { attributionCapped: gate['attributionCapped'] === true }),
+            ...(attributionCapHead === undefined ? {} : { attributionCapHead }),
+          },
+        }),
+  };
+}
+
+/** Mineral deficiency flags, copper band and copper projection. */
+export function mineralReadout(herd: HerdSnapshot): MineralReadout | undefined {
+  const record = asRecord(herd.mineral);
+  const flags = Array.isArray(record['deficiencyFlags'])
+    ? record['deficiencyFlags'].flatMap((flag) =>
+        typeof flag === 'string' && flag.length > 0 ? [flag] : [],
+      )
+    : [];
+  const copperBand = asText(record['copperBand']);
+  const copper = mineralCopperReadout(record['copper']);
+  if (flags.length === 0 && copperBand === undefined && copper === undefined) {
+    return undefined;
+  }
+  return {
+    deficiencyFlags: flags,
+    ...(copperBand === undefined ? {} : { copperBand }),
+    ...(copper === undefined ? {} : { copper }),
+  };
+}
+
+export interface NutritionReadout {
+  readonly conditionScore?: number;
+  readonly feedDaysRemaining?: number;
+  readonly waterDaysRemaining?: number;
+  readonly frozenWaterFraction?: number;
+  readonly readyForMarket?: boolean;
+}
+
+/** Body condition, published reserve days and market readiness. */
+export function nutritionReadout(herd: HerdSnapshot): NutritionReadout | undefined {
+  const record = asRecord(herd.nutrition);
+  if (Object.keys(record).length === 0) return undefined;
+  const conditionScore = asNumber(record['conditionScore']);
+  const feedDaysRemaining = asNumber(record['feedDaysRemaining']);
+  const waterDaysRemaining = asNumber(record['waterDaysRemaining']);
+  const frozenWaterFraction = asNumber(record['frozenWaterFraction']);
+  const readyForMarket = record['readyForMarket'];
+  return {
+    ...(conditionScore === undefined ? {} : { conditionScore }),
+    ...(feedDaysRemaining === undefined ? {} : { feedDaysRemaining }),
+    ...(waterDaysRemaining === undefined ? {} : { waterDaysRemaining }),
+    ...(frozenWaterFraction === undefined ? {} : { frozenWaterFraction }),
+    ...(typeof readyForMarket === 'boolean' ? { readyForMarket } : {}),
+  };
+}
+
+export interface RationSwitchReadout {
+  readonly active: boolean;
+  readonly daysOnRation: number;
+  readonly daysLeft: number;
+  readonly endsYearIndex: number;
+  readonly endsDay: number;
+  readonly healthPenaltyPerDay?: number;
+}
+
+export interface RationReadout {
+  readonly rationId?: string;
+  readonly phase?: string;
+  readonly components: readonly string[];
+  readonly missing: readonly string[];
+  readonly complete: boolean;
+  readonly completeness: number;
+  readonly substituteOnly: boolean;
+  readonly outputMultiplier?: number;
+  readonly code?: string;
+  readonly forbidden: readonly string[];
+  readonly switch?: RationSwitchReadout;
+  readonly feedDaysRemaining?: number;
+  readonly feedValueCentsPerKg?: number;
+  readonly rationOutputDebitPct?: number;
+  readonly bunkCmPerHead?: number;
+}
+
+/** Ration completeness, switch clock and feed cover the observation publishes. */
+export function rationReadout(herd: HerdSnapshot): RationReadout | undefined {
+  const record = asRecord(herd.ration);
+  if (Object.keys(record).length === 0) return undefined;
+  const completeness = asNumber(record['completeness']);
+  if (completeness === undefined) return undefined;
+  const switchRecord = asRecord(record['switchPenalty']);
+  const daysOnRation = asNumber(switchRecord['daysOnRation']);
+  const daysLeft = asNumber(switchRecord['daysLeft']);
+  const endsYearIndex = asNumber(switchRecord['endsYearIndex']);
+  const endsDay = asNumber(switchRecord['endsDay']);
+  const healthPenaltyPerDay = asNumber(switchRecord['healthPenaltyPerDay']);
+  const rationId = asText(record['rationId']);
+  const phase = asText(record['phase']);
+  const outputMultiplier = asNumber(record['outputMultiplier']);
+  const code = asText(record['code']);
+  const feedDaysRemaining = asNumber(record['feedDaysRemaining']);
+  const feedValueCentsPerKg = asNumber(record['feedValueCentsPerKg']);
+  const rationOutputDebitPct = asNumber(record['rationOutputDebitPct']);
+  const bunkCmPerHead = asNumber(record['bunkCmPerHead']);
+  return {
+    ...(rationId === undefined ? {} : { rationId }),
+    ...(phase === undefined ? {} : { phase }),
+    components: asTextList(record['components']),
+    missing: asTextList(record['missing']),
+    complete: record['complete'] === true,
+    completeness,
+    substituteOnly: record['substituteOnly'] === true,
+    ...(outputMultiplier === undefined ? {} : { outputMultiplier }),
+    ...(code === undefined ? {} : { code }),
+    forbidden: asTextList(record['forbidden']),
+    ...(daysOnRation === undefined ||
+    daysLeft === undefined ||
+    endsYearIndex === undefined ||
+    endsDay === undefined
+      ? {}
+      : {
+          switch: {
+            active: switchRecord['active'] === true,
+            daysOnRation,
+            daysLeft,
+            endsYearIndex,
+            endsDay,
+            ...(healthPenaltyPerDay === undefined
+              ? {}
+              : { healthPenaltyPerDay }),
+          },
+        }),
+    ...(feedDaysRemaining === undefined ? {} : { feedDaysRemaining }),
+    ...(feedValueCentsPerKg === undefined ? {} : { feedValueCentsPerKg }),
+    ...(rationOutputDebitPct === undefined ? {} : { rationOutputDebitPct }),
+    ...(bunkCmPerHead === undefined ? {} : { bunkCmPerHead }),
+  };
+}
+
+/** Table rows for the ration card; the ring and missing chips render apart. */
+export function rationLines(readout: RationReadout): readonly HerdLine[] {
+  const rows: HerdLine[] = [
+    {
+      label: 'Components',
+      value:
+        readout.components.length === 0
+          ? 'none recorded'
+          : readout.components.join(', '),
+    },
+  ];
+  if (readout.missing.length > 0) {
+    rows.push({
+      label: 'Missing',
+      value: readout.missing.join(', '),
+      tone: 'danger',
+    });
+  }
+  if (readout.forbidden.length > 0) {
+    rows.push({
+      label: 'Forbidden',
+      value: readout.forbidden.join(', '),
+      tone: 'danger',
+    });
+  }
+  if (readout.outputMultiplier !== undefined) {
+    rows.push({
+      label: 'Ration output',
+      value: `${Math.round(readout.outputMultiplier * 100)}%`,
+      tone: readout.outputMultiplier < 1 ? 'warning' : 'success',
+    });
+  }
+  if (
+    readout.rationOutputDebitPct !== undefined &&
+    readout.rationOutputDebitPct > 0
+  ) {
+    rows.push({
+      label: 'Mixer calibration',
+      value: `-${Math.round(readout.rationOutputDebitPct * 100)}%`,
+      tone: 'warning',
+    });
+  }
+  if (readout.switch !== undefined) {
+    rows.push({
+      label: 'Days on ration',
+      value: String(readout.switch.daysOnRation),
+    });
+  }
+  if (readout.feedDaysRemaining !== undefined) {
+    rows.push({
+      label: 'Feed days',
+      value: String(readout.feedDaysRemaining),
+      tone:
+        readout.feedDaysRemaining < 1
+          ? 'danger'
+          : readout.feedDaysRemaining < 3
+            ? 'warning'
+            : 'info',
+    });
+  }
+  if (readout.feedValueCentsPerKg !== undefined) {
+    rows.push({
+      label: 'Feed value',
+      value: `${money(readout.feedValueCentsPerKg)}/kg`,
+    });
+  }
+  if (readout.bunkCmPerHead !== undefined) {
+    rows.push({
+      label: 'Bunk space',
+      value: `${readout.bunkCmPerHead} cm/head`,
+    });
+  }
+  return rows;
+}
+
+export interface WelfareComponent {
+  readonly id: string;
+  readonly label: string;
+  readonly value: number;
+}
+
+export interface WelfareReadout {
+  readonly band?: string;
+  readonly score?: number;
+  readonly premiumMultiplier?: number;
+  readonly eligible?: boolean;
+  readonly components: readonly WelfareComponent[];
+  readonly issues: readonly string[];
+}
+
+const WELFARE_COMPONENTS: readonly (readonly [string, string])[] = [
+  ['space', 'Space'],
+  ['housing', 'Housing'],
+  ['health', 'Health'],
+  ['bedding', 'Bedding'],
+  ['scc', 'SCC'],
+  ['care', 'Care'],
+  ['procedure', 'Procedures'],
+  ['facility', 'Facilities'],
+];
+
+/**
+ * Welfare band plus the component scores the engine reports. The tile shows
+ * the band; the components say why it is low without inventing a reason.
+ */
+export function welfareReadout(
+  herd: HerdSnapshot,
+): WelfareReadout | undefined {
+  const record = asRecord(herd.welfare);
+  if (Object.keys(record).length === 0) return undefined;
+  const band = asText(record['band']);
+  const score = asNumber(record['score']);
+  const premiumMultiplier = asNumber(record['premiumMultiplier']);
+  const eligible = record['eligible'];
+  const rawComponents = asRecord(record['components']);
+  const components: WelfareComponent[] = [];
+  for (const [id, label] of WELFARE_COMPONENTS) {
+    const value = asNumber(rawComponents[id]);
+    if (value === undefined) continue;
+    components.push({ id, label, value });
+  }
+  const issues = Array.isArray(record['issues'])
+    ? record['issues'].flatMap((issue) =>
+        typeof issue === 'string' && issue.length > 0 ? [issue] : [],
+      )
+    : [];
+  return {
+    ...(band === undefined ? {} : { band }),
+    ...(score === undefined ? {} : { score }),
+    ...(premiumMultiplier === undefined ? {} : { premiumMultiplier }),
+    ...(typeof eligible === 'boolean' ? { eligible } : {}),
+    components,
+    issues,
+  };
+}
+
+export interface TreatmentClock {
+  readonly label: string;
+  readonly days: number;
+  readonly treatmentId?: string;
+  readonly product?: string;
+}
+
+/**
+ * Every active treatment clock with the product that owns it, longest first.
+ * The generic withdrawal walker labels fields by key path; this reads the
+ * engine's `withdrawalClocks` so the herd page can name the treatment itself.
+ */
+export function treatmentClocks(
+  herd: HerdSnapshot,
+): readonly TreatmentClock[] {
+  const clocks = Array.isArray(herd.withdrawalClocks)
+    ? herd.withdrawalClocks
+    : [];
+  const out: TreatmentClock[] = [];
+  for (const raw of clocks) {
+    const clock = asRecord(raw);
+    const days = asNumber(clock['daysRemaining']);
+    const ticks = asNumber(clock['ticksRemaining']);
+    const treatmentId = asText(clock['treatmentId']);
+    const product = asText(clock['product']);
+    const label = product ?? treatmentId ?? 'Treatment';
+    const value = days ?? (ticks === undefined ? undefined : ticks / 4);
+    if (value === undefined) continue;
+    out.push({
+      label,
+      days: Math.round(value * 10) / 10,
+      ...(treatmentId === undefined ? {} : { treatmentId }),
+      ...(product === undefined ? {} : { product }),
+    });
+  }
+  return out.sort((left, right) => right.days - left.days);
+}
+
+export interface PoultryBatchStage {
+  readonly id: string;
+  readonly kind: string;
+  readonly phase: string;
+  readonly eggsSet: number;
+  readonly hatched: number;
+  readonly birdCount: number;
+  /** Days until the next phase change, only when the engine dates it. */
+  readonly daysLeft?: number;
+  readonly note?: string;
+}
+
+/**
+ * Poultry batch timeline from `poultryBatches`. Countdowns use the run-day
+ * ordinal (yearIndex * 365 + day) so a hatch across a year boundary stays
+ * correct; a batch without a dated next step reports no countdown.
+ */
+export function poultryBatchTimeline(
+  herd: HerdSnapshot,
+  currentDay?: number,
+  currentYearIndex?: number,
+): readonly PoultryBatchStage[] {
+  const batches = Array.isArray(herd.poultryBatches)
+    ? herd.poultryBatches
+    : [];
+  const now =
+    currentDay === undefined
+      ? undefined
+      : (currentYearIndex ?? 0) * 365 + currentDay;
+  const flock = flockReadout(herd);
+  return batches.map((raw) => {
+    const batch = asRecord(raw);
+    const id = asText(batch['id']) ?? 'batch';
+    const kind = asText(batch['kind']) ?? 'poultry';
+    const phase = asText(batch['phase']) ?? 'unknown';
+    const eggsSet = asNumber(batch['eggsSet']) ?? 0;
+    const hatched = asNumber(batch['hatched']) ?? 0;
+    const birdCount = asNumber(batch['birdCount']) ?? 0;
+    let daysLeft: number | undefined;
+    let note: string | undefined;
+    const hatchOrdinal =
+      asNumber(batch['hatchYearIndex']) === undefined ||
+      asNumber(batch['hatchDay']) === undefined
+        ? undefined
+        : (asNumber(batch['hatchYearIndex']) ?? 0) * 365 +
+          (asNumber(batch['hatchDay']) ?? 0);
+    const moltOrdinal =
+      asNumber(batch['moltYearIndex']) === undefined ||
+      asNumber(batch['moltDay']) === undefined
+        ? undefined
+        : (asNumber(batch['moltYearIndex']) ?? 0) * 365 +
+          (asNumber(batch['moltDay']) ?? 0);
+    if (phase === 'incubating' && hatchOrdinal !== undefined && now !== undefined) {
+      daysLeft = Math.max(0, hatchOrdinal - now);
+      note = 'to hatch';
+    } else if (
+      phase === 'laying' &&
+      moltOrdinal !== undefined &&
+      now !== undefined
+    ) {
+      daysLeft = Math.max(0, moltOrdinal - now);
+      note = 'to molt';
+    } else if (
+      phase === 'rearing' &&
+      flock?.daysToMolt !== undefined &&
+      flock.daysToMolt !== null
+    ) {
+      daysLeft = flock.daysToMolt;
+      note = 'to point of lay';
+    }
+    return {
+      id,
+      kind,
+      phase,
+      eggsSet,
+      hatched,
+      birdCount,
+      ...(daysLeft === undefined ? {} : { daysLeft }),
+      ...(note === undefined ? {} : { note }),
+    };
+  });
+}
+
+/**
+ * Species-specific header facts for the herd page, built only from values the
+ * observation publishes. A missing value is omitted here; the tab that owns
+ * it states "Not published" with the reason instead of guessing.
+ */
+export function speciesHeaderFacts(herd: HerdSnapshot): readonly HerdLine[] {
+  const family = speciesModule(herd.species).family;
+  const lines: HerdLine[] = [];
+  const push = (label: string, value: string | undefined, tone?: HerdTone) => {
+    if (value !== undefined) {
+      lines.push({ label, value, ...(tone === undefined ? {} : { tone }) });
+    }
+  };
+  if (family === 'poultry') {
+    const eggs = eggLayReadout(herd);
+    if (eggs !== undefined) {
+      push('Eggs ready', String(eggs.uncollectedEggs));
+      push('Laying head', String(eggs.layingHead));
+      push('Lay multiplier', `×${eggs.layMultiplier}`);
+    }
+    const flock = flockReadout(herd);
+    push(
+      'Photoperiod',
+      flock?.photoperiodHours === undefined
+        ? undefined
+        : `${flock.photoperiodHours} h`,
+    );
+    push(
+      'Days to molt',
+      flock?.daysToMolt === undefined || flock.daysToMolt === null
+        ? undefined
+        : String(flock.daysToMolt),
+    );
+    push(
+      'Molt recovery',
+      flock?.moltRecoveryRemaining === undefined
+        ? undefined
+        : `${flock.moltRecoveryRemaining} d`,
+    );
+  }
+  if (family === 'dairy') {
+    push(
+      'Lactation day',
+      asNumber(herd.lactationDay) === undefined
+        ? undefined
+        : String(herd.lactationDay),
+    );
+    push(
+      'Tank temp',
+      asNumber(herd.tankTempC) === undefined
+        ? undefined
+        : `${herd.tankTempC} °C`,
+    );
+    push('Cooler', asText(herd.coolerWorking) === undefined
+      ? undefined
+      : herd.coolerWorking === true
+        ? 'working'
+        : 'down');
+    push(
+      'Dump share',
+      asNumber(herd.dumpShare) === undefined
+        ? undefined
+        : `${Math.round((asNumber(herd.dumpShare) ?? 0) * 100)}%`,
+    );
+  }
+  if (family === 'sheep') {
+    const mineral = mineralReadout(herd);
+    push('Copper band', mineral?.copperBand);
+    push('Fly risk', asText(herd.flyRiskBand));
+    push(
+      'Condition score',
+      nutritionReadout(herd)?.conditionScore === undefined
+        ? undefined
+        : String(nutritionReadout(herd)?.conditionScore),
+    );
+  }
+  if (family === 'guardian') {
+    push('Predation risk', asText(herd.predationRiskBand));
+    push(
+      'Protection',
+      asNumber(herd.predationProtectionPct) === undefined
+        ? undefined
+        : `${herd.predationProtectionPct}% avoided`,
+    );
+    push(
+      'Days to peak',
+      asNumber(herd.daysToPeak) === undefined
+        ? undefined
+        : String(herd.daysToPeak),
+    );
+  }
+  if (family === 'swine') {
+    push(
+      'Newborns',
+      asNumber(herd.newbornHead) === undefined
+        ? undefined
+        : String(herd.newbornHead),
+    );
+    push(
+      'Bedding',
+      herd.beddingDry === undefined
+        ? undefined
+        : herd.beddingDry
+          ? 'dry'
+          : 'stale',
+      herd.beddingDry === false ? 'warning' : undefined,
+    );
+    push('Cold-wet risk', herd.coldWetRisk === true ? 'yes' : undefined, 'danger');
+  }
+  if (family === 'feedlot' || family === 'beef') {
+    const nutrition = nutritionReadout(herd);
+    push(
+      'Ready for market',
+      nutrition?.readyForMarket === undefined
+        ? undefined
+        : nutrition.readyForMarket
+          ? 'yes'
+          : 'no',
+    );
+    push(
+      'Avg weight',
+      asNumber(herd.avgWeightKg) === undefined
+        ? undefined
+        : `${herd.avgWeightKg} kg`,
+    );
+  }
+  const standstill = standstillReadout(herd);
+  if (standstill !== undefined) {
+    push(
+      standstill.quarantined ? 'Quarantine' : 'Movement standstill',
+      `${standstill.daysRemaining} day(s) left`,
+      'warning',
+    );
+  }
+  return lines;
 }

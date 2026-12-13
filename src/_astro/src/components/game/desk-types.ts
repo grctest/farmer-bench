@@ -12,4 +12,6 @@ export interface DeskProps {
     prefill?: Record<string, unknown>,
     targetId?: string,
   ) => void;
+  /** Switches the Farm Office to another desk tab, e.g. `animals`. */
+  readonly onOpenDesk?: (tab: string) => void;
 }

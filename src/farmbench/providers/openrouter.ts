@@ -1,5 +1,6 @@
 /** Adapts OpenRouter chat completions to the benchmark's agent-provider contract. */
 import { OpenRouter } from '@openrouter/sdk';
+import { requestMessages, toOpenAiMessages } from './messages.ts';
 import { withProviderTimeout } from './transport.ts';
 import {
   classifyProviderError,
@@ -10,7 +11,7 @@ import {
   type ProviderPreflight,
   type ProviderRequest,
   type ProviderResponse,
-  promptFingerprint,
+  requestFingerprint,
   splitUsage,
 } from './types.ts';
 
@@ -101,7 +102,7 @@ export class OpenRouterProvider implements ProviderAdapter {
     try {
       const chatRequest = {
         model: request.model,
-        messages: [{ role: 'user', content: request.prompt }],
+        messages: toOpenAiMessages(requestMessages(request)),
         maxTokens: request.maxTokens,
         ...(request.temperature !== undefined
           ? { temperature: request.temperature }
@@ -159,7 +160,7 @@ export class OpenRouterProvider implements ProviderAdapter {
         toolCalls: normalizeToolCalls(
           message['toolCalls'] ?? message['tool_calls'],
         ),
-        promptFingerprint: promptFingerprint(request.prompt),
+        promptFingerprint: requestFingerprint(request),
       };
     } catch (error) {
       if (error instanceof ProviderError) throw error;

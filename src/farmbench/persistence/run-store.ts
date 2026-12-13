@@ -230,6 +230,10 @@ export interface RunStore {
     /** Commit order of the day-log row. */
     seq: number;
   }[];
+  /** On-disk schema version of this run store (PRAGMA user_version). */
+  readSchemaVersion(): number;
+  /** Schema version this build writes, i.e. the newest migration. */
+  expectedSchemaVersion(): number;
   close(): void;
 }
 
@@ -251,6 +255,9 @@ export type RunStoreReader = Pick<
   | 'listProviderTurns'
   | 'listDayLogs'
   | 'listTranscriptEntries'
+  | 'checkpointRun'
+  | 'readSchemaVersion'
+  | 'expectedSchemaVersion'
   | 'close'
 >;
 
@@ -808,6 +815,14 @@ export function openRunStore(
         payload: row.payload_json,
         seq: row.id,
       }));
+    },
+    /** Current schema version recorded in the store. */
+    readSchemaVersion() {
+      return readSchemaVersion(db);
+    },
+    /** Schema version this build writes: the newest migration's version. */
+    expectedSchemaVersion() {
+      return MIGRATIONS.at(-1)?.version ?? 0;
     },
     /** Closes the SQLite connection owned by this store. */
     close() {

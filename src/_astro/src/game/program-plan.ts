@@ -28,7 +28,8 @@ export interface ProgramPlanInput {
   readonly currentDay?: number;
 }
 
-const PROGRAM_KIND = /program|application|certif|contract|enrollment/i;
+const PROGRAM_KIND =
+  /program|application|certif|contract|enrollment|ecosystem/i;
 const FEE = /fee|cost|payment|grant|premium|rate/i;
 const DEADLINE = /due|deadline|daysUntil|endDay/i;
 const DAYS_LEFT = /daysUntil|daysLeft|daysRemaining|dueIn/i;

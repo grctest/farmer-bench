@@ -9,11 +9,36 @@ export interface ProviderTool {
   readonly inputSchema: Record<string, unknown>;
 }
 
+/** One model-requested tool call, with the provider call id when available. */
+export interface ProviderToolCall {
+  readonly id?: string;
+  readonly name: string;
+  readonly args: unknown;
+}
+
+/** One conversation turn, canonical across provider adapters. */
+export interface ProviderMessage {
+  readonly role: 'system' | 'user' | 'assistant' | 'tool';
+  readonly content: string;
+  /** Assistant tool calls; adapters render them in their native shape. */
+  readonly toolCalls?: readonly ProviderToolCall[];
+  /** For role 'tool': the assistant call id this result answers. */
+  readonly toolCallId?: string;
+  /** For role 'tool': the tool name (Ollama matches results by name). */
+  readonly toolName?: string;
+}
+
 // @lat: [[providers#Providers#Provider contract]]
 /** Structured provider request exchanged between types callers. */
 export interface ProviderRequest {
   readonly model: string;
   readonly prompt: string;
+  /**
+   * Full conversation for session-mode calls. When present, adapters send
+   * these messages instead of the single `prompt` user message; `prompt`
+   * remains the newest rendered turn for evidence and legacy callers.
+   */
+  readonly messages?: readonly ProviderMessage[];
   readonly maxTokens?: number;
   readonly temperature?: number;
   readonly tools?: readonly ProviderTool[];
@@ -37,7 +62,7 @@ export interface ProviderResponse {
   readonly usage: ProviderUsage;
   readonly latencyMs: number;
   readonly finishReason: string;
-  readonly toolCalls: readonly { name: string; args: unknown }[];
+  readonly toolCalls: readonly ProviderToolCall[];
   /** Hash of the prompt the adapter reports it actually sent, when available. */
   readonly promptFingerprint?: string;
 }
@@ -114,6 +139,23 @@ export class ProviderError extends Error {
 /** Returns the canonical fingerprint for a prompt without exposing its text. */
 export function promptFingerprint(prompt: string): string {
   return canonicalHash({ prompt });
+}
+
+/**
+ * Returns the canonical fingerprint for one provider request.
+ *
+ * Adapters echo this value so the session can detect a prompt mismatch. The
+ * conversation is hashed in its canonical form, so adapters that render the
+ * same messages differently on the wire still agree on the fingerprint.
+ */
+export function requestFingerprint(
+  request: Pick<ProviderRequest, 'prompt' | 'messages'>,
+): string {
+  return canonicalHash(
+    request.messages === undefined
+      ? { prompt: request.prompt }
+      : { prompt: request.prompt, messages: request.messages },
+  );
 }
 
 /** Removes configured credentials and common token shapes from diagnostics. */

@@ -2,7 +2,7 @@
 
 import { namedLenderFromCatalog } from '../../catalog/finance.ts';
 import { absoluteRunDay } from '../../core/calendar.ts';
-import { errorMessage } from '../../core/errors.ts';
+import { errorMessage, FarmBenchError } from '../../core/errors.ts';
 import { uniqueNoticeId } from '../../core/ids.ts';
 import {
   ancillaryDominanceGuard,
@@ -63,6 +63,8 @@ import {
   creditRatingFromApplications,
   creditSettlementDay,
   DEFAULT_PRIME_PCT,
+  EMERGENCY_MICRO_ANNUAL_EQUIVALENT_BPS,
+  EMERGENCY_MICRO_ANNUAL_EQUIVALENT_PCT,
   EMERGENCY_MICRO_LOAN_CAP_CENTS,
   EMERGENCY_MICRO_PERIOD_DAYS,
   EMERGENCY_MICRO_PERIOD_PCT,
@@ -71,6 +73,7 @@ import {
   hasPendingCreditDisbursement,
   isCreditProduct,
   lenderStandingTermFactor,
+  openEmergencyMicroLoan,
   pledgedCollateralHeadroomCents,
   withCovenantMarker,
 } from '../../engine/credit.ts';
@@ -80,7 +83,9 @@ import {
   customWorkCompletionKey,
   isCustomWorkSettled,
   repayOperatingLine,
+  repayTermLoan,
   requestEmergencyMicro,
+  termLoanRepaidKey,
 } from '../../engine/finance.ts';
 import { ANCILLARY_DOMINANCE_NOTICE_CODE } from '../../engine/finance-system.ts';
 import { buildCashFlowReport } from '../../engine/financial-report.ts';
@@ -519,7 +524,7 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
       action: 'borrow_emergency',
       phase: 'M/A/E',
       description:
-        'Draw an emergency micro-loan capped at $5k; the Night pass accrues a flat 8% period charge on the draw.',
+        'Draw an emergency micro-loan capped at $5k: pass amountCents for the draw. The Night pass accrues a flat 8% period charge every 10 days (about 292% a year); repay it with repay_term_loan.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const requested = numberArg(
@@ -551,6 +556,23 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             data: { amountCents: requested, reason: 'draw is empty' },
           };
         }
+        const openLoan = openEmergencyMicroLoan(state);
+        if (openLoan !== undefined) {
+          return {
+            state,
+            code: 'PRECONDITION_FAILED',
+            data: {
+              code: 'PRECONDITION_FAILED',
+              product: 'emergency_micro',
+              reason: 'OPEN_EMERGENCY_LOAN',
+              loanId: openLoan.id,
+              balanceCents: openLoan.balanceCents,
+              dueYearIndex: openLoan.dueYearIndex,
+              dueDay: openLoan.dueDay,
+              enablingTool: 'repay_term_loan',
+            },
+          };
+        }
         const distressReason = emergencyMicroDistressReason(state);
         if (distressReason === null) {
           return {
@@ -566,13 +588,6 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
         }
         try {
           const drawn = requestEmergencyMicro(state, requested, state.clock);
-          // 8% per 10 days is a fraction of 2.92 per year: publish it as
-          // 292% / 29,200 bps, not 2.92% / 292 bps.
-          const annualEquivalentFraction =
-            EMERGENCY_MICRO_PERIOD_PCT * (365 / EMERGENCY_MICRO_PERIOD_DAYS);
-          const annualEquivalentPct = Math.round(
-            annualEquivalentFraction * 100,
-          );
           return {
             state: drawn.state,
             code: 'OK',
@@ -586,10 +601,8 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
               periodRatePct: EMERGENCY_MICRO_PERIOD_PCT,
               periodDays: EMERGENCY_MICRO_PERIOD_DAYS,
               chargedThroughDay: state.clock.day,
-              annualEquivalentPct,
-              annualEquivalentBps: Math.round(
-                annualEquivalentFraction * 10_000,
-              ),
+              annualEquivalentPct: EMERGENCY_MICRO_ANNUAL_EQUIVALENT_PCT,
+              annualEquivalentBps: EMERGENCY_MICRO_ANNUAL_EQUIVALENT_BPS,
               annualInterestBpsPosted: 0,
               interestChargedPerPeriodCents: Math.round(
                 drawn.drawnCents * EMERGENCY_MICRO_PERIOD_PCT,
@@ -604,6 +617,106 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             state,
             code: 'INVALID_AMOUNT',
             data: { message: errorMessage(error) },
+          };
+        }
+      },
+    },
+  },
+  {
+    order: 21.6,
+    tool: {
+      name: 'repay_term_loan',
+      domain: 'finance',
+      action: 'repay_term_loan',
+      phase: 'M/A/E',
+      description:
+        'Repay a term loan, including an emergency micro draw, from cash. Omit amountCents to clear the balance; accrued charge is paid before principal.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const loanId =
+          stringArg(input, 'loanId') || stringArg(input, 'loan_id');
+        if (loanId.length === 0) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { reason: 'loanId is required' },
+          };
+        }
+        const amount = numberArg(
+          input,
+          'amountCents',
+          numberArg(input, 'amount', 0),
+        );
+        const loan = (state.finance.termLoans ?? []).find(
+          (candidate) => candidate.id === loanId,
+        );
+        if (loan === undefined) {
+          const repaid =
+            state.programsState?.funds?.[termLoanRepaidKey(loanId)];
+          if (typeof repaid === 'number') {
+            return {
+              state,
+              code: 'ALREADY_CLOSED',
+              data: {
+                code: 'ALREADY_CLOSED',
+                loanId,
+                paidCents: repaid,
+                reason: 'this loan is already repaid',
+              },
+            };
+          }
+          return { state, code: 'UNKNOWN_LOAN', data: { loanId } };
+        }
+        if (amount < 0 || !Number.isSafeInteger(amount)) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { loanId, amountCents: amount },
+          };
+        }
+        const requested = amount > 0 ? amount : loan.balanceCents;
+        const payable = Math.min(requested, loan.balanceCents);
+        if (state.finance.cashCents < payable) {
+          return {
+            state,
+            code: 'INSUFFICIENT_FUNDS',
+            data: {
+              code: 'INSUFFICIENT_FUNDS',
+              loanId,
+              cashCents: state.finance.cashCents,
+              requiredCents: payable,
+              shortfallCents: payable - state.finance.cashCents,
+              enablingTool: 'borrow_operating_line',
+            },
+          };
+        }
+        try {
+          const repaid = repayTermLoan(
+            state,
+            loanId,
+            amount > 0 ? amount : undefined,
+          );
+          return {
+            state: repaid.state,
+            code: 'OK',
+            data: {
+              loanId,
+              requestedCents: requested,
+              paidCents: repaid.paidCents,
+              principalPortionCents: repaid.principalPortionCents,
+              interestPortionCents: repaid.interestPortionCents,
+              remainingCents: repaid.remainingCents,
+              closed: repaid.closed,
+              clearedDefault: repaid.clearedDefault,
+              cashCents: repaid.state.finance.cashCents,
+            },
+          };
+        } catch (error) {
+          return {
+            state,
+            code:
+              error instanceof FarmBenchError ? error.code : 'VALIDATION_ERROR',
+            data: { loanId, message: errorMessage(error) },
           };
         }
       },

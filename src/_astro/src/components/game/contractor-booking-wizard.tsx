@@ -17,6 +17,7 @@ const SERVICES = [
   { id: 'combine_harvest', label: 'Combine harvest', key: 'combineHarvest' },
   { id: 'spraying', label: 'Spraying', key: 'spraying' },
   { id: 'till', label: 'Tillage', key: 'till' },
+  { id: 'plant', label: 'Planting', key: 'plant' },
   { id: 'drill', label: 'Drilling', key: 'drill' },
 ] as const;
 
@@ -115,6 +116,11 @@ export function ContractorBookingWizard({
             <li>
               Estimate only: the engine quotes at booking and settles on
               completion.
+            </li>
+            <li>
+              Quote age: not published - the engine quotes per week and does
+              not stamp an age, so re-open this form if it has been open a
+              while.
             </li>
             <li>
               Cancelling a booked window collects the documented 25% penalty (

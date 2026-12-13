@@ -36,6 +36,7 @@ const ALIAS_PAIRS: readonly (readonly [string, string])[] = [
   ['housingId', 'housing_id'],
   ['cropId', 'crop_id'],
   ['productId', 'product_id'],
+  ['productId', 'product'],
 ];
 
 export function buildEntityOptions(

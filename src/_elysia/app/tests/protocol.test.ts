@@ -89,4 +89,23 @@ describe('turn submission protocol', () => {
       }),
     ).toBe(true);
   });
+  test('accepts a caller-chosen call id on a batch call', () => {
+    expect(
+      Value.Check(TurnSubmissionSchema, {
+        turnId: 'turn-1',
+        calls: [
+          { name: 'scout_crops', args: { fieldId: 'F-001' }, callId: 'call-1' },
+        ],
+      }),
+    ).toBe(true);
+  });
+
+  test('rejects an overlong call id', () => {
+    expect(
+      Value.Check(TurnSubmissionSchema, {
+        turnId: 'turn-1',
+        calls: [{ name: 'scout_crops', args: {}, callId: 'x'.repeat(257) }],
+      }),
+    ).toBe(false);
+  });
 });

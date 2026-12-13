@@ -11,7 +11,6 @@ import marketsCatalog from '../catalog/data/markets/markets.json' with {
   type: 'json',
 };
 import type { GrainHandlingCatalog } from '../catalog/grain-handling.ts';
-import { PHASES_PER_DAY } from '../core/calendar.ts';
 import { compareCodeUnits } from '../core/canonical.ts';
 import {
   isRowCrop,
@@ -63,10 +62,18 @@ import {
 } from './apiary-quality.ts';
 import {
   automationAssetConditionAlerts,
+  automationLabourHoursForState,
   automationLoadKw,
   automationLoadWithinBackup,
+  automationServiceObservation,
+  boundAssetIdsForRules,
+  MAX_AUTOMATION_ASSETS,
   pausedAutomationAssetsForState,
 } from './automation-assets.ts';
+import {
+  AUTOMATION_POWER_KW,
+  AUTOMATION_ASSET_PROFILES,
+} from './automation-profiles.ts';
 import {
   activePollinationContractColonyIds,
   apiaryAlerts,
@@ -93,8 +100,12 @@ import {
 } from './calibrated-weather.ts';
 import { careStatus, latestHerdDiagnostics } from './care.ts';
 import {
+  certificationActivationNote,
+  certificationExpectedRecords,
+  certificationPracticeReady,
   certificationRecordsComplete,
   certificationStatusFromState,
+  certificationUnreachableThisRun,
 } from './certifications.ts';
 import { clockAtTick } from './clock.ts';
 import {
@@ -111,6 +122,8 @@ import {
   type ContractorService,
   cancellationPenaltyFromCostCents,
   contractorAdjustedRemainingPct,
+  contractorAllocationFactor,
+  PEAK_WEEK,
   contractorQuotedRateCents,
   contractorWeekQuote,
   nextWeekWithCapacity,
@@ -133,7 +146,12 @@ import {
   potatoFieldCureForecast,
 } from './crop-quality.ts';
 import { dynamicWaterFilledPoreSpace } from './crop-zones.ts';
-import { bulkTankObservation } from './dairy-operations.ts';
+import {
+  bulkTankObservation,
+  TANK_TEMP_FULL_DUMP_C,
+  TANK_TEMP_SAFE_MAX_C,
+  TANK_TEMP_TARGET_C,
+} from './dairy-operations.ts';
 import {
   FOREMAN_BLOCKED_OPERATIONS,
   FOREMAN_SPAN_OF_CONTROL,
@@ -168,7 +186,13 @@ import {
   hotDayStreak,
   isEventActive,
 } from './events.ts';
-import { securityAlerts } from './farm-security.ts';
+import {
+  failedPerimeterAssetIds,
+  securityAlerts,
+  theftDeterrenceFactor,
+  theftExposureFactor,
+  theftUpliftForKind,
+} from './farm-security.ts';
 import { upcomingObligationItems } from './finance/obligations-night.ts';
 import { taxableIncomeIncludingPatronageCents } from './finance/transfers-night.ts';
 import {
@@ -193,6 +217,8 @@ import {
   droughtForageFactor,
   PADDOCK_REST_DAYS_REQUIRED,
   PARASITE_DECAY_PER_REST_DAY,
+  RESIDUAL_MIN_CM,
+  rotationGate,
 } from './grazing.ts';
 import {
   greenhouseAlerts,
@@ -209,8 +235,14 @@ import { moistureCoupledHarvestLossPct } from './harvest-moisture.ts';
 import { herdHealthAlerts } from './herd-health-programme.ts';
 import { herdWorkAlerts } from './herd-work.ts';
 import {
+  auPerHeadForSpecies,
   type GrazingReserveView,
   grazingReserveView,
+  grazeablePastureAcres,
+  overstockingConditionPenalty,
+  overstockingMortalityUplift,
+  stockingDensityAuHa,
+  sustainableAuPerHaForSpecies,
 } from './housing-grazing.ts';
 import { imageryAlerts } from './imagery.ts';
 import type { InfrastructureAssetKind } from './infrastructure-assets.ts';
@@ -222,6 +254,7 @@ import {
 import { RMA_INSURANCE_DEADLINES } from './insurance-engine.ts';
 import { intercropAlerts } from './intercropping.ts';
 import { landEnterpriseAlerts } from './land-enterprises.ts';
+import { GRAZING_ACRES_PER_AUM } from './lease-engine.ts';
 import { defaultCullPriceCentsPerHead } from './livestock-breeding.ts';
 import { cullClassForHerd } from './livestock-cohorts.ts';
 import { HERD_HOUSING_CAPS } from './livestock-constants.ts';
@@ -236,7 +269,10 @@ import {
   type ReplacementPressureView,
   replacementPressureView,
 } from './livestock-genetics.ts';
-import { withdrawalTicksRemaining } from './livestock-health.ts';
+import {
+  withdrawalDaysRemaining,
+  withdrawalTicksRemaining,
+} from './livestock-health.ts';
 import {
   BEDDING_DRY_DAYS,
   FLY_WINDOW_DAYS,
@@ -244,6 +280,7 @@ import {
   penConditionBand,
 } from './livestock-husbandry.ts';
 import { assessColdWetNewborn, cullPriceCurve } from './livestock-ration.ts';
+import { farmWelfare } from './livestock-welfare.ts';
 import {
   auctionHammerWithReserve,
   lowFuelReserveObservation,
@@ -257,15 +294,18 @@ import {
 import { manureAlerts } from './manure-storage.ts';
 import { adviceSignalView } from './market-advice.ts';
 import { marketRhythmAlerts } from './market-rhythm.ts';
-import { futuresMarginAssetCents } from './market-system.ts';
+import {
+  futuresMaintenanceFloorCents,
+  futuresMarginAssetCents,
+} from './market-system.ts';
 import { contractFeeBandMenu } from './marketing-contracts.ts';
 import {
-  FUTURES_MAINTENANCE_MARGIN_RATE,
   futuresMarkPriceCents,
   marketPrice,
   marketPriceProvenance,
   spotQuoteForLot,
 } from './markets.ts';
+import { finishedGoodPriceCentsPerKg } from './value-added-processing.ts';
 import type {
   AlertObservation,
   ApiaryObservation,
@@ -278,6 +318,7 @@ import type {
   DayPostingObservation,
   FieldExplainObservation,
   FieldYieldLimiterObservation,
+  GrassFedCertificationObservation,
   HerdCareObservation,
   HerdDetailView,
   HerdObservation,
@@ -285,6 +326,7 @@ import type {
   ObservationOptions,
   PoultryBatchView,
   SalesObservation,
+  WelfareCertificationObservation,
   WorkOrderObservation,
 } from './observe.ts';
 import {
@@ -336,6 +378,7 @@ import {
 } from './phenology.ts';
 import {
   type GradedLotState,
+  MAX_POSTHARVEST_LINES,
   POSTHARVEST_GRADED_SHELF_LIFE_DAYS,
   POSTHARVEST_LINES,
 } from './postharvest.ts';
@@ -368,7 +411,10 @@ import { operatorQualifiedForOperation } from './scheduler/index.ts';
 import type { WorkOrderState } from './scheduler/work-orders.ts';
 import {
   isResourceHoldingStatus,
+  longestWaitingQueued,
   orderHoldsMachine,
+  queueWaitTicks,
+  STARVATION_WAIT_TICKS,
   WORK_ORDER_OPERATIONS,
 } from './scheduler/work-orders.ts';
 import { environmentalQualityBreakdown } from './scoring.ts';
@@ -503,6 +549,19 @@ export interface ApiaryDriftGeometryReadout {
   readonly enablingTool: string;
 }
 
+/** Rotation verdict published per paddock; READY is the only passing code. */
+export type PaddockRotationCode =
+  | 'READY'
+  | 'FENCE_DOWN'
+  | 'WATER_FROZEN'
+  | 'PASTURE_REST_REQUIRED';
+
+/** Parasite band from the rest days still needed to reach the clean floor. */
+export type PaddockParasiteBand = 'clean' | 'low' | 'moderate' | 'high';
+
+/** Residual sward band; `unknown` when the paddock has no persisted residual. */
+export type PaddockResidualBand = 'ok' | 'low' | 'unknown';
+
 export interface PaddockCleanReadout {
   readonly paddockId: string;
   readonly parasiteLoad: number;
@@ -510,6 +569,37 @@ export interface PaddockCleanReadout {
   readonly daysToClean: number;
   readonly restDays: number;
   readonly restDaysRequired: number;
+  readonly basis: string;
+  readonly enablingTool: string;
+  readonly acres?: number;
+  readonly forageKgHa?: number;
+  readonly residualCm?: number | null;
+  readonly residualBand?: PaddockResidualBand;
+  readonly parasiteBand?: PaddockParasiteBand;
+  readonly fenceOk?: boolean;
+  readonly waterHeated?: boolean;
+  /** Herd standing in the paddock, or null when it is empty. */
+  readonly herdId?: string | null;
+  /** Shared rotation gate verdict (fence, water freeze, rest). */
+  readonly rotation?: {
+    readonly ok: boolean;
+    readonly code: PaddockRotationCode;
+    readonly restDaysShort: number;
+  };
+}
+
+/** One herd's stocking pressure against the shared pasture acres. */
+export interface PastureStockingReadout {
+  readonly herdId: string;
+  readonly speciesId: string;
+  readonly head: number;
+  readonly animalUnits: number;
+  readonly pastureAcres: number;
+  readonly densityAuHa: number;
+  readonly sustainableAuHa: number;
+  readonly conditionPenalty: number;
+  readonly mortalityUplift: number;
+  readonly overstocked: boolean;
   readonly basis: string;
   readonly enablingTool: string;
 }
@@ -531,6 +621,12 @@ export interface EnvironmentalDerivedReadout {
   readonly populationBonusSplit: readonly PopulationBonusSplitReadout[];
   readonly driftGeometry: readonly DriftGeometryReadout[];
   readonly graze: readonly PaddockCleanReadout[];
+  /** Per-herd stocking pressure; empty when no pasture acres are assigned. */
+  readonly stocking: readonly PastureStockingReadout[];
+  /** Total assigned pasture acres across every field. */
+  readonly pastureAcres: number;
+  /** Grazing acres one animal-unit-month carries at sustainable stocking. */
+  readonly acresPerAum: number;
   readonly combustion: readonly CombustionRiskReadout[];
   readonly spikeProbabilityBand: {
     readonly probabilityPct: number;
@@ -737,11 +833,22 @@ function driftGeometryReadout(
   };
 }
 
-function paddockCleanReadout(paddock: {
-  readonly id: string;
-  readonly parasiteLoad?: number;
-  readonly restDays: number;
-}): PaddockCleanReadout {
+function paddockCleanReadout(
+  paddock: {
+    readonly id: string;
+    readonly acres?: number;
+    readonly forageKgHa?: number;
+    readonly parasiteLoad?: number;
+    readonly restDays: number;
+    readonly residualCm?: number;
+    readonly fenceOk?: boolean;
+    readonly waterHeated?: boolean;
+  },
+  context: {
+    readonly tMinC: number;
+    readonly herdByPaddockId: ReadonlyMap<string, string>;
+  },
+): PaddockCleanReadout {
   const load = Math.max(0, paddock.parasiteLoad ?? 0);
   const decayPerDay = PARASITE_DECAY_PER_REST_DAY;
   const daysToClean =
@@ -753,6 +860,19 @@ function paddockCleanReadout(paddock: {
             Math.log(PARASITE_CLEAN_FLOOR / load) / Math.log(decayPerDay),
           ),
         );
+  const fenceOk = paddock.fenceOk ?? true;
+  const waterHeated = paddock.waterHeated === true;
+  const gate = rotationGate({
+    paddockId: paddock.id,
+    restDays: paddock.restDays,
+    fenceOk,
+    waterHeated,
+    tMinC: context.tMinC,
+  });
+  const rotationCode: PaddockRotationCode = gate.ok
+    ? 'READY'
+    : (gate.code ?? 'PASTURE_REST_REQUIRED');
+  const residualCm = paddock.residualCm;
   return {
     paddockId: paddock.id,
     parasiteLoad: load,
@@ -762,7 +882,82 @@ function paddockCleanReadout(paddock: {
     restDaysRequired: PADDOCK_REST_DAYS_REQUIRED,
     basis: `geometric parasite decay at ${decayPerDay} per rest day toward floor ${PARASITE_CLEAN_FLOOR}`,
     enablingTool: 'manage_livestock action=drench',
+    ...(paddock.acres === undefined ? {} : { acres: paddock.acres }),
+    ...(paddock.forageKgHa === undefined
+      ? {}
+      : { forageKgHa: paddock.forageKgHa }),
+    residualCm: residualCm ?? null,
+    residualBand:
+      residualCm === undefined
+        ? 'unknown'
+        : residualCm < RESIDUAL_MIN_CM
+          ? 'low'
+          : 'ok',
+    parasiteBand:
+      daysToClean === 0
+        ? 'clean'
+        : daysToClean <= 7
+          ? 'low'
+          : daysToClean <= PADDOCK_REST_DAYS_REQUIRED
+            ? 'moderate'
+            : 'high',
+    fenceOk,
+    waterHeated,
+    herdId: context.herdByPaddockId.get(paddock.id) ?? null,
+    rotation: {
+      ok: gate.ok,
+      code: rotationCode,
+      restDaysShort: gate.restDaysShort ?? 0,
+    },
   };
+}
+
+function pastureStockingReadouts(
+  state: FarmState,
+  pastureAcres: number,
+): PastureStockingReadout[] {
+  if (pastureAcres <= 0) return [];
+  return state.livestock.flatMap((herd) => {
+    const head = Math.max(0, herd.head);
+    if (head <= 0) return [];
+    const densityHead = Number.isSafeInteger(head) ? head : Math.round(head);
+    const auPerHead = auPerHeadForSpecies(herd.speciesId);
+    const animalUnits = Math.round(densityHead * auPerHead * 1000) / 1000;
+    const densityAuHa = stockingDensityAuHa(
+      {
+        head: densityHead,
+        animalUnitPerHead: auPerHead,
+        dailyForageKgPerAu: 0,
+      },
+      pastureAcres,
+    );
+    const sustainableAuHa = sustainableAuPerHaForSpecies(herd.speciesId);
+    const conditionPenalty = overstockingConditionPenalty(
+      densityAuHa,
+      sustainableAuHa,
+    );
+    const mortalityUplift = overstockingMortalityUplift(
+      densityAuHa,
+      sustainableAuHa,
+    );
+    return [
+      {
+        herdId: herd.id,
+        speciesId: herd.speciesId,
+        head,
+        animalUnits,
+        pastureAcres: Math.round(pastureAcres * 100) / 100,
+        densityAuHa: Math.round(densityAuHa * 1000) / 1000,
+        sustainableAuHa,
+        conditionPenalty: Math.round(conditionPenalty * 1000) / 1000,
+        mortalityUplift: Math.round(mortalityUplift * 1_000_000) / 1_000_000,
+        overstocked: densityAuHa > sustainableAuHa,
+        basis:
+          'animal units over grazeable pasture acres, priced by the shared overstocking band',
+        enablingTool: 'assign_pasture',
+      },
+    ];
+  });
 }
 
 function combustionRiskReadouts(state: FarmState): CombustionRiskReadout[] {
@@ -819,13 +1014,28 @@ export function projectEnvironmentalDerived(
         : [field.coverGrazingPaddock],
     ),
   ];
+  const herdByPaddockId = new Map<string, string>();
+  for (const herd of state.livestock) {
+    if (herd.paddockId !== undefined) {
+      herdByPaddockId.set(herd.paddockId, herd.id);
+    }
+  }
+  const pastureAcres = grazeablePastureAcres(state.fields);
   return {
     nectarWindow,
     vernalization,
     drainageRetention,
     populationBonusSplit,
     driftGeometry,
-    graze: paddocks.map(paddockCleanReadout),
+    graze: paddocks.map((paddock) =>
+      paddockCleanReadout(paddock, {
+        tMinC: weatherView.tMinC,
+        herdByPaddockId,
+      }),
+    ),
+    stocking: pastureStockingReadouts(state, pastureAcres),
+    pastureAcres: Math.round(pastureAcres * 100) / 100,
+    acresPerAum: GRAZING_ACRES_PER_AUM,
     combustion: combustionRiskReadouts(state),
     spikeProbabilityBand: {
       probabilityPct: HEAT_SPIKE_PUBLISHED_PROBABILITY_PCT,
@@ -852,6 +1062,161 @@ export function projectEnvironmentalDerived(
   };
 }
 
+/**
+ * Welfare certification card from the same catalog definition and welfare
+ * report every sale path reads. Purpose: the animals and certification desks
+ * get program terms, covered livestock products, processor outlets, the
+ * enrolled application and bounded per-herd standing without re-deriving any
+ * of them. Absent when the farm has no herds and no enrolled application.
+ */
+export function welfareCertificationView(
+  state: FarmState,
+): WelfareCertificationObservation | undefined {
+  const { clock } = state;
+  const definitionRow = certificationCatalog.certifications.find(
+    (row) => row.category === 'welfare',
+  );
+  if (definitionRow === undefined) return undefined;
+  const application = (
+    state.extendedSystems?.certifications?.applications ?? []
+  ).find((candidate) => candidate.certificationId === definitionRow.id);
+  const herds = farmWelfare(state, clock)
+    .herds.slice(0, SALES_SLICE_LIMIT)
+    .map((report) => ({
+      herdId: report.herdId,
+      speciesId: report.speciesId,
+      score: report.score,
+      band: report.band,
+      meetsStandard: report.meetsMinimumStandard,
+      premiumMultiplier: report.premiumMultiplier,
+      issues: report.issues.slice(0, 4),
+    }));
+  if (herds.length === 0 && application === undefined) return undefined;
+  const definition = definitionRow as Parameters<
+    typeof certificationRecordsComplete
+  >[1];
+  return {
+    certificationId: definitionRow.id,
+    name: definitionRow.name,
+    status:
+      application === undefined
+        ? 'not_enrolled'
+        : certificationStatusFromState(application, clock),
+    premiumPct: definitionRow.premium_pct,
+    feeCentsPerAcre: definitionRow.fee_cents_per_acre,
+    auditChancePct: definitionRow.audit_probability_pct,
+    annualRecordRequirement: definitionRow.annual_record_requirement,
+    transitionYears: definitionRow.transition_years,
+    premiumCarryoverOnly: certificationUnreachableThisRun(definition, clock),
+    activationNote: certificationActivationNote(definition, clock),
+    productIds: [...(definitionRow.product_ids ?? [])],
+    processorOutlets: (marketsCatalog.processors ?? []).map((processor) => ({
+      id: processor.id,
+      name: processor.name,
+    })),
+    recordsComplete:
+      application !== undefined &&
+      certificationRecordsComplete(application, definition, clock),
+    recordCount: application?.recordCount ?? 0,
+    expectedRecords:
+      application === undefined
+        ? 0
+        : certificationExpectedRecords(application, definition, clock),
+    herds,
+  };
+}
+
+/** Dated certification records carried into the grass-fed card. */
+const GRASS_FED_RECORD_SLICE_LIMIT = 12;
+
+/**
+ * Grass-fed certification card from the same catalog definition, grazing
+ * state and enrolment gate every sale path reads. Purpose: the certification
+ * desk gets program terms, covered ruminant products, the enrolled
+ * application's dated records, pasture herds and acreage without
+ * re-deriving coverage or eligibility. Absent when the farm has no grazing
+ * herds, no pasture and no enrolled application.
+ */
+export function grassFedCertificationView(
+  state: FarmState,
+): GrassFedCertificationObservation | undefined {
+  const { clock } = state;
+  const definitionRow = certificationCatalog.certifications.find(
+    (row) => row.category === 'grass_fed',
+  );
+  if (definitionRow === undefined) return undefined;
+  const application = (
+    state.extendedSystems?.certifications?.applications ?? []
+  ).find((candidate) => candidate.certificationId === definitionRow.id);
+  const grazingHerds = state.livestock
+    .filter((herd) => herd.paddockId !== undefined || herd.housing === 'range')
+    .slice(0, SALES_SLICE_LIMIT)
+    .map((herd) => ({
+      herdId: herd.id,
+      speciesId: herd.speciesId,
+      head: herd.head,
+      housing: herd.housing ?? 'confined',
+      paddockId: herd.paddockId ?? null,
+    }));
+  const pastureAcres =
+    Math.round(grazeablePastureAcres(state.fields) * 100) / 100;
+  const paddockCount = (state.paddocks ?? []).length;
+  if (
+    grazingHerds.length === 0 &&
+    pastureAcres <= 0 &&
+    paddockCount === 0 &&
+    application === undefined
+  ) {
+    return undefined;
+  }
+  const definition = definitionRow as Parameters<
+    typeof certificationRecordsComplete
+  >[1];
+  const eligibility = certificationPracticeReady(definition, state);
+  const records = (application?.records ?? [])
+    .slice(-GRASS_FED_RECORD_SLICE_LIMIT)
+    .map((record) => ({
+      herdId: record.herdId ?? null,
+      fieldId: record.fieldId ?? null,
+      kind: record.kind,
+      day: record.day,
+      yearIndex: record.yearIndex,
+    }));
+  return {
+    certificationId: definitionRow.id,
+    name: definitionRow.name,
+    status:
+      application === undefined
+        ? 'not_enrolled'
+        : certificationStatusFromState(application, clock),
+    premiumPct: definitionRow.premium_pct,
+    feeCentsPerAcre: definitionRow.fee_cents_per_acre,
+    auditChancePct: definitionRow.audit_probability_pct,
+    annualRecordRequirement: definitionRow.annual_record_requirement,
+    transitionYears: definitionRow.transition_years,
+    premiumCarryoverOnly: certificationUnreachableThisRun(definition, clock),
+    activationNote: certificationActivationNote(definition, clock),
+    productIds: [...(definitionRow.product_ids ?? [])],
+    recordsComplete:
+      application !== undefined &&
+      certificationRecordsComplete(application, definition, clock),
+    recordCount: application?.recordCount ?? 0,
+    expectedRecords:
+      application === undefined
+        ? 0
+        : certificationExpectedRecords(application, definition, clock),
+    records,
+    grazingHerds,
+    pasture: { pastureAcres, paddockCount },
+    eligibility,
+    notModelled: [
+      'per-animal diet and forage share are not tracked; the claim is farm-level',
+      'grazing bouts are not kept as a season log; a herd keeps only its last graze day and a paddock its rest, residual and parasite state',
+      'a grazing move alone does not corroborate a certification record; file a dated record against completed herd work',
+    ],
+  };
+}
+
 export function buildSalesObservationSlices(
   state: FarmState,
   applyBudget = true,
@@ -872,13 +1237,33 @@ export function buildSalesObservationSlices(
   if (saleable.length > 0) {
     slices.saleableLots = saleable.map((lot) => {
       const quality = readGrainLotQuality(lot);
-      const basePriceCentsPerUnit = market?.pricesCents[lot.productId] ?? 0;
+      const handlingProfile = GRAIN_HANDLING_PROFILES.find(
+        (profile) =>
+          profile.crop_id === lot.productId ||
+          (lot.productId === 'corn_early' && profile.crop_id === 'corn'),
+      );
+      const catalogTestWeight = handlingProfile?.test_weight_lb_per_bu;
+      const typicalTestWeightLbPerBu =
+        catalogTestWeight === null || catalogTestWeight === undefined
+          ? null
+          : (catalogTestWeight.min + catalogTestWeight.max) / 2;
+      // Finished goods settle at the engine register, not the grain market
+      // register: quote the same price the sale ticket will pay.
+      const finishedPriceCentsPerKg = finishedGoodPriceCentsPerKg(
+        lot.productId,
+      );
+      const basePriceCentsPerUnit =
+        finishedPriceCentsPerKg ?? market?.pricesCents[lot.productId] ?? 0;
       const gradeDiscountRate =
-        quality.grade === null ? 0 : canonicalGradeDiscountRate(quality.grade);
+        finishedPriceCentsPerKg !== undefined || quality.grade === null
+          ? 0
+          : canonicalGradeDiscountRate(quality.grade);
+      const quoteMultiplier =
+        finishedPriceCentsPerKg !== undefined ? 1 : elevatorMultiplier;
       const netQuoteCentsPerUnit = Math.max(
         1,
         Math.round(
-          basePriceCentsPerUnit * (1 - gradeDiscountRate) * elevatorMultiplier,
+          basePriceCentsPerUnit * (1 - gradeDiscountRate) * quoteMultiplier,
         ),
       );
       const mycotoxin =
@@ -918,10 +1303,11 @@ export function buildSalesObservationSlices(
         grade: quality.grade,
         basePriceCentsPerUnit,
         gradeDiscountRate,
-        buyerStandingMultiplier: elevatorMultiplier,
+        buyerStandingMultiplier: quoteMultiplier,
         netQuoteCentsPerUnit,
         proteinPct: quality.proteinPct,
         testWeightLbPerBu: quality.testWeightLbPerBu,
+        typicalTestWeightLbPerBu,
         moisturePct: quality.moisturePct,
         phiViolated: quality.phiViolated,
         mycotoxinRiskIndex: mycotoxin,
@@ -977,11 +1363,12 @@ export function buildSalesObservationSlices(
               position.quantityBu *
               direction,
           );
-        const maintenanceFloor = Math.round(
-          position.entryPriceCents *
-            position.quantityBu *
-            FUTURES_MAINTENANCE_MARGIN_RATE,
+        const maintenanceFloor = futuresMaintenanceFloorCents(
+          state,
+          position,
+          markCents,
         );
+        const equityCents = position.marginCents + unrealizedCents;
         return {
           id: position.id,
           cropId: position.crop,
@@ -992,8 +1379,16 @@ export function buildSalesObservationSlices(
           unrealizedCents,
           marginCents: position.marginCents,
           marginAssetCents,
-          marginCallRisk:
-            position.marginCents + unrealizedCents < maintenanceFloor,
+          maintenanceFloorCents: maintenanceFloor,
+          equityCents,
+          marginCallAmountCents: Math.max(0, maintenanceFloor - equityCents),
+          marginCallRisk: equityCents < maintenanceFloor,
+          ...(position.marginCallDeadlineDay === undefined
+            ? {}
+            : { marginCallDeadlineDay: position.marginCallDeadlineDay }),
+          ...(position.marginCallYearIndex === undefined
+            ? {}
+            : { marginCallYearIndex: position.marginCallYearIndex }),
           expiryDay: position.expiryDay,
           expiryYearIndex: position.expiryYearIndex,
           enablingTool: 'buy_futures',
@@ -1024,6 +1419,18 @@ export function buildSalesObservationSlices(
           markPriceCents: mark?.markPriceCents ?? null,
           markValueCents: mark?.markValueCents ?? null,
           status: position.status,
+          ...(position.expiresDay === undefined
+            ? {}
+            : { expiresDay: position.expiresDay }),
+          ...(position.expiresYearIndex === undefined
+            ? {}
+            : { expiresYearIndex: position.expiresYearIndex }),
+          ...(position.pnlCents === undefined
+            ? {}
+            : { pnlCents: position.pnlCents }),
+          ...(position.marginFloorCents === undefined
+            ? {}
+            : { marginFloorCents: position.marginFloorCents }),
           enablingTool: 'settle_option',
         };
       }),
@@ -1203,11 +1610,18 @@ export function buildSalesObservationSlices(
       return {
         id: application.id,
         certificationId: application.certificationId,
+        ...(definition === undefined ? {} : { name: definition.name }),
         status: certificationStatusFromState(application, clock),
         recordCount: application.recordCount,
         expectedRecords,
         recordsComplete,
         cropIds: [...(definition?.crop_ids ?? [])],
+        ...(definition === undefined
+          ? {}
+          : {
+              transitionYears: definition.transition_years,
+              auditChancePct: definition.audit_probability_pct,
+            }),
         feeCentsPerAcre: definition?.fee_cents_per_acre ?? 0,
         premiumPct: definition?.premium_pct ?? 0,
         enablingTool: recordsComplete
@@ -1315,7 +1729,9 @@ export function buildSalesObservationSlices(
         termsMultiplier: applied.termsMultiplier,
         reputationScore: applied.reputationScore,
         deliveryStanding: applied.deliveryStanding,
+        deliveryMissPenaltyCents: applied.deliveryMissPenaltyCents,
         blacklisted: applied.blacklisted,
+        blacklistCause: applied.blacklistCause,
         rawScore: record.score,
         enablingTool: 'get_market_standing',
       };
@@ -1362,9 +1778,9 @@ export function buildSalesObservationSlices(
       id: record.id,
       programId: record.programId,
       status: record.status,
-      creditsIssued: record.creditsIssued ?? 0,
-      settlementQuoteCents: 0,
-      evidenceLogged: 0,
+      ...(record.creditsIssued === undefined
+        ? {}
+        : { creditsIssued: record.creditsIssued }),
       enablingTool: 'settle_ecosystem_credits',
     }));
   if (ecosystemRecords.length > 0) {
@@ -1521,6 +1937,7 @@ export function buildSalesObservationSlices(
       })),
       capacityUnits: summary.elevatorCapacityUnits,
       bookedUnits: summary.elevatorBookedUnits,
+      bookedUnitsByOwner: summary.bookedUnitsByOwner,
       queueDays: Math.max(0, ...slots.map((slot) => slot.day - clock.day)),
       operatingHoursPerDay: ELEVATOR_OPERATING_HOURS_PER_DAY,
       deliverySlots,
@@ -1924,6 +2341,9 @@ function projectWeatherView(
 /** Maximum rows in one asset watch projection (P-05-1). */
 export const MAX_ASSET_WATCH_ROWS = 48;
 
+/** Maximum gate rows in the infrastructure desk projection. */
+export const MAX_GATE_ROWS = 24;
+
 /** Maximum paused work-order ids attached to one asset watch row. */
 export const MAX_ASSET_WATCH_PAUSED_ORDERS = 8;
 
@@ -2230,6 +2650,70 @@ export function projectAssetWatch(state: FarmState): readonly AssetWatchView[] {
     .slice(0, MAX_ASSET_WATCH_ROWS);
 }
 
+/**
+ * Installed automation as one bounded desk slice: per-asset condition,
+ * service, rule binding, rated load, labour effect and last Night outcome,
+ * plus the fleet totals. Sourced from the same automation-assets helpers the
+ * status tool reads, so the card and the tool cannot disagree.
+ */
+export function projectAutomationView(state: FarmState) {
+  const service = automationServiceObservation(state);
+  const bound = boundAssetIdsForRules(state);
+  const installed = state.extendedSystems?.automationAssets?.assets ?? [];
+  const power = state.extendedSystems?.power;
+  const lastNight = state.extendedSystems?.lastAutomationNight;
+  const executions = lastNight?.executions ?? [];
+  return {
+    assets: service.assets.map((asset) => {
+      const profile = AUTOMATION_ASSET_PROFILES[asset.kind];
+      const source = installed.find((item) => item.id === asset.assetId);
+      const execution = executions.find(
+        (item) => item.ruleId === `asset:${asset.assetId}`,
+      );
+      return {
+        assetId: asset.assetId,
+        kind: asset.kind,
+        label: profile?.label ?? asset.kind,
+        conditionPct: asset.conditionPct,
+        serviceDue: asset.serviceDue,
+        wornOut: asset.wornOut,
+        serviceCostCents: asset.serviceCostCents,
+        serviceDueDay: asset.serviceDueDay,
+        powerKw: AUTOMATION_POWER_KW[asset.kind] ?? 0,
+        ruleKind: profile?.ruleKind ?? null,
+        ruleBound: bound.has(asset.assetId),
+        linkedId: source?.linkedId ?? null,
+        hoursSavedPerDay: profile?.hoursSavedPerDay ?? 0,
+        hoursStillRequiredPerDay:
+          profile?.labourHoursStillRequiredPerDay ?? 0,
+        enablingTool: asset.enablingTool,
+        lastRun:
+          execution === undefined
+            ? null
+            : { applied: execution.applied, reason: execution.reason },
+      };
+    }),
+    totalLoadKw: automationLoadKw(state),
+    backupCapacityKw: power?.generatorKw ?? 0,
+    loadWithinBackup: automationLoadWithinBackup(state),
+    labour: automationLabourHoursForState(state),
+    maxAssets: MAX_AUTOMATION_ASSETS,
+    lastNight:
+      lastNight === undefined
+        ? null
+        : {
+            day: lastNight.day,
+            yearIndex: lastNight.yearIndex,
+            executions: lastNight.executions.map((execution) => ({
+              ruleId: execution.ruleId,
+              kind: execution.kind,
+              applied: execution.applied,
+              reason: execution.reason,
+            })),
+          },
+  };
+}
+
 // @lat: [[providers#Cross-cutting provider and observation]]
 function projectInfrastructureView(
   state: FarmState,
@@ -2239,6 +2723,9 @@ function projectInfrastructureView(
 ) {
   const { clock } = state;
   const powerSeam = state.extendedSystems?.power;
+  const infrastructureAssets =
+    state.extendedSystems?.infrastructure?.assets ?? [];
+  const securityControls = state.extendedSystems?.security?.controls ?? [];
   const pausedAutomation = pausedAutomationAssetsForState(state);
   const freezeForecast = winterisationFreezeForecast({
     fields: state.fields,
@@ -2251,6 +2738,7 @@ function projectInfrastructureView(
   return {
     derived: projectEnvironmentalDerived(state, weatherView),
     assetWatch: projectAssetWatch(state),
+    automation: projectAutomationView(state),
     machines: state.machinery.machines.map((machine) => ({
       machineId: machine.machineId,
       coldStartRiskPct: machine.coldStartRiskPct ?? 0,
@@ -2285,15 +2773,54 @@ function projectInfrastructureView(
         ? { enablingTool: 'repair_structure' }
         : {}),
     })),
-    assets: (state.extendedSystems?.infrastructure?.assets ?? []).map(
-      (asset) => ({
-        id: asset.id,
-        kind: asset.kind,
-        conditionPct: asset.conditionPct,
-        dueDay: asset.dueDay,
-        failed: asset.failed === true,
+    assets: infrastructureAssets.map((asset) => ({
+      id: asset.id,
+      kind: asset.kind,
+      conditionPct: asset.conditionPct,
+      dueDay: asset.dueDay,
+      failed: asset.failed === true,
+    })),
+    gates: infrastructureAssets
+      .filter((asset) => asset.kind === 'gate')
+      .slice(0, MAX_GATE_ROWS)
+      .map((asset) => {
+        const failed = asset.failed === true;
+        const siteId = asset.fieldId ?? 'yard';
+        const locksInstalled = securityControls.some(
+          (control) =>
+            control.siteId === siteId &&
+            control.controlId === 'lock' &&
+            control.conditionPct > 0,
+        );
+        return {
+          id: asset.id,
+          conditionPct: asset.conditionPct,
+          dueDay: asset.dueDay,
+          daysUntilDue: Math.max(0, asset.dueDay - state.clock.day),
+          overdueDays: infrastructureOverdueDays(state, asset),
+          failed,
+          servesFieldId: asset.fieldId ?? null,
+          lastInspectedDay: asset.lastInspectedDay ?? null,
+          lastInspectedYearIndex: asset.lastInspectedYearIndex ?? null,
+          lock: { siteId, installed: locksInstalled },
+          access: [
+            {
+              entry: asset.fieldId ?? 'yard',
+              state: failed ? ('blocked' as const) : ('open' as const),
+              reason: failed
+                ? 'gate failed; pasture assignment is blocked and theft exposure rises'
+                : 'gate passable; no access block is recorded',
+            },
+          ],
+        };
       }),
-    ),
+    perimeter: {
+      theftExposureFactor: theftExposureFactor(state),
+      theftDeterrenceFactor: theftDeterrenceFactor(state),
+      gateUpliftPct: Math.round(theftUpliftForKind(state, 'gate') * 100),
+      fenceUpliftPct: Math.round(theftUpliftForKind(state, 'fence') * 100),
+      failedAssetIds: failedPerimeterAssetIds(state),
+    },
     power:
       powerSeam === undefined
         ? null
@@ -3328,9 +3855,7 @@ function projectFieldBlocks(
 }
 
 /** Days (rounded up) covered by a tick countdown; one day is four phases. */
-export function withdrawalDaysRemaining(ticksRemaining: number): number {
-  return Math.ceil(Math.max(0, ticksRemaining) / PHASES_PER_DAY);
-}
+export { withdrawalDaysRemaining };
 
 /**
  * Active treatment withdrawal clocks for one herd, longest remainder first.
@@ -3470,6 +3995,15 @@ export function herdDetailView(herd: HerdObservation): HerdDetailView {
     ...(herd.poultryBatches === undefined
       ? {}
       : { poultryBatches: herd.poultryBatches }),
+    ...(herd.standstill === undefined ? {} : { standstill: herd.standstill }),
+    ...(herd.mineral === undefined ? {} : { mineral: herd.mineral }),
+    ...(herd.ration === undefined ? {} : { ration: herd.ration }),
+    ...(herd.nutrition === undefined ? {} : { nutrition: herd.nutrition }),
+    ...(herd.eggLay === undefined ? {} : { eggLay: herd.eggLay }),
+    ...(herd.flock === undefined ? {} : { flock: herd.flock }),
+    ...(herd.withdrawalClocks === undefined
+      ? {}
+      : { withdrawalClocks: herd.withdrawalClocks }),
   };
 }
 
@@ -3648,6 +4182,9 @@ function projectHerdBlocks(
               coolerWorking: cooler?.working ?? true,
               coolerCapacityCPerTick: cooler?.capacityCPerTick ?? 0,
               dumpShare: bulkTank.dumpShare,
+              tankTargetC: TANK_TEMP_TARGET_C,
+              tankSafeMaxC: TANK_TEMP_SAFE_MAX_C,
+              tankFullDumpC: TANK_TEMP_FULL_DUMP_C,
             };
           })()
         : {}),
@@ -4179,6 +4716,7 @@ export function buildObservationContext(
       };
     })
     .sort((left, right) => compareCodeUnits(left.herdId, right.herdId));
+  const longestWaiting = longestWaitingQueued(state.workOrders, clock.ticks);
   const workOrders = state.workOrders
     .filter((order) => !TERMINAL_WORK_ORDER_STATUSES.has(order.status))
     .map(
@@ -4191,6 +4729,17 @@ export function buildObservationContext(
         pausedReason: order.pausedReason,
         priority: order.priority,
         dueDay: order.dueDay,
+        createdTick: order.createdTick,
+        startedTick: order.startedTick,
+        ...(order.status === 'queued'
+          ? {
+              fairness: {
+                waitTicks: queueWaitTicks(order, clock.ticks),
+                starvationWaitTicks: STARVATION_WAIT_TICKS,
+                longestWaiting: longestWaiting?.id === order.id,
+              },
+            }
+          : {}),
         ...(order.dueYearIndex === undefined
           ? {}
           : { dueYearIndex: order.dueYearIndex }),
@@ -4678,6 +5227,8 @@ export function buildObservationTail(
   };
   const visibleOpportunities = visibleValidatedProfitOpportunities(state);
   const salesView = buildSalesObservationSlices(state);
+  const welfareCertification = welfareCertificationView(state);
+  const grassFedCertification = grassFedCertificationView(state);
   const storageView = grainStorageView(state);
   const flowerEnterpriseView = flowerEnterpriseObservation(state);
   const dairyHerds = state.livestock.filter(
@@ -4727,9 +5278,24 @@ export function buildObservationTail(
             acres: status.acres,
             fingerlings: status.fingerlings,
             daysGrowing: status.daysGrowing,
+            growthDays: status.growthDays,
+            daysPastMaturity: status.daysPastMaturity,
             daysRemaining: status.daysRemaining,
             harvestReady: status.harvestReady,
             healthPct: status.healthPct,
+            survivalPct: status.survivalPct,
+            ration: status.ration,
+            oxygenPct: status.oxygenPct,
+            diseasePressurePct: status.diseasePressurePct,
+            conditionPct: status.conditionPct,
+            waterLPerAcreToday: status.waterLPerAcreToday,
+            waterLToday: status.waterLToday,
+            seasonStartDay: status.seasonStartDay,
+            seasonEndDay: status.seasonEndDay,
+            growthTargetDays: status.growthTargetDays,
+            inSeason: status.inSeason,
+            lateHarvestMortalityEstimatePct:
+              status.lateHarvestMortalityEstimatePct,
           };
         });
   const coop = state.extendedSystems?.coop;
@@ -4978,11 +5544,13 @@ export function buildObservationTail(
       spraying: {
         firstWeek: sprayingFirstWeek,
         weeks: sprayingWeeks,
+        peakWeek: PEAK_WEEK.spraying,
         nextAction: 'spray_field',
       },
       combineHarvest: {
         firstWeek: harvestFirstWeek,
         weeks: harvestWeeks,
+        peakWeek: PEAK_WEEK.combine_harvest,
         nextWeekWithCapacity:
           harvestNext === null ? null : harvestFirstWeek + harvestNext,
         nextAction: 'hire_contractor',
@@ -4990,6 +5558,7 @@ export function buildObservationTail(
       drill: {
         firstWeek: drillFirstWeek,
         weeks: drillWeeks,
+        peakWeek: PEAK_WEEK.drill,
         nextAvailableWeek:
           drillNext === null ? null : drillFirstWeek + drillNext,
         nextAction: 'plant_field',
@@ -4997,6 +5566,7 @@ export function buildObservationTail(
       plant: {
         firstWeek: plantFirstWeek,
         weeks: plantWeeks,
+        peakWeek: PEAK_WEEK.plant,
         nextAvailableWeek:
           plantNext === null ? null : plantFirstWeek + plantNext,
         nextAction: 'plant_field',
@@ -5004,12 +5574,14 @@ export function buildObservationTail(
       till: {
         firstWeek: tillFirstWeek,
         weeks: tillWeeks,
+        peakWeek: PEAK_WEEK.till,
         nextAvailableWeek: tillNext === null ? null : tillFirstWeek + tillNext,
         nextAction: 'hire_contractor',
       },
     },
     contractorScore,
     contractorBand: reputationBand(contractorScore),
+    contractorAllocationFactor: contractorAllocationFactor(contractorScore),
     bookingsRemainingCapacityPct:
       contractorBookings.length === 0
         ? 100
@@ -5046,6 +5618,7 @@ export function buildObservationTail(
       ? undefined
       : {
           lineCount: postharvestSeam.lines.length,
+          maxLines: MAX_POSTHARVEST_LINES,
           processedKgToday: Object.values(
             postharvestSeam.processedKg?.[`${clock.yearIndex}:${clock.day}`] ??
               {},
@@ -5085,6 +5658,9 @@ export function buildObservationTail(
                 shelfLifeDays:
                   graded.gradedShelfLifeDays ??
                   POSTHARVEST_GRADED_SHELF_LIFE_DAYS,
+                quantity: graded.quantity,
+                unit: graded.unit,
+                valueCents: graded.valueCents,
                 spoiled: graded.gradedSpoiled === true,
                 enablingTool:
                   graded.gradedSpoiled === true
@@ -5151,6 +5727,8 @@ export function buildObservationTail(
     crewHired,
     visibleOpportunities,
     salesView,
+    welfareCertification,
+    grassFedCertification,
     flowerEnterpriseView,
     parlourCrew,
     ponds,

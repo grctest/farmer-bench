@@ -92,6 +92,48 @@ export function grazingDaysAvailable(
   return usableKg / dailyNeedKg;
 }
 
+/** Sustainable stocking density (animal units per hectare) by species. */
+export const SUSTAINABLE_AU_PER_HA: Readonly<Record<string, number>> = {
+  beef_cow_calf: 2,
+  dairy_cow: 2,
+  feedlot: 2,
+  sheep: 3,
+  layer: 4,
+  broiler: 4,
+  swine: 3,
+};
+
+/** Sustainable animal-unit density for a species (unknown species: 2). */
+export function sustainableAuPerHaForSpecies(speciesId: string): number {
+  return SUSTAINABLE_AU_PER_HA[speciesId] ?? 2;
+}
+
+/**
+ * Grazeable pasture acres: acres assigned to pasture that still carry standing
+ * forage, falling back to the assigned total when every acre is eaten bare so
+ * a herd cannot escape the overstock penalty by exhausting the grass.
+ */
+export function grazeablePastureAcres(
+  fields: readonly {
+    readonly pastureAcres?: number;
+    readonly forageKgHa?: number;
+  }[],
+): number {
+  const assigned = fields.reduce(
+    (total, field) => total + Math.max(0, field.pastureAcres ?? 0),
+    0,
+  );
+  const grazeable = fields.reduce(
+    (total, field) =>
+      total +
+      ((field.pastureAcres ?? 0) > 0 && (field.forageKgHa ?? 0) > 0
+        ? (field.pastureAcres ?? 0)
+        : 0),
+    0,
+  );
+  return grazeable > 0 ? grazeable : assigned;
+}
+
 /** Stocking density in animal units per hectare. */
 export function stockingDensityAuHa(
   herd: GrazingHerd,

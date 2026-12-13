@@ -565,13 +565,19 @@ function beginForageCut(
   };
 }
 
-/** Advances one curing windrow by a day of real weather. */
-function advanceCuring(
+/** One forecast day used to project a curing windrow. */
+export interface ForageForecastDay {
+  readonly tMaxC: number;
+  readonly tMinC: number;
+  readonly relativeHumidityPct: number;
+  readonly precipMm: number;
+}
+
+/** One day of the curing model: the same drying, rain and quality step the Night pass runs. */
+function cureWindrowDay(
   record: ForageFieldRecord,
-  seed: string,
-  day: number,
+  weather: ForageForecastDay,
 ): ForageFieldRecord {
-  const weather = dailyWeather(seed, day);
   const drying =
     Math.max(0, (weather.tMaxC + weather.tMinC) / 2 - 8) * 0.45 +
     (100 - weather.relativeHumidityPct) * 0.12;
@@ -594,6 +600,99 @@ function advanceCuring(
     qualityPct,
     status: moisturePct <= profile.safeMoistureBandPct[1] ? 'ready' : 'curing',
   };
+}
+
+/** Advances one curing windrow by a day of real weather. */
+function advanceCuring(
+  record: ForageFieldRecord,
+  seed: string,
+  day: number,
+): ForageFieldRecord {
+  return cureWindrowDay(record, dailyWeather(seed, day));
+}
+
+/** One windrow with its moisture band verdict and bale-window estimate. */
+export interface ForageWindrowProjection {
+  readonly fieldId: string;
+  readonly cropId: ForageCropId;
+  readonly status: ForageFieldRecord['status'];
+  readonly moisturePct: number;
+  readonly qualityPct: number;
+  readonly rainHits: number;
+  readonly cutDay: number;
+  readonly cutAcres?: number;
+  readonly daysCuring: number;
+  readonly targetMoisturePct: number;
+  readonly safeMoistureMinPct: number;
+  readonly safeMoistureMaxPct: number;
+  readonly cutMoistureMinPct: number;
+  readonly cutMoistureMaxPct: number;
+  readonly moistureBandReason: string;
+  readonly cureAdvice: string;
+  /** Estimated days to the safe bale band; null when not dry inside the forecast. */
+  readonly daysToBaleWindow: number | null;
+  readonly rainRiskDays: number;
+  readonly horizonDays: number;
+}
+
+/**
+ * Projects each windrow against the forecast. Purpose: one authority for the
+ * moisture band verdict, cure advice and bale-window estimate shared by the
+ * forage tool status and the dashboard observation. Owner: forage domain.
+ */
+export function projectForageWindrows(
+  records: readonly ForageFieldRecord[],
+  forecast: readonly ForageForecastDay[],
+  todayOrdinal: number,
+): readonly ForageWindrowProjection[] {
+  return records.map((record) => {
+    const profile = FORAGE_CROPS[record.cropId];
+    const [bandMin, bandMax] = profile.safeMoistureBandPct;
+    const moistureBandReason =
+      record.moisturePct > bandMax
+        ? `above the ${bandMin}-${bandMax}% safe band; keep curing`
+        : record.moisturePct < bandMin
+          ? `below the ${bandMin}-${bandMax}% safe band; over-dry`
+          : `inside the ${bandMin}-${bandMax}% safe band`;
+    let daysToBaleWindow: number | null = record.status === 'ready' ? 0 : null;
+    if (record.status === 'curing') {
+      let probe = record;
+      for (const [offset, day] of forecast.entries()) {
+        probe = cureWindrowDay(probe, day);
+        if (probe.status === 'ready') {
+          daysToBaleWindow = offset + 1;
+          break;
+        }
+      }
+    }
+    return {
+      fieldId: record.fieldId,
+      cropId: record.cropId,
+      status: record.status,
+      moisturePct: record.moisturePct,
+      qualityPct: record.qualityPct,
+      rainHits: record.rainHits,
+      cutDay: record.cutDay,
+      ...(record.cutAcres === undefined ? {} : { cutAcres: record.cutAcres }),
+      daysCuring: Math.max(
+        0,
+        todayOrdinal - (record.cutYearIndex * 365 + record.cutDay),
+      ),
+      targetMoisturePct: profile.targetMoisturePct,
+      safeMoistureMinPct: bandMin,
+      safeMoistureMaxPct: bandMax,
+      cutMoistureMinPct: profile.cutMoistureBandPct[0],
+      cutMoistureMaxPct: profile.cutMoistureBandPct[1],
+      moistureBandReason,
+      cureAdvice:
+        record.status === 'ready'
+          ? `ready to bale at ${record.moisturePct}% (safe band ${bandMin}-${bandMax}%)`
+          : `cure to ${bandMin}-${bandMax}% (${moistureBandReason}); rain raises moisture and lowers quality`,
+      daysToBaleWindow,
+      rainRiskDays: forecast.filter((day) => day.precipMm > 1).length,
+      horizonDays: forecast.length,
+    };
+  });
 }
 
 function applyForageBudgetClosure(

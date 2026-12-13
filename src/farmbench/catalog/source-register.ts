@@ -1503,7 +1503,7 @@ export const SOURCE_REGISTER: readonly SourceRecord[] = [
     confidence: 'low',
     unit: 'fraction; cents/acre; days',
     edition: 'catalog review (2026-11-26); no field efficacy trial supplied',
-    applicableRange: 'corn rootworm releases, central Iowa',
+    applicableRange: 'gray leaf spot releases on corn, central Iowa',
     testId: 'biofixes-provisional-provenance',
     owner: 'beneficials',
   },

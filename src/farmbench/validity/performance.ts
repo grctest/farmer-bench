@@ -676,6 +676,52 @@ export function comparePerformanceProfileStrict(
   return { pass: failures.length === 0, failures };
 }
 
+/** One label's measured percentiles beside its committed p95 baseline. */
+export interface PerformanceBaselineRow {
+  readonly label: string;
+  readonly p50Ms: number;
+  readonly p95Ms: number;
+  readonly baselineP95Ms: number | null;
+  readonly limitMs: number | null;
+  readonly deltaMs: number | null;
+  readonly unit: 'ms';
+  readonly state: 'within' | 'exceeded' | 'no-baseline';
+}
+
+/** Builds the per-label baseline rows the profile gate prints. */
+export function performanceBaselineRows(
+  profile: PerformanceProfile,
+  baseline: PerformanceProfileBaseline = PERFORMANCE_BASELINE,
+): readonly PerformanceBaselineRow[] {
+  return profile.samples.map((sample) => {
+    const expected = baseline.expectedP95Ms[sample.label];
+    if (expected === undefined) {
+      return {
+        label: sample.label,
+        p50Ms: sample.p50Ms,
+        p95Ms: sample.p95Ms,
+        baselineP95Ms: null,
+        limitMs: null,
+        deltaMs: null,
+        unit: 'ms' as const,
+        state: 'no-baseline' as const,
+      };
+    }
+    const limitMs = Math.ceil(expected * baseline.toleranceMultiplier);
+    return {
+      label: sample.label,
+      p50Ms: sample.p50Ms,
+      p95Ms: sample.p95Ms,
+      baselineP95Ms: expected,
+      limitMs,
+      deltaMs: sample.p95Ms - expected,
+      unit: 'ms' as const,
+      state:
+        sample.p95Ms > limitMs ? ('exceeded' as const) : ('within' as const),
+    };
+  });
+}
+
 export interface PerformanceProfileGateOptions {
   readonly strict?: boolean;
 }

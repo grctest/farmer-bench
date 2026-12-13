@@ -423,6 +423,9 @@ export type ToolStatus = 'ok' | 'queued' | 'partial' | 'rejected' | 'error';
 const INFORMATIONAL_TOOL_RESULT_CODES: ReadonlySet<string> = new Set([
   'BUNK_OK',
   'CALIBRATION_STATUS',
+  // The dose committed (inventory debited, deaths, vet bill, withdrawal), but
+  // the outcome is a poisoning, not a plain success.
+  'COPPER_TOXICITY',
   'LIEN_RELEASED',
   'MOVEMENT_OK',
   'RESERVE_ALERT',

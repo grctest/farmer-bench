@@ -1,8 +1,9 @@
 import { describe, expect, test } from 'bun:test';
-import type { SaleableLotView } from '../src/game/desk-views.ts';
+import type { ElevatorView, SaleableLotView } from '../src/game/desk-views.ts';
 import {
   DELIVERY_ACTION,
   deliveryStage,
+  destinationBoard,
   haulEstimate,
 } from '../src/game/haul-plan.ts';
 
@@ -60,5 +61,86 @@ describe('haul plan', () => {
       estimate.rows.find((row) => row.label === 'Handling'),
     ).toBeUndefined();
     expect(estimate.dryingOffer).toContain('$3.00');
+  });
+});
+
+const elevator: ElevatorView = {
+  slots: [
+    {
+      slotId: 'SLOT-0-012',
+      elevatorId: 'shared',
+      day: 12,
+      capacityUnits: 5000,
+      bookedUnits: 5000,
+      farmBookedUnits: 0,
+      availableUnits: 0,
+    },
+    {
+      slotId: 'SLOT-0-010',
+      elevatorId: 'shared',
+      day: 10,
+      capacityUnits: 5000,
+      bookedUnits: 1000,
+      farmBookedUnits: 500,
+      availableUnits: 3500,
+    },
+    {
+      slotId: 'SLOT-0-011',
+      elevatorId: 'shared',
+      day: 11,
+      capacityUnits: 5000,
+      bookedUnits: 4800,
+      farmBookedUnits: 0,
+      availableUnits: 200,
+    },
+  ],
+  capacityUnits: 15_000,
+  bookedUnits: 10_800,
+  queueDays: 2,
+  handlingCentsPerBu: 3,
+  freightCentsPerKm: 185,
+  queueCostCentsPerHour: 4_500,
+};
+
+describe('destination board', () => {
+  test('reads the published elevator slots into status rows', () => {
+    const board = destinationBoard(elevator);
+    expect(board.capacityUnits).toBe(15_000);
+    expect(board.availableUnits).toBe(3_700);
+    expect(board.fillPct).toBe(75);
+    expect(board.capacityWords).toContain('11,300 of 15,000 bu committed');
+    expect(board.capacityWords).toContain('3,700 bu free');
+    expect(board.queueDays).toBe(2);
+    expect(board.handlingCentsPerBu).toBe(3);
+    expect(board.rows.map((row) => row.day)).toEqual([10, 11, 12]);
+    expect(board.rows.map((row) => row.status)).toEqual([
+      'open',
+      'nearly-full',
+      'full',
+    ]);
+    expect(board.rows.map((row) => row.statusLabel)).toEqual([
+      'Open',
+      'Nearly full',
+      'Full today',
+    ]);
+    expect(board.rows[1]?.availableUnits).toBe(200);
+  });
+
+  test('names the matrix fields it cannot publish instead of guessing them', () => {
+    const board = destinationBoard(elevator);
+    const fields = board.notPublished.map((entry) => entry.field);
+    expect(fields).toContain('Destination net estimates');
+    expect(fields).toContain('Per-buyer receiving capacity');
+    expect(fields).toContain('Buyer distance and terms');
+    for (const entry of board.notPublished) {
+      expect(entry.reason.length).toBeGreaterThan(0);
+    }
+  });
+
+  test('an absent elevator slice still reports what is missing', () => {
+    const board = destinationBoard(undefined);
+    expect(board.rows).toEqual([]);
+    expect(board.capacityUnits).toBeUndefined();
+    expect(board.notPublished.length).toBeGreaterThan(0);
   });
 });

@@ -9,6 +9,7 @@ import { mixingWarning } from '@/game/lot-quality';
 import type { GameActionView } from '@/game/types';
 import { initialWizard, wizardReducer } from '@/game/wizard';
 import { money } from '@/lib/format';
+import { DestinationBoard } from './destination-board';
 
 export function HaulSettleWizard({
   context,
@@ -166,6 +167,7 @@ export function HaulSettleWizard({
               ))}
             </ul>
           )}
+          <DestinationBoard context={context} maxRows={3} />
         </div>
       ) : (
         <div className="space-y-2">

@@ -7,7 +7,12 @@ type Facts = Readonly<Record<string, Scalar>>;
 
 const COUNTERPARTY_KIND =
   /landlord|coop|processor|regulator|buyer|supplier|community|neighbour|organization|food.?bank|town|broker|elevator/i;
-const COMMUNITY_KEYS = ['reputation', 'regulatorStanding', 'coop'] as const;
+const COMMUNITY_KEYS = [
+  'reputation',
+  'regulatorStanding',
+  'coop',
+  'neighbours',
+] as const;
 const ROW_LIMIT = 40;
 const HISTORY_LIMIT = 12;
 const LOW_STANDING = 35;
@@ -115,6 +120,8 @@ function rowFromFacts(
   };
 }
 
+const GENERIC_KIND = /^(neighbour|neighbor|community|organization|counterparty|record)$/i;
+
 function mergeRows(
   base: CounterpartyRow,
   extra: CounterpartyRow,
@@ -124,9 +131,13 @@ function mergeRows(
   const band = base.band ?? extra.band;
   const reputationScore = base.reputationScore ?? extra.reputationScore;
   const blacklisted = base.blacklisted ?? extra.blacklisted;
+  const kind =
+    GENERIC_KIND.test(base.kind) && !GENERIC_KIND.test(extra.kind)
+      ? extra.kind
+      : base.kind;
   return {
     id: base.id,
-    kind: base.kind,
+    kind,
     ...(role === undefined ? {} : { role }),
     ...(standing === undefined ? {} : { standing }),
     ...(band === undefined ? {} : { band }),
@@ -148,7 +159,9 @@ function communityRow(key: string, facts: Facts): CounterpartyRow {
       /(^|\.)(id|counterpartyId|organizationId|coopId|regulatorId|landlordId|buyerId|supplierId)$/i,
     ) ?? `community:${key}`;
   const kind = firstString(facts, /(^|\.)(kind|type)$/i) ?? 'community';
-  const role = firstString(facts, /(^|\.)(role|relationship)$/i) ?? key;
+  const role =
+    firstString(facts, /(^|\.)(role|relationship)$/i) ??
+    (key === 'neighbours' ? kind : key);
   const row = rowFromFacts(id, kind, role, facts);
   const score = firstNumber(facts, /score/i);
   if (key === 'regulatorStanding' && row.standing === undefined) {
@@ -334,12 +347,13 @@ function valueText(key: string, value: Scalar): string {
   return String(value);
 }
 
+/** One band vocabulary for every surface, matching the engine's community bands. */
 export function bandFor(score: number): string {
-  if (score >= 85) return 'trusted';
-  if (score >= 65) return 'good';
+  if (score >= 85) return 'ally';
+  if (score >= 65) return 'friendly';
   if (score >= 35) return 'neutral';
-  if (score >= 15) return 'watch';
-  return 'blacklisted';
+  if (score >= 15) return 'strained';
+  return 'hostile';
 }
 
 function scoreTone(score: number | undefined): PlanTone {

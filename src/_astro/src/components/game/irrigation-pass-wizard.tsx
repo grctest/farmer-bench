@@ -12,7 +12,10 @@ import {
   capacityStatus,
   droughtBand,
   irrigationEstimate,
+  irrigationSettlement,
   stageWindow,
+  waterServiceView,
+  waterSourceOptions,
   waterSources,
   winterisation,
 } from '@/game/water-plan';
@@ -121,6 +124,13 @@ export function IrrigationPassWizard({
   const fieldRow = fieldRecord(context.fields, fieldId);
   const budget = asRecord(fieldRow['waterBudget']);
   const stage = stageWindow(fieldRow);
+  const service = waterServiceView(context.fields).find(
+    (row) => row.fieldId === fieldId,
+  );
+  const sourceOptions = waterSourceOptions(context.fields);
+  // The engine already probed its own gate with a 1 mm pass; a published
+  // rejection is a hard blocker, so the wizard must not submit into it.
+  const waterBlocked = service?.nextRejectionCode !== undefined;
   const pivotPct = numberIn(fieldRow, /pivot.*uniform/i);
   const wellLpm =
     typeof budget['wellCapacityLpm'] === 'number'
@@ -151,6 +161,33 @@ export function IrrigationPassWizard({
   const season = capacityStatus(context.records);
   const drought = droughtBand(context.fields);
   const winter = winterisation(context.records);
+  // Settled irrigation and per-zone soil water are engine values: the receipt
+  // repeats them, it never re-derives a pass outcome.
+  const settlement =
+    fieldId === undefined
+      ? undefined
+      : irrigationSettlement(context.fields).find(
+          (row) => row.fieldId === fieldId,
+        );
+  const zoneRows = (Array.isArray(fieldRow['zones']) ? fieldRow['zones'] : [])
+    .map(asRecord)
+    .flatMap((zone) => {
+      const id = typeof zone['id'] === 'string' ? zone['id'] : undefined;
+      const acres =
+        typeof zone['acres'] === 'number' && Number.isFinite(zone['acres'])
+          ? zone['acres']
+          : undefined;
+      if (id === undefined || acres === undefined) return [];
+      return [
+        {
+          id,
+          acres,
+          ...(typeof zone['soilWaterMm'] === 'number'
+            ? { soilWaterMm: zone['soilWaterMm'] }
+            : {}),
+        },
+      ];
+    });
   const winterView = asRecord(
     asRecord(context.desks?.infrastructure)['winterisation'],
   );
@@ -177,6 +214,13 @@ export function IrrigationPassWizard({
   );
   const bestAction =
     irrigationActions.find((entry) => entry.available) ?? irrigationActions[0];
+  const enablingAction =
+    service?.enablingTool === undefined
+      ? undefined
+      : actions.find(
+          (entry) =>
+            entry.toolName === service.enablingTool && entry.available,
+        );
   const machineOk = bestAction?.available === true;
   const rightOk =
     season.limitMl !== undefined &&
@@ -291,6 +335,55 @@ export function IrrigationPassWizard({
           value: fieldText,
           tone: fieldOk ? 'success' : 'warning',
         },
+        {
+          label: 'Water service',
+          value:
+            service === undefined
+              ? 'Not published - no service block for this field'
+              : [
+                  service.kind,
+                  service.sourceId,
+                  service.flowPerHour === undefined
+                    ? undefined
+                    : `${service.flowPerHour.toLocaleString()} L/h`,
+                  service.tariffCentsPerUnit === undefined
+                    ? undefined
+                    : `${service.tariffCentsPerUnit}¢/${service.tariffUnit ?? 'unit'}`,
+                  service.reliabilityPct === undefined
+                    ? undefined
+                    : `${service.reliabilityPct}% reliable`,
+                  service.status,
+                ]
+                  .filter((part): part is string => part !== undefined)
+                  .join(' · '),
+          tone:
+            service === undefined
+              ? 'muted'
+              : service.status === 'blocked'
+                ? 'danger'
+                : service.status === 'curtailed'
+                  ? 'warning'
+                  : 'success',
+        },
+        ...(service?.nextRejectionCode === undefined
+          ? []
+          : [
+              {
+                label: 'Engine gate',
+                value: `${service.nextRejectionCode} - ${service.nextRejectionReason ?? 'no reason published'}`,
+                tone: 'danger' as const,
+              },
+            ]),
+        ...(service?.curtailmentRightPct === undefined ||
+        service.curtailmentRightPct <= 0
+          ? []
+          : [
+              {
+                label: 'Curtailment',
+                value: `${service.curtailmentRightPct}% of the right${service.curtailmentAdvisoryRisk === undefined ? '' : ` · risk ${service.curtailmentAdvisoryRisk}`}`,
+                tone: 'warning' as const,
+              },
+            ]),
         { label: 'Depth', value: `${mm} mm` },
         {
           label: 'Acres',
@@ -326,6 +419,45 @@ export function IrrigationPassWizard({
       footer={
         <div className="space-y-1.5">
           {budgetStrip}
+          <div className="space-y-0.5 rounded border px-2 py-1">
+            <p className="text-[10px] uppercase tracking-wide text-muted-foreground">
+              Settled receipt
+            </p>
+            {settlement === undefined || settlement.events === 0 ? (
+              <p className="text-[11px] text-muted-foreground">
+                No settled pass for this field this crop year.
+              </p>
+            ) : (
+              <>
+                <p className="tabular-nums">
+                  Settled this year: {settlement.volumeMl} ML ·{' '}
+                  {settlement.energyKwh} kWh · {money(settlement.costCents)}{' '}
+                  across {settlement.events} pass
+                  {settlement.events === 1 ? '' : 'es'}
+                </p>
+                {settlement.lastDay === undefined ? null : (
+                  <p className="text-[11px] text-muted-foreground">
+                    Last pass on day {settlement.lastDay}
+                    {settlement.lastWastedMm === undefined
+                      ? ''
+                      : ` · ${settlement.lastWastedMm} mm could not be retained`}
+                  </p>
+                )}
+              </>
+            )}
+            {zoneRows.length === 0 ? null : (
+              <ul className="text-[11px] text-muted-foreground">
+                {zoneRows.map((zone) => (
+                  <li key={zone.id} className="tabular-nums">
+                    <span className="font-mono">{zone.id}</span>: soil water{' '}
+                    {zone.soilWaterMm === undefined
+                      ? 'Not published'
+                      : `${zone.soilWaterMm} mm`}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
           {drought.pctOfNormal === undefined ? null : (
             <MetricGauge
               label={`Drought · ${drought.source ?? 'reported'}`}
@@ -343,6 +475,39 @@ export function IrrigationPassWizard({
               {warning.text}
             </p>
           ))}
+          {waterBlocked ? (
+            <div
+              role="alert"
+              className="rounded border border-destructive/40 bg-destructive/10 p-1.5 text-destructive"
+            >
+              <p className="font-medium">
+                The engine refuses this pass: {service?.nextRejectionCode}
+              </p>
+              <p>
+                {service?.nextRejectionReason ??
+                  'The water gate refused this order; check the water desk.'}
+              </p>
+              {enablingAction === undefined ? (
+                service?.enablingTool === undefined ? null : (
+                  <p className="mt-0.5">
+                    Next step: {service.enablingTool} (not offered in this
+                    phase).
+                  </p>
+                )
+              ) : (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="mt-1"
+                  onClick={() =>
+                    onOpenAction(enablingAction.id, undefined, fieldId)
+                  }
+                >
+                  {enablingAction.label}
+                </Button>
+              )}
+            </div>
+          ) : null}
         </div>
       }
     />
@@ -360,7 +525,9 @@ export function IrrigationPassWizard({
       stage={state.stage}
       onNext={() => dispatch('next')}
       onBack={() => dispatch('back')}
-      {...(bestAction === undefined ? {} : { onConfirm: confirm })}
+      {...(bestAction === undefined || waterBlocked
+        ? {}
+        : { onConfirm: confirm })}
       onClose={onClose}
       canNext={
         state.step === 0
@@ -402,7 +569,11 @@ export function IrrigationPassWizard({
                       )}
                       {entry.soilWaterMm === undefined ? null : (
                         <span className="text-muted-foreground">
-                          soil {entry.soilWaterMm} mm
+                          soil {entry.soilWaterMm}
+                          {numberIn(row, /field.?capacity/i) === undefined
+                            ? ''
+                            : ` / ${numberIn(row, /field.?capacity/i)}`}{' '}
+                          mm
                         </span>
                       )}
                       {pivot === undefined ? null : (
@@ -452,6 +623,70 @@ export function IrrigationPassWizard({
                 );
               }}
             />
+          </div>
+          <div className="space-y-1">
+            <p className={LABEL}>Per-zone depth</p>
+            {zoneRows.length === 0 ? (
+              <p className="text-xs text-muted-foreground">
+                No zone rows published for this field; the pass covers the whole
+                field.
+              </p>
+            ) : (
+              <>
+                <table className="w-full text-xs tabular-nums">
+                  <thead>
+                    <tr className="border-b text-left text-muted-foreground">
+                      <th scope="col" className="py-0.5 font-medium">
+                        Zone
+                      </th>
+                      <th scope="col" className="py-0.5 text-right font-medium">
+                        Acres
+                      </th>
+                      <th scope="col" className="py-0.5 text-right font-medium">
+                        Share
+                      </th>
+                      <th scope="col" className="py-0.5 text-right font-medium">
+                        At {mm} mm
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {zoneRows.map((zone) => {
+                      const litres = irrigationEstimate({
+                        mm,
+                        acres: zone.acres,
+                      }).litres;
+                      return (
+                        <tr key={zone.id} className="border-b border-border/50">
+                          <th
+                            scope="row"
+                            className="py-0.5 text-left font-normal"
+                          >
+                            <span className="font-mono">{zone.id}</span>
+                          </th>
+                          <td className="py-0.5 text-right">{zone.acres}</td>
+                          <td className="py-0.5 text-right">
+                            {field === undefined || field.acres <= 0
+                              ? 'Not published'
+                              : `${Math.round((zone.acres / field.acres) * 100)}%`}
+                          </td>
+                          <td className="py-0.5 text-right">
+                            {litres === undefined
+                              ? 'Not published'
+                              : `${Math.round(litres).toLocaleString()} L`}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+                <p className="text-[11px] text-muted-foreground">
+                  Depth is uniform across zones; the engine may settle less
+                  where a zone cannot retain it. Zone acres need not sum to the
+                  field - the remainder is headland.
+                </p>
+              </>
+            )}
           </div>
           <div className="space-y-1">
             <p className={LABEL}>Source</p>
@@ -507,6 +742,75 @@ export function IrrigationPassWizard({
                 )}
               </div>
             )}
+            {stage.windowDays === undefined ? null : (
+              <p className="text-[11px] text-muted-foreground">
+                Days left in window: Not published - the engine reports the
+                window length, not its closing day.
+              </p>
+            )}
+          </div>
+          <div className="space-y-1">
+            <p className={LABEL}>Source comparison</p>
+            {sourceOptions.length === 0 ? (
+              <p className="text-xs text-muted-foreground">
+                Not published - no catalog source is reported for this field.
+              </p>
+            ) : (
+              <table className="w-full text-xs tabular-nums">
+                <thead>
+                  <tr className="border-b text-left text-muted-foreground">
+                    <th scope="col" className="py-0.5 font-medium">
+                      Source
+                    </th>
+                    <th scope="col" className="py-0.5 text-right font-medium">
+                      Flow
+                    </th>
+                    <th scope="col" className="py-0.5 text-right font-medium">
+                      Tariff
+                    </th>
+                    <th scope="col" className="py-0.5 text-right font-medium">
+                      Reliability
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {sourceOptions.map((option) => (
+                    <tr key={option.id} className="border-b border-border/50">
+                      <th scope="row" className="py-0.5 text-left font-normal">
+                        <span className="font-mono">{option.id}</span>
+                        <span className="ml-1 text-muted-foreground">
+                          {option.sourceType}
+                        </span>
+                        {option.recommended === true ? (
+                          <Badge variant="secondary" className="ml-1">
+                            Recommended
+                          </Badge>
+                        ) : null}
+                      </th>
+                      <td className="py-0.5 text-right">
+                        {option.reliableFlowLpm === undefined
+                          ? 'Not published'
+                          : `${option.reliableFlowLpm.toLocaleString()} LPM`}
+                      </td>
+                      <td className="py-0.5 text-right">
+                        {option.costCentsPerMl === undefined
+                          ? 'Not published'
+                          : `${option.costCentsPerMl}¢/ML`}
+                      </td>
+                      <td className="py-0.5 text-right">
+                        {option.reliabilityPct === undefined
+                          ? 'Not published'
+                          : `${option.reliabilityPct}%`}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+            <p className="text-[11px] text-muted-foreground">
+              Flow and tariff are drought-adjusted by the engine; a lower flow
+              is the same source under a deeper drought cut.
+            </p>
           </div>
           {pivotPct === undefined ? null : (
             <MetricGauge
@@ -517,6 +821,60 @@ export function IrrigationPassWizard({
               }
             />
           )}
+          <div className="space-y-1">
+            <p className={LABEL}>Engine water service</p>
+            {service === undefined ? (
+              <p className="text-xs text-muted-foreground">
+                Not published - no service block for this field.
+              </p>
+            ) : (
+              <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                <Badge variant="outline">{service.kind}</Badge>
+                <span className="font-mono">{service.sourceId}</span>
+                {service.flowPerHour === undefined ? null : (
+                  <span className="tabular-nums text-muted-foreground">
+                    {service.flowPerHour.toLocaleString()} L/h
+                  </span>
+                )}
+                {service.tariffCentsPerUnit === undefined ? null : (
+                  <span className="tabular-nums text-muted-foreground">
+                    {service.tariffCentsPerUnit}¢/{service.tariffUnit ?? 'unit'}
+                  </span>
+                )}
+                {service.reliabilityPct === undefined ? null : (
+                  <span className="tabular-nums text-muted-foreground">
+                    {service.reliabilityPct}% reliable
+                  </span>
+                )}
+                <Badge
+                  variant={
+                    service.status === 'blocked'
+                      ? 'destructive'
+                      : service.status === 'curtailed'
+                        ? 'secondary'
+                        : 'outline'
+                  }
+                  className="ml-auto"
+                >
+                  {service.status ?? 'status not published'}
+                </Badge>
+              </div>
+            )}
+            {service?.nextRejectionCode === undefined ? null : (
+              <p className="text-xs text-destructive">
+                {service.nextRejectionCode}:{' '}
+                {service.nextRejectionReason ?? 'no reason published'}
+              </p>
+            )}
+            {service?.basis === undefined ? null : (
+              <p className="text-[11px] text-muted-foreground">
+                {service.basis}
+                {service.settlementInput === false
+                  ? ' · advisory only, the pass still settles in the engine'
+                  : ''}
+              </p>
+            )}
+          </div>
         </div>
       ) : (
         <div className="space-y-1">

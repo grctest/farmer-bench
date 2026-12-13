@@ -344,6 +344,178 @@ export function phStatus(fields: readonly unknown[]): PhStatus {
   };
 }
 
+export interface NutrientSufficiencyRead {
+  readonly uptakeFraction?: number;
+  /** The engine's own word: deficient, adequate, excessive or pH limited. */
+  readonly status?: string;
+  readonly actualKgHa?: number;
+  readonly potentialKgHa?: number;
+}
+
+export interface NutrientAdviceView {
+  readonly id: string;
+  readonly soilNitrogenLbAc?: number;
+  readonly soilPhosphorusLbAc?: number;
+  readonly soilPotassiumLbAc?: number;
+  readonly soilPh?: number;
+  readonly limeNeutralPh?: number;
+  readonly phBand?: NutrientBand;
+  readonly nitrogen?: NutrientSufficiencyRead;
+  readonly phosphorus?: NutrientSufficiencyRead;
+  readonly potassium?: NutrientSufficiencyRead;
+  readonly limitingNutrient?: string;
+  readonly nutrientQuality?: number;
+  readonly phQuality?: number;
+  readonly mrtn?: {
+    readonly previousCropId: string;
+    readonly lowLbAc: number;
+    readonly highLbAc: number;
+    readonly rateLbAc: number;
+  };
+  readonly credits?: {
+    readonly residueLbAc?: number;
+    readonly coverLbAc?: number;
+    readonly legumeLbAc?: number;
+    readonly organicMatterLbAc?: number;
+    readonly totalLbAc?: number;
+  };
+}
+
+function finiteNumber(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value)
+    ? value
+    : undefined;
+}
+
+function sufficiencyRead(row: unknown): NutrientSufficiencyRead | undefined {
+  const record = asRecord(row);
+  if (Object.keys(record).length === 0) return undefined;
+  const uptakeFraction = finiteNumber(record['uptakeFraction']);
+  const status =
+    typeof record['status'] === 'string' ? record['status'] : undefined;
+  const actualKgHa = finiteNumber(record['actualUptakeKgHa']);
+  const potentialKgHa = finiteNumber(record['potentialUptakeKgHa']);
+  if (
+    uptakeFraction === undefined &&
+    status === undefined &&
+    actualKgHa === undefined &&
+    potentialKgHa === undefined
+  ) {
+    return undefined;
+  }
+  return {
+    ...(uptakeFraction === undefined ? {} : { uptakeFraction }),
+    ...(status === undefined ? {} : { status }),
+    ...(actualKgHa === undefined ? {} : { actualKgHa }),
+    ...(potentialKgHa === undefined ? {} : { potentialKgHa }),
+  };
+}
+
+/**
+ * Per-field nutrient advisory published by the engine: soil N/P/K in lb/ac,
+ * the sufficiency word per nutrient, the calibrated corn MRTN band and the
+ * rotation/soil N credits. Only published members are kept; nothing is
+ * back-filled from a plausible default.
+ */
+export function nutrientAdviceViews(
+  fields: readonly unknown[],
+): NutrientAdviceView[] {
+  const rows: NutrientAdviceView[] = [];
+  fields.forEach((raw, index) => {
+    const record = asRecord(raw);
+    const advice = asRecord(record['nutrientAdvice']);
+    if (Object.keys(advice).length === 0) return;
+    const idValue = record['fieldId'] ?? record['field_id'] ?? record['id'];
+    const id =
+      typeof idValue === 'string' && idValue.length > 0
+        ? idValue
+        : `field-${index + 1}`;
+    const sufficiency = asRecord(advice['sufficiency']);
+    const mrtn = asRecord(advice['mrtn']);
+    const credits = asRecord(advice['credits']);
+    const band = asRecord(advice['phOptimalBand']);
+    const bandLow = finiteNumber(band['min']);
+    const bandHigh = finiteNumber(band['max']);
+    const soilNitrogenLbAc = finiteNumber(advice['soilNitrogenLbPerAcre']);
+    const soilPhosphorusLbAc = finiteNumber(advice['soilPhosphorusLbPerAcre']);
+    const soilPotassiumLbAc = finiteNumber(advice['soilPotassiumLbPerAcre']);
+    const soilPh = finiteNumber(advice['soilPh']);
+    const limeNeutralPh = finiteNumber(advice['limeNeutralPh']);
+    const limitingNutrient =
+      typeof sufficiency['limitingNutrient'] === 'string'
+        ? sufficiency['limitingNutrient']
+        : undefined;
+    const nutrientQuality = finiteNumber(sufficiency['nutrientQuality']);
+    const phQuality = finiteNumber(sufficiency['phQuality']);
+    const mrtnLow = finiteNumber(mrtn['minimumRateLbNPerAcre']);
+    const mrtnHigh = finiteNumber(mrtn['maximumRateLbNPerAcre']);
+    const mrtnRate = finiteNumber(mrtn['mrtnRateLbNPerAcre']);
+    const previousCropId =
+      typeof mrtn['previousCropId'] === 'string'
+        ? mrtn['previousCropId']
+        : undefined;
+    const residueLbAc = finiteNumber(credits['residueLbPerAcre']);
+    const coverLbAc = finiteNumber(credits['coverLbPerAcre']);
+    const legumeLbAc = finiteNumber(credits['legumeLbPerAcre']);
+    const organicMatterLbAc = finiteNumber(credits['organicMatterLbPerAcre']);
+    const totalLbAc = finiteNumber(credits['totalLbPerAcre']);
+    rows.push({
+      id,
+      ...(soilNitrogenLbAc === undefined ? {} : { soilNitrogenLbAc }),
+      ...(soilPhosphorusLbAc === undefined ? {} : { soilPhosphorusLbAc }),
+      ...(soilPotassiumLbAc === undefined ? {} : { soilPotassiumLbAc }),
+      ...(soilPh === undefined ? {} : { soilPh }),
+      ...(limeNeutralPh === undefined ? {} : { limeNeutralPh }),
+      ...(bandLow === undefined || bandHigh === undefined
+        ? {}
+        : {
+            phBand: {
+              low: Math.min(bandLow, bandHigh),
+              high: Math.max(bandLow, bandHigh),
+            },
+          }),
+      ...(() => {
+        const nitrogen = sufficiencyRead(sufficiency['nitrogen']);
+        const phosphorus = sufficiencyRead(sufficiency['phosphorus']);
+        const potassium = sufficiencyRead(sufficiency['potassium']);
+        return {
+          ...(nitrogen === undefined ? {} : { nitrogen }),
+          ...(phosphorus === undefined ? {} : { phosphorus }),
+          ...(potassium === undefined ? {} : { potassium }),
+        };
+      })(),
+      ...(limitingNutrient === undefined ? {} : { limitingNutrient }),
+      ...(nutrientQuality === undefined ? {} : { nutrientQuality }),
+      ...(phQuality === undefined ? {} : { phQuality }),
+      ...(mrtnLow === undefined ||
+      mrtnHigh === undefined ||
+      mrtnRate === undefined ||
+      previousCropId === undefined
+        ? {}
+        : {
+            mrtn: {
+              previousCropId,
+              lowLbAc: Math.min(mrtnLow, mrtnHigh),
+              highLbAc: Math.max(mrtnLow, mrtnHigh),
+              rateLbAc: mrtnRate,
+            },
+          }),
+      ...(credits === undefined || Object.keys(credits).length === 0
+        ? {}
+        : {
+            credits: {
+              ...(residueLbAc === undefined ? {} : { residueLbAc }),
+              ...(coverLbAc === undefined ? {} : { coverLbAc }),
+              ...(legumeLbAc === undefined ? {} : { legumeLbAc }),
+              ...(organicMatterLbAc === undefined ? {} : { organicMatterLbAc }),
+              ...(totalLbAc === undefined ? {} : { totalLbAc }),
+            },
+          }),
+    });
+  });
+  return rows;
+}
+
 export interface AmendmentSlots {
   readonly used?: number;
   readonly cap?: number;
@@ -401,6 +573,282 @@ export function amendmentSlots(
       ? {}
       : { text: `${used} of ${cap} slots` }),
   };
+}
+
+export interface AmendmentRecordView {
+  readonly id: string;
+  readonly amendmentId: string;
+  readonly name?: string;
+  readonly uptakeFactor?: number;
+  readonly waterHoldingUplift?: number;
+  readonly nitrogenCreditKgHa?: number;
+  readonly appliedYearIndex: number;
+  readonly appliedDay: number;
+  readonly durationDays: number;
+  readonly elapsedDays: number;
+  readonly remainingDays: number;
+  readonly active: boolean;
+  readonly overApplicationPenaltyCents?: number;
+}
+
+export interface AmendmentCatalogEntry {
+  readonly id: string;
+  readonly name: string;
+  readonly costCentsPerAcre: number;
+  readonly uptakeFactor: number;
+  readonly waterHoldingUplift: number;
+  readonly nitrogenCreditKgHa: number;
+  readonly persistenceDays: number;
+  /** Plain phrase ranking this product on the published numbers only. */
+  readonly bestFor: string;
+}
+
+export interface AmendmentProfileView {
+  readonly fieldId: string;
+  readonly records: readonly AmendmentRecordView[];
+  readonly slotsUsed?: number;
+  readonly slotsCap?: number;
+  readonly uptakeFactor?: number;
+  readonly uptakeCap?: number;
+  readonly waterFactor?: number;
+  readonly nitrogenCreditKgHa?: number;
+  readonly maxActivePerId?: number;
+  readonly penaltyCentsPerAcre?: number;
+  readonly profiles: readonly AmendmentCatalogEntry[];
+}
+
+function bestForPhrase(
+  entry: {
+    readonly uptakeFactor: number;
+    readonly waterHoldingUplift: number;
+    readonly nitrogenCreditKgHa: number;
+    readonly persistenceDays: number;
+  },
+  catalog: readonly {
+    readonly uptakeFactor: number;
+    readonly waterHoldingUplift: number;
+    readonly nitrogenCreditKgHa: number;
+    readonly persistenceDays: number;
+  }[],
+): string {
+  const max = (pick: (row: (typeof catalog)[number]) => number): number =>
+    Math.max(...catalog.map(pick));
+  const min = (pick: (row: (typeof catalog)[number]) => number): number =>
+    Math.min(...catalog.map(pick));
+  const parts: string[] = [];
+  const maxUptake = max((row) => row.uptakeFactor);
+  if (entry.uptakeFactor === maxUptake) {
+    parts.push(`Best uptake +${Math.round((maxUptake - 1) * 100)}%`);
+  }
+  const maxWater = max((row) => row.waterHoldingUplift);
+  if (entry.waterHoldingUplift === maxWater && maxWater > 0) {
+    parts.push(`Best water holding +${Math.round(maxWater * 100)}%`);
+  }
+  const maxN = max((row) => row.nitrogenCreditKgHa);
+  if (entry.nitrogenCreditKgHa === maxN && maxN > 0) {
+    parts.push(`N credit ${maxN} kg/ha`);
+  }
+  if (entry.persistenceDays === min((row) => row.persistenceDays)) {
+    parts.push(`Shortest commitment ${entry.persistenceDays} d`);
+  } else if (entry.persistenceDays === max((row) => row.persistenceDays)) {
+    parts.push(`Longest persistence ${entry.persistenceDays} d`);
+  }
+  return parts.length === 0 ? 'Balanced profile' : parts.join(' · ');
+}
+
+/**
+ * Amendment drawer rows from the engine's `amendmentProfile` field slice.
+ * Every number is copied; a field without the slice is omitted rather than
+ * shown with a plausible default.
+ */
+export function amendmentProfileViews(
+  fields: readonly unknown[],
+): AmendmentProfileView[] {
+  const rows: AmendmentProfileView[] = [];
+  fields.forEach((raw, index) => {
+    const record = asRecord(raw);
+    const profile = asRecord(record['amendmentProfile']);
+    if (Object.keys(profile).length === 0) return;
+    const idValue = record['fieldId'] ?? record['field_id'] ?? record['id'];
+    const fieldId =
+      typeof idValue === 'string' && idValue.length > 0
+        ? idValue
+        : `field-${index + 1}`;
+    const records: AmendmentRecordView[] = [];
+    for (const entry of Array.isArray(profile['records'])
+      ? profile['records']
+      : []) {
+      const row = asRecord(entry);
+      const id = typeof row['id'] === 'string' ? row['id'] : undefined;
+      const amendmentId =
+        typeof row['amendmentId'] === 'string' ? row['amendmentId'] : undefined;
+      const appliedYearIndex = finiteNumber(row['appliedYearIndex']);
+      const appliedDay = finiteNumber(row['appliedDay']);
+      const durationDays = finiteNumber(row['durationDays']);
+      const elapsedDays = finiteNumber(row['elapsedDays']);
+      const remainingDays = finiteNumber(row['remainingDays']);
+      if (
+        id === undefined ||
+        amendmentId === undefined ||
+        appliedYearIndex === undefined ||
+        appliedDay === undefined ||
+        durationDays === undefined ||
+        elapsedDays === undefined ||
+        remainingDays === undefined
+      ) {
+        continue;
+      }
+      const name = typeof row['name'] === 'string' ? row['name'] : undefined;
+      const uptakeFactor = finiteNumber(row['uptakeFactor']);
+      const waterHoldingUplift = finiteNumber(row['waterHoldingUplift']);
+      const nitrogenCreditKgHa = finiteNumber(row['nitrogenCreditKgHa']);
+      const penalty = finiteNumber(row['overApplicationPenaltyCents']);
+      records.push({
+        id,
+        amendmentId,
+        ...(name === undefined ? {} : { name }),
+        ...(uptakeFactor === undefined ? {} : { uptakeFactor }),
+        ...(waterHoldingUplift === undefined ? {} : { waterHoldingUplift }),
+        ...(nitrogenCreditKgHa === undefined ? {} : { nitrogenCreditKgHa }),
+        appliedYearIndex,
+        appliedDay,
+        durationDays,
+        elapsedDays,
+        remainingDays,
+        active: row['active'] === true,
+        ...(penalty === undefined
+          ? {}
+          : { overApplicationPenaltyCents: penalty }),
+      });
+    }
+    const catalog = (
+      Array.isArray(profile['profiles']) ? profile['profiles'] : []
+    ).flatMap((entry): Omit<AmendmentCatalogEntry, 'bestFor'>[] => {
+      const row = asRecord(entry);
+      const id = typeof row['id'] === 'string' ? row['id'] : undefined;
+      const name = typeof row['name'] === 'string' ? row['name'] : undefined;
+      const costCentsPerAcre = finiteNumber(row['costCentsPerAcre']);
+      const uptakeFactor = finiteNumber(row['uptakeFactor']);
+      const waterHoldingUplift = finiteNumber(row['waterHoldingUplift']);
+      const nitrogenCreditKgHa = finiteNumber(row['nitrogenCreditKgHa']);
+      const persistenceDays = finiteNumber(row['persistenceDays']);
+      if (
+        id === undefined ||
+        name === undefined ||
+        costCentsPerAcre === undefined ||
+        uptakeFactor === undefined ||
+        waterHoldingUplift === undefined ||
+        nitrogenCreditKgHa === undefined ||
+        persistenceDays === undefined
+      ) {
+        return [];
+      }
+      return [
+        {
+          id,
+          name,
+          costCentsPerAcre,
+          uptakeFactor,
+          waterHoldingUplift,
+          nitrogenCreditKgHa,
+          persistenceDays,
+        },
+      ];
+    });
+    rows.push({
+      fieldId,
+      records,
+      ...(finiteNumber(profile['slotsUsed']) === undefined
+        ? {}
+        : { slotsUsed: finiteNumber(profile['slotsUsed']) }),
+      ...(finiteNumber(profile['slotsCap']) === undefined
+        ? {}
+        : { slotsCap: finiteNumber(profile['slotsCap']) }),
+      ...(finiteNumber(profile['uptakeFactor']) === undefined
+        ? {}
+        : { uptakeFactor: finiteNumber(profile['uptakeFactor']) }),
+      ...(finiteNumber(profile['uptakeCap']) === undefined
+        ? {}
+        : { uptakeCap: finiteNumber(profile['uptakeCap']) }),
+      ...(finiteNumber(profile['waterFactor']) === undefined
+        ? {}
+        : { waterFactor: finiteNumber(profile['waterFactor']) }),
+      ...(finiteNumber(profile['nitrogenCreditKgHa']) === undefined
+        ? {}
+        : { nitrogenCreditKgHa: finiteNumber(profile['nitrogenCreditKgHa']) }),
+      ...(finiteNumber(profile['maxActivePerId']) === undefined
+        ? {}
+        : { maxActivePerId: finiteNumber(profile['maxActivePerId']) }),
+      ...(finiteNumber(profile['penaltyCentsPerAcre']) === undefined
+        ? {}
+        : {
+            penaltyCentsPerAcre: finiteNumber(profile['penaltyCentsPerAcre']),
+          }),
+      profiles: catalog.map((entry) => ({
+        ...entry,
+        bestFor: bestForPhrase(entry, catalog),
+      })),
+    });
+  });
+  return rows;
+}
+
+export interface VarietyView {
+  readonly cropId: string;
+  readonly id: string;
+  readonly name: string;
+  readonly maturityOffsetDays: number;
+  readonly yieldPotentialPct: number;
+  readonly diseaseResistancePct: number;
+  readonly seedCostPremiumPct: number;
+}
+
+/**
+ * Variety rows the crop catalog publishes: traits and the seed-cost premium,
+ * grouped back to their crop. No rank or winner is invented here.
+ */
+export function varietyCatalog(crops: readonly unknown[]): VarietyView[] {
+  const rows: VarietyView[] = [];
+  for (const raw of crops) {
+    const crop = asRecord(raw);
+    const cropId =
+      typeof crop['cropId'] === 'string' ? crop['cropId'] : undefined;
+    if (cropId === undefined) continue;
+    for (const entry of Array.isArray(crop['varieties'])
+      ? crop['varieties']
+      : []) {
+      const variety = asRecord(entry);
+      const id = typeof variety['id'] === 'string' ? variety['id'] : undefined;
+      const name =
+        typeof variety['name'] === 'string' ? variety['name'] : undefined;
+      const maturityOffsetDays = finiteNumber(variety['maturityOffsetDays']);
+      const yieldPotentialPct = finiteNumber(variety['yieldPotentialPct']);
+      const diseaseResistancePct = finiteNumber(
+        variety['diseaseResistancePct'],
+      );
+      const seedCostPremiumPct = finiteNumber(variety['seedCostPremiumPct']);
+      if (
+        id === undefined ||
+        name === undefined ||
+        maturityOffsetDays === undefined ||
+        yieldPotentialPct === undefined ||
+        diseaseResistancePct === undefined ||
+        seedCostPremiumPct === undefined
+      ) {
+        continue;
+      }
+      rows.push({
+        cropId,
+        id,
+        name,
+        maturityOffsetDays,
+        yieldPotentialPct,
+        diseaseResistancePct,
+        seedCostPremiumPct,
+      });
+    }
+  }
+  return rows;
 }
 
 export interface SeedLot {

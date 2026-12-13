@@ -23,7 +23,7 @@ import {
   protectionProductLabel,
 } from './application-constraints.ts';
 import type { WinterRiskBand } from './bees.ts';
-import { BENEFICIAL_PROFILES } from './beneficials.ts';
+import { BENEFICIAL_PROFILES, MAX_BENEFICIAL_RELEASES_PER_FIELD } from './beneficials.ts';
 import { getBuyerStanding } from './buyer-standing.ts';
 import type { Phase } from './clock.ts';
 import { communityStandingNavHint } from './community.ts';
@@ -44,9 +44,14 @@ import {
   FORAGE_STORAGE,
   forageCutWindow,
   forageFor,
+  projectForageWindrows,
 } from './forage.ts';
 import { FORAGE_EARLY_PREMIUM, foragePriceFactor } from './harvest.ts';
-import { PUBLISHED_ADVICE_SOURCES } from './info-network.ts';
+import {
+  PUBLISHED_ADVICE_SOURCES,
+  eventOfferReadouts,
+  knowledgeFlagReadouts,
+} from './info-network.ts';
 import { activeAdviceReads } from './info-state.ts';
 import {
   activeSubscriptions,
@@ -68,18 +73,27 @@ import {
   openCovenantBreaches,
   resolveCollateralValueCents,
 } from './lender.ts';
+import { herdWorkFor, vaccineEfficacy } from './herd-work.ts';
 import { assessCopperRisk } from './livestock-nutrition.ts';
 import { totalWeanedHeadPremiumCents } from './livestock-value.ts';
 import { farmWelfare, procedureSaleMultiplier } from './livestock-welfare.ts';
 import {
   dieselQuoteCentsPerL,
+  ELEVATOR_PUMP_PREMIUM_CENTS_PER_L,
+  FUEL_BULK_DISCOUNT_TIERS,
+  FUEL_DELIVERY_FEE_CENTS_PER_L,
   lowFuelReserveObservation,
+  YARD_TANK_CAPACITY_L,
 } from './machinery.ts';
 import {
+  COMPOST_CURE_DAYS,
+  COMPOST_TURNS_REQUIRED,
   daysToFull,
+  MANURE_STORAGE_KINDS,
   manureStorageFor,
   mmpCadenceView,
 } from './manure-storage.ts';
+import { MMP_ANIMAL_UNIT_THRESHOLD } from './manure-management.ts';
 import { pestIncidentAdvisory } from './pests.ts';
 import { poultryNextActions } from './poultry.ts';
 import {
@@ -96,7 +110,14 @@ import {
   dailyWeather,
   FORECAST_ADVISORY_BASIS,
 } from './weather.ts';
-import { WILDLIFE_CONTROLS } from './wildlife.ts';
+import {
+  economicThresholdForSpecies,
+  MAX_WILDLIFE_CONTROLS_PER_FIELD,
+  MAX_WILDLIFE_DAMAGE_SHARE,
+  WILDLIFE_CONTROLS,
+  WILDLIFE_CROP_VALUE_CENTS_PER_ACRE,
+  WILDLIFE_PROFILES,
+} from './wildlife.ts';
 
 /** Maximum richer profit opportunities projected into one observation. */
 const MAX_OBSERVED_OPPORTUNITIES = 8;
@@ -242,6 +263,7 @@ function v6ObservationViews(state: FarmState, seed?: string) {
     yardDieselL: state.inventory
       .filter((lot) => lot.productId === 'diesel')
       .reduce((sum, lot) => sum + lot.quantity, 0),
+    yardCapacityL: YARD_TANK_CAPACITY_L,
     machines: fuelReserveByMachine,
     lowReserveCount: fuelReserveByMachine.filter((row) => row.lowReserve)
       .length,
@@ -251,6 +273,14 @@ function v6ObservationViews(state: FarmState, seed?: string) {
       supplyShocks: state.supplyShocks,
       market: state.market,
     }),
+    // Delivery pricing is a published ladder, not a hidden formula: the
+    // depot can show the tier a fill would reach before the engine settles it.
+    deliveryFeeCentsPerL: FUEL_DELIVERY_FEE_CENTS_PER_L,
+    elevatorPumpPremiumCentsPerL: ELEVATOR_PUMP_PREMIUM_CENTS_PER_L,
+    bulkTiers: FUEL_BULK_DISCOUNT_TIERS.map((tier) => ({
+      minLitres: tier.minLitres,
+      discountRate: tier.discountRate,
+    })),
     enablingTool: 'refuel',
   };
   const rotation = {
@@ -320,11 +350,13 @@ function v6ObservationViews(state: FarmState, seed?: string) {
   const catalogues = {
     beneficials: Object.values(BENEFICIAL_PROFILES).map((profile) => ({
       id: profile.id,
+      name: profile.name,
       targetPestIds: [...profile.targetPestIds],
       efficacy: profile.efficacy,
       costCentsPerAcre: profile.costCentsPerAcre,
       persistenceDays: profile.persistenceDays,
     })),
+    maxActivePerField: MAX_BENEFICIAL_RELEASES_PER_FIELD,
     enablingTool: 'release_beneficials',
   };
 
@@ -528,7 +560,7 @@ function v6ObservationViews(state: FarmState, seed?: string) {
       procedureSaleMultiplier: procedureSaleMultiplier(procedures, clock.day),
     };
   });
-  const forageForecast = [0, 1, 2].map((offset) =>
+  const forageForecast = [0, 1, 2, 3, 4, 5, 6].map((offset) =>
     dailyWeather(seed ?? 'farmbench', clock.day + offset),
   );
   const forage = {
@@ -544,7 +576,16 @@ function v6ObservationViews(state: FarmState, seed?: string) {
       daysDelayed: 0,
       rainedOn: false,
     }),
+    rainPriceFactor: foragePriceFactor({
+      daysDelayed: 0,
+      rainedOn: true,
+    }),
     cutWindow: forageCutWindow(forageForecast),
+    windrows: projectForageWindrows(
+      forageFor(state)?.fields ?? [],
+      forageForecast,
+      clock.yearIndex * 365 + clock.day,
+    ).filter((windrow) => windrow.status !== 'baled'),
     enablingTool: 'manage_forage',
   };
   const landEnterprise = landEnterpriseStatusView(state);
@@ -600,12 +641,54 @@ function v6ObservationViews(state: FarmState, seed?: string) {
       persistenceDays: control.persistenceDays,
       habituationPerDay: control.habituationPerDay,
     })),
+    // Species profiles, the engine cap and the break-even threshold per
+    // species, so the desk never re-derives a nicer number client-side.
+    species: Object.values(WILDLIFE_PROFILES).map((profile) => ({
+      id: profile.id,
+      name: profile.name,
+      crops: [...profile.crops],
+      peakDay: profile.peakDay,
+      spreadDays: profile.spreadDays,
+      vulnerableFromDay: profile.vulnerableFromDay,
+      vulnerableToDay: profile.vulnerableToDay,
+      damagePerAnimalDay: profile.damagePerAnimalDay,
+      economicThreshold: economicThresholdForSpecies(profile.id),
+    })),
+    maxControlsPerField: MAX_WILDLIFE_CONTROLS_PER_FIELD,
+    maxDamageShare: MAX_WILDLIFE_DAMAGE_SHARE,
+    cropValueCentsPerAcre: WILDLIFE_CROP_VALUE_CENTS_PER_ACRE,
     enablingTool: 'install_wildlife_control',
   };
   const weanedHead = totalWeanedHeadPremiumCents(
     state.livestock,
     state.inventory,
   );
+  // Herd-work sessions, the cold chain and drench resistance are saved in the
+  // herd-work seam but were only reachable through `manage_herd_work`; publish
+  // the bounded read so the Animals desk can show a due session and a warm
+  // fridge without a tool round-trip.
+  const herdWork = herdWorkFor(state);
+  const herdWorkView = {
+    sessions: herdWork.sessions.slice(0, 24).map((session) => ({
+      id: session.id,
+      herdId: session.herdId,
+      kind: session.kind,
+      scheduledYearIndex: session.scheduledYearIndex,
+      scheduledDay: session.scheduledDay,
+      costCents: session.costCents,
+      complete: session.complete,
+      ...(session.completedPhaseKey === undefined
+        ? {}
+        : { completedPhaseKey: session.completedPhaseKey }),
+    })),
+    fridgeTempC: herdWork.fridgeTempC,
+    fridgeExcursions: herdWork.fridgeExcursions,
+    vaccineEfficacy: vaccineEfficacy(state),
+    drenchResistance: Object.entries(herdWork.drenchResistance)
+      .slice(0, 64)
+      .map(([herdId, resistance]) => ({ herdId, resistance })),
+    enablingTool: 'manage_herd_work',
+  };
   return {
     forecast: {
       ...FORECAST_BASIS,
@@ -634,6 +717,7 @@ function v6ObservationViews(state: FarmState, seed?: string) {
     landEnterprise,
     qualityDetail,
     wildlife,
+    herdWork: herdWorkView,
     weanedHeadPremiumCents: weanedHead,
     day: clock.day,
   };
@@ -759,7 +843,7 @@ export function cachedObservation(
   return observation;
 }
 
-import { orgChart } from './delegation.ts';
+import { orgChart, OWNER_SPAN_OF_CONTROL } from './delegation.ts';
 import { ownerHoursForState } from './scheduler/capacity.ts';
 import {
   AUTO_CANCEL_PAUSED_DAYS,
@@ -1005,6 +1089,7 @@ export interface FieldObservation {
   readonly zones?: readonly {
     readonly id: string;
     readonly acres: number;
+    readonly soilWaterMm?: number;
     readonly standStage?: string;
     readonly gddAccrued?: number;
     readonly gddTarget?: number;
@@ -1035,6 +1120,41 @@ export interface FieldObservation {
   readonly activeOrganicNKgHa?: number;
   readonly residueKgHa?: number;
   readonly amendmentCount?: number;
+  /** Amendment drawer slice: dated applications, caps and the product catalog. */
+  readonly amendmentProfile?: {
+    readonly records: readonly {
+      readonly id: string;
+      readonly amendmentId: string;
+      readonly name?: string;
+      readonly uptakeFactor?: number;
+      readonly waterHoldingUplift?: number;
+      readonly nitrogenCreditKgHa?: number;
+      readonly appliedYearIndex: number;
+      readonly appliedDay: number;
+      readonly durationDays: number;
+      readonly elapsedDays: number;
+      readonly remainingDays: number;
+      readonly active: boolean;
+      readonly overApplicationPenaltyCents?: number;
+    }[];
+    readonly slotsUsed: number;
+    readonly slotsCap: number;
+    readonly uptakeFactor: number;
+    readonly uptakeCap: number;
+    readonly waterFactor: number;
+    readonly nitrogenCreditKgHa: number;
+    readonly maxActivePerId: number;
+    readonly penaltyCentsPerAcre: number;
+    readonly profiles: readonly {
+      readonly id: string;
+      readonly name: string;
+      readonly costCentsPerAcre: number;
+      readonly uptakeFactor: number;
+      readonly waterHoldingUplift: number;
+      readonly nitrogenCreditKgHa: number;
+      readonly persistenceDays: number;
+    }[];
+  };
   readonly intercropCompanion?: string;
   readonly soilClass?: string;
   readonly stoneLoad?: number;
@@ -1077,6 +1197,8 @@ export interface FieldObservation {
     readonly horizonYears: number;
     readonly bearsWithinHorizon: boolean;
     readonly cropLoadPct: number;
+    /** Engine target the thin decision is scored against. */
+    readonly targetCropLoadPct: number;
     readonly lastPruneYearIndex: number | null;
     readonly lastThinYearIndex: number | null;
     readonly enablingTool: string;
@@ -1180,6 +1302,20 @@ export interface FieldObservation {
       readonly costCentsPerMl: number;
       readonly recommended: boolean;
     }[];
+    /** Settled irrigation this crop year on this field, from the engine events. */
+    readonly irrigation?: {
+      readonly events: number;
+      readonly volumeMl: number;
+      readonly energyKwh: number;
+      readonly costCents: number;
+      readonly last?: {
+        readonly day: number;
+        readonly volumeMl: number;
+        readonly energyKwh: number;
+        readonly costCents: number;
+        readonly wastedWaterMm?: number;
+      };
+    };
     readonly enablingTool: string;
   };
   /** Water service status: one engine-derived block, read-only (P-05-3). */
@@ -1285,6 +1421,10 @@ export type HerdObservation = Pick<HerdState, 'id' | 'speciesId' | 'head'> &
     readonly coldWetRisk?: boolean;
     readonly coolerWorking?: boolean;
     readonly coolerCapacityCPerTick?: number;
+    /** Engine bulk-tank temperature bands: target, safe max and full dump. */
+    readonly tankTargetC?: number;
+    readonly tankSafeMaxC?: number;
+    readonly tankFullDumpC?: number;
     readonly dumpShare?: number;
     readonly predationRiskBand?: string;
     readonly predationProtectionPct?: number;
@@ -1301,6 +1441,18 @@ export type HerdObservation = Pick<HerdState, 'id' | 'speciesId' | 'head'> &
       readonly band: string;
       readonly premiumMultiplier: number;
       readonly eligible: boolean;
+      /** Component scores behind the band, from the one welfare report. */
+      readonly components?: {
+        readonly space?: number;
+        readonly housing?: number;
+        readonly health?: number;
+        readonly bedding?: number;
+        readonly scc?: number;
+        readonly care?: number;
+        readonly procedure?: number;
+        readonly facility?: number;
+      };
+      readonly issues?: readonly string[];
     };
     readonly genetics?: {
       readonly activeRecords: number;
@@ -1317,6 +1469,63 @@ export type HerdObservation = Pick<HerdState, 'id' | 'speciesId' | 'head'> &
     readonly mineral?: {
       readonly deficiencyFlags: readonly string[];
       readonly copperBand: string;
+      /** Bounded copper safety projection; every value is engine-computed. */
+      readonly copper?: {
+        readonly speciesId: string;
+        readonly sensitive: boolean;
+        readonly toxicMgPerHead: number | null;
+        readonly copperMgPerKg: number;
+        readonly mineralInventoryKg: number;
+        readonly dailyNeedKg: number;
+        readonly doseMgPerHead: number;
+        readonly severityPct: number;
+        readonly marginMgPerHead: number | null;
+        readonly recommendedProductId: string | null;
+        readonly provisional: boolean;
+        readonly note: string;
+        readonly withdrawal: {
+          readonly active: boolean;
+          readonly copperCause: boolean;
+          readonly ticksRemaining: number;
+          readonly daysRemaining: number;
+          readonly untilYearIndex: number;
+          readonly untilDay: number;
+        };
+        readonly saleGate: {
+          readonly allowed: boolean;
+          readonly code: string;
+          readonly attributionCapped: boolean;
+          readonly attributionCapHead: number;
+        };
+      };
+    };
+    /**
+     * Recorded ration readout: completeness against the species card, the
+     * switch clock and feed cover. Present only once a ration is fed.
+     */
+    readonly ration?: {
+      readonly rationId?: string;
+      readonly phase?: string;
+      readonly components: readonly string[];
+      readonly missing: readonly string[];
+      readonly complete: boolean;
+      readonly completeness: number;
+      readonly substituteOnly: boolean;
+      readonly outputMultiplier: number;
+      readonly code?: string;
+      readonly forbidden?: readonly string[];
+      readonly rationOutputDebitPct?: number;
+      readonly bunkCmPerHead?: number;
+      readonly feedDaysRemaining: number;
+      readonly feedValueCentsPerKg: number;
+      readonly switchPenalty?: {
+        readonly active: boolean;
+        readonly daysOnRation: number;
+        readonly daysLeft: number;
+        readonly endsYearIndex: number;
+        readonly endsDay: number;
+        readonly healthPenaltyPerDay: number;
+      };
     };
     readonly withdrawal?: {
       readonly ticksRemaining: number;
@@ -1345,6 +1554,26 @@ export type HerdObservation = Pick<HerdState, 'id' | 'speciesId' | 'head'> &
     readonly standstill?: {
       readonly daysRemaining: number;
       readonly quarantined: boolean;
+    };
+    /** Poultry egg-lay readout; present only for a layer or broiler flock. */
+    readonly eggLay?: {
+      readonly uncollectedEggs: number;
+      readonly layingHead: number;
+      readonly layMultiplier: number;
+      readonly enablingTool: string;
+      readonly enablingId: string;
+      readonly data: {
+        readonly choreId: string;
+        readonly action: string;
+      };
+    };
+    /** Poultry flock program readout; present only for a layer or broiler flock. */
+    readonly flock?: {
+      readonly registered: boolean;
+      readonly photoperiodHours: number;
+      readonly daysToMolt: number | null;
+      readonly moltRecoveryRemaining: number;
+      readonly enablingTool: string;
     };
     /** Present only when herdDecisionProjection contributed advisory fields. */
     readonly advisoryProjection?: AdvisoryProjectionLabel;
@@ -1377,8 +1606,15 @@ export type HerdDetailView = Pick<
   | 'breeding'
   | 'calvingDue'
   | 'withdrawal'
+  | 'withdrawalClocks'
   | 'capacityHead'
   | 'poultryBatches'
+  | 'standstill'
+  | 'mineral'
+  | 'ration'
+  | 'nutrition'
+  | 'eggLay'
+  | 'flock'
 >;
 /** Compact colony-condition view for apiary-only decision making. */
 export interface ApiaryObservation {
@@ -1459,6 +1695,22 @@ export interface PondObservation {
   readonly daysRemaining: number;
   readonly harvestReady: boolean;
   readonly healthPct: number;
+  /** Growth actually accrued from Night ticks, not wall-clock days. */
+  readonly growthDays?: number;
+  readonly daysPastMaturity?: number;
+  readonly survivalPct?: number;
+  readonly ration?: string;
+  readonly oxygenPct?: number;
+  readonly diseasePressurePct?: number;
+  readonly conditionPct?: number;
+  /** Water the pond needs today, per acre and for the whole pond. */
+  readonly waterLPerAcreToday?: number;
+  readonly waterLToday?: number;
+  readonly seasonStartDay?: number;
+  readonly seasonEndDay?: number;
+  readonly growthTargetDays?: number;
+  readonly inSeason?: boolean;
+  readonly lateHarvestMortalityEstimatePct?: number;
   /**
    * Persisted outlet grade from `fishGrade` (A16 readout half). Distinct from
    * the advisory `pond_projection:{id}:grade` observation id; persisted grades
@@ -1597,7 +1849,8 @@ export interface StorageObservation {
     readonly productId: string;
     readonly quantity: number;
     readonly unit: string;
-    readonly storageStructureId: string;
+    /** Absent for a held produce lot, which lives in cool holding, not a bin. */
+    readonly storageStructureId?: string;
     readonly moisturePct?: number | null;
     readonly grade?: string | null;
     readonly storability?: number;
@@ -1668,7 +1921,20 @@ export type WorkOrderObservation = Pick<
   | 'resumeConditions'
   | 'stale'
   | 'dueYearIndex'
+  | 'createdTick'
+  | 'startedTick'
+  | 'committedZones'
 > & {
+  /**
+   * Fairness read for a queued order, from the scheduler's own age function:
+   * how long it has waited, the starvation threshold, and whether it is the
+   * longest-waiting order right now.
+   */
+  readonly fairness?: {
+    readonly waitTicks: number;
+    readonly starvationWaitTicks: number;
+    readonly longestWaiting: boolean;
+  };
   /** Additive zone truth, absent in standard; populated by zoneWorkOrderSlice. */
   readonly zoneId?: string;
   readonly zoneProgress?: Readonly<Record<string, number>>;
@@ -1889,6 +2155,8 @@ export interface SaleableLotObservation {
   readonly netQuoteCentsPerUnit: number;
   readonly proteinPct: number | null;
   readonly testWeightLbPerBu: number | null;
+  /** Catalog typical test weight for this crop, the honest gauge scale. */
+  readonly typicalTestWeightLbPerBu: number | null;
   readonly moisturePct: number | null;
   readonly phiViolated: boolean;
   readonly mycotoxinRiskIndex: number | null;
@@ -1927,6 +2195,8 @@ export interface SalesMarketPositions {
     readonly marginCents: number;
     readonly marginAssetCents: number;
     readonly marginCallRisk: boolean;
+    readonly marginCallDeadlineDay?: number;
+    readonly marginCallYearIndex?: number;
     readonly expiryDay: number;
     readonly expiryYearIndex: number;
     readonly enablingTool: string;
@@ -2020,11 +2290,14 @@ export interface SalesObservation {
     readonly certifications: readonly {
       readonly id: string;
       readonly certificationId: string;
+      readonly name?: string;
       readonly status: string;
       readonly recordCount: number;
       readonly expectedRecords?: number;
       readonly recordsComplete?: boolean;
       readonly cropIds?: readonly string[];
+      readonly transitionYears?: number;
+      readonly auditChancePct?: number;
       readonly feeCentsPerAcre?: number;
       readonly premiumPct?: number;
       readonly enablingTool: string;
@@ -2057,6 +2330,12 @@ export interface SalesObservation {
       readonly score: number;
       readonly band: string;
       readonly priceMultiplier: number;
+      readonly termsMultiplier?: number;
+      readonly reputationScore?: number;
+      readonly deliveryStanding?: number | null;
+      readonly deliveryMissPenaltyCents?: number;
+      readonly blacklisted?: boolean;
+      readonly blacklistCause?: 'band' | 'list' | null;
       readonly enablingTool: string;
     }[];
     readonly feeBands: readonly {
@@ -2079,9 +2358,11 @@ export interface SalesObservation {
       readonly id: string;
       readonly programId: string;
       readonly status: string;
-      readonly creditsIssued: number;
-      readonly settlementQuoteCents: number;
-      readonly evidenceLogged: number;
+      readonly creditsIssued?: number;
+      /** Omitted when the engine has not published a settlement quote. */
+      readonly settlementQuoteCents?: number;
+      /** Omitted when the engine has not published an evidence count. */
+      readonly evidenceLogged?: number;
       readonly enablingTool: string;
     }[];
     readonly verifiedCredits: number;
@@ -2153,6 +2434,12 @@ export interface SalesObservation {
     }[];
     readonly capacityUnits: number;
     readonly bookedUnits: number;
+    /** Per-owner split of the pooled NPC bookings, for an honest contention table. */
+    readonly bookedUnitsByOwner?: readonly {
+      readonly ownerId: string;
+      readonly bookedUnits: number;
+      readonly sharePct: number;
+    }[];
     readonly queueDays: number;
     /** Published receiving hours and catalog delivery slots for spot grain. */
     readonly operatingHoursPerDay?: number;
@@ -2195,6 +2482,91 @@ export interface SalesObservation {
     readonly priceMultiplier: number;
     readonly enablingTool: string;
   };
+}
+
+/**
+ * Welfare certification card: program terms, covered livestock products,
+ * processor outlets, the enrolled application and bounded per-herd standing.
+ * Purpose: one projection for the animals and certification desks, so they
+ * never re-derive welfare or product coverage client-side.
+ */
+export interface WelfareCertificationObservation {
+  readonly certificationId: string;
+  readonly name: string;
+  readonly status: string;
+  readonly premiumPct: number;
+  readonly feeCentsPerAcre: number;
+  readonly auditChancePct: number;
+  readonly annualRecordRequirement: number;
+  readonly transitionYears: number;
+  readonly premiumCarryoverOnly: boolean;
+  readonly activationNote: string;
+  readonly productIds: readonly string[];
+  readonly processorOutlets: readonly {
+    readonly id: string;
+    readonly name: string;
+  }[];
+  readonly recordsComplete: boolean;
+  readonly recordCount: number;
+  readonly expectedRecords: number;
+  readonly herds: readonly {
+    readonly herdId: string;
+    readonly speciesId: string;
+    readonly score: number;
+    readonly band: string;
+    readonly meetsStandard: boolean;
+    readonly premiumMultiplier: number;
+    readonly issues: readonly string[];
+  }[];
+}
+
+/**
+ * Grass-fed certification card: program terms, covered ruminant products, the
+ * enrolled application's dated records and the pasture herds the claim stands
+ * on. Purpose: one projection for the certification desk, so it never
+ * re-derives coverage or eligibility client-side.
+ */
+export interface GrassFedCertificationObservation {
+  readonly certificationId: string;
+  readonly name: string;
+  readonly status: string;
+  readonly premiumPct: number;
+  readonly feeCentsPerAcre: number;
+  readonly auditChancePct: number;
+  readonly annualRecordRequirement: number;
+  readonly transitionYears: number;
+  readonly premiumCarryoverOnly: boolean;
+  readonly activationNote: string;
+  readonly productIds: readonly string[];
+  readonly recordsComplete: boolean;
+  readonly recordCount: number;
+  readonly expectedRecords: number;
+  /** Dated records filed against the application, most recent last, bounded. */
+  readonly records: readonly {
+    readonly herdId: string | null;
+    readonly fieldId: string | null;
+    readonly kind: string;
+    readonly day: number;
+    readonly yearIndex: number;
+  }[];
+  /** Herds on pasture: range housing or a persisted paddock assignment. */
+  readonly grazingHerds: readonly {
+    readonly herdId: string;
+    readonly speciesId: string;
+    readonly head: number;
+    readonly housing: string;
+    readonly paddockId: string | null;
+  }[];
+  readonly pasture: {
+    readonly pastureAcres: number;
+    readonly paddockCount: number;
+  };
+  readonly eligibility: {
+    readonly ready: boolean;
+    readonly reason: string | null;
+  };
+  /** Claim limits the engine does not model, stated instead of implied. */
+  readonly notModelled: readonly string[];
 }
 
 /** One persisted source-to-output processing link, for mint/consume checks. */
@@ -2264,6 +2636,10 @@ export interface Observation {
   readonly opportunities?: readonly OpportunityObservation[];
   /** Per-persona sales/valuation decision slices derived from live seams. */
   readonly sales?: SalesObservation;
+  /** Welfare certification card with product scope, outlets and herd panel. */
+  readonly welfareCertification?: WelfareCertificationObservation;
+  /** Grass-fed certification card with product scope, records and pasture. */
+  readonly grassFedCertification?: GrassFedCertificationObservation;
   /** Consolidated dairy parlour and crew readiness view. */
   readonly parlourCrew?: readonly {
     readonly herdId: string;
@@ -2391,10 +2767,25 @@ export interface Observation {
      * buildObservation always populates it.
      */
     readonly navCents?: number;
+    /** Emergency micro-credit terms, distress reason and open loans. */
+    readonly emergencyLoan?: EmergencyMicroCreditObservation;
   };
   readonly fields: readonly FieldObservation[];
   readonly herds: readonly HerdObservation[];
   readonly poultryNextActions?: ReturnType<typeof poultryNextActions>;
+  /** Species-specific chores due now, with the capped projection. */
+  readonly speciesChoreView?: {
+    readonly due: number;
+    readonly chores: readonly {
+      readonly id: string;
+      readonly choreId: string;
+      readonly message: string;
+      readonly severity: 'low' | 'medium' | 'high';
+      readonly requires: string;
+      readonly enablingTool: string;
+      readonly dueDay: number;
+    }[];
+  };
   readonly perennialPayback?: readonly AlertObservation[];
   /** Colony-condition slices; present only when an apiary exists. */
   readonly apiary?: readonly ApiaryObservation[];
@@ -2455,6 +2846,37 @@ export interface Observation {
       readonly durationDays: number;
       readonly coveredSourceIds: readonly string[];
       readonly enablingTool: string;
+    }[];
+    /** Held knowledge flags with their source event and published effect. */
+    readonly knowledgeFlags: readonly {
+      readonly flagId: string;
+      readonly sourceEventId: string | null;
+      readonly reduction: number | null;
+      readonly appliesTo: 'advice-fidelity';
+      readonly expiresAt: null;
+      readonly enablingTool: string;
+    }[];
+    /** Published event calendar with the held-flag attendance state. */
+    readonly eventOffers: readonly {
+      readonly eventId: string;
+      readonly phase: string;
+      readonly ownerHours: number;
+      readonly feeCents: number;
+      readonly flagId: string | null;
+      readonly flagReduction: number | null;
+      readonly alreadyAttended: boolean;
+      readonly enablingTool: string;
+    }[];
+    /** Published advisor terms: accuracy, bias, price, lag and hours. */
+    readonly adviceSources: readonly {
+      readonly id: string;
+      readonly kind: string;
+      readonly accuracy: number;
+      readonly bias: number;
+      readonly costCents: number;
+      readonly lagDays: number;
+      readonly ownerHours: number;
+      readonly sellsRecommendation: boolean;
     }[];
     readonly adviceReads: readonly {
       readonly id: string;
@@ -2526,11 +2948,14 @@ export interface Observation {
   readonly catalogues?: {
     readonly beneficials: readonly {
       readonly id: string;
+      readonly name: string;
       readonly targetPestIds: readonly string[];
       readonly efficacy: number;
       readonly costCentsPerAcre: number;
       readonly persistenceDays: number;
     }[];
+    /** Active-release cap per field, from MAX_BENEFICIAL_RELEASES_PER_FIELD. */
+    readonly maxActivePerField?: number;
     readonly enablingTool?: string;
   };
   /** Wildlife control catalogue: costs, targets and efficacy from WILDLIFE_CONTROLS. */
@@ -2544,6 +2969,20 @@ export interface Observation {
       readonly persistenceDays: number;
       readonly habituationPerDay: number;
     }[];
+    readonly species?: readonly {
+      readonly id: string;
+      readonly name: string;
+      readonly crops: readonly string[];
+      readonly peakDay: number;
+      readonly spreadDays: number;
+      readonly vulnerableFromDay: number;
+      readonly vulnerableToDay: number;
+      readonly damagePerAnimalDay: number;
+      readonly economicThreshold: number;
+    }[];
+    readonly maxControlsPerField?: number;
+    readonly maxDamageShare?: number;
+    readonly cropValueCentsPerAcre?: number;
     readonly enablingTool?: string;
   };
   /** Diversified-enterprise counts; present only when the seam exists. */
@@ -2653,6 +3092,38 @@ export interface Observation {
       readonly cause: string | null;
       readonly enablingTool?: string | undefined;
     }[];
+    /**
+     * Gate rows for the Security desk: condition, inspection clock, served
+     * scope, site lock state and the access entries the engine gates today.
+     */
+    readonly gates: readonly {
+      readonly id: string;
+      readonly conditionPct: number;
+      readonly dueDay: number;
+      readonly daysUntilDue: number;
+      readonly overdueDays: number;
+      readonly failed: boolean;
+      readonly servesFieldId: string | null;
+      readonly lastInspectedDay: number | null;
+      readonly lastInspectedYearIndex: number | null;
+      readonly lock: {
+        readonly siteId: string;
+        readonly installed: boolean;
+      };
+      readonly access: readonly {
+        readonly entry: string;
+        readonly state: 'open' | 'locked' | 'blocked';
+        readonly reason: string;
+      }[];
+    }[];
+    /** Perimeter theft read shared by the gate card and the security desk. */
+    readonly perimeter: {
+      readonly theftExposureFactor: number;
+      readonly theftDeterrenceFactor: number;
+      readonly gateUpliftPct: number;
+      readonly fenceUpliftPct: number;
+      readonly failedAssetIds: readonly string[];
+    };
     readonly power: {
       readonly gridUp: boolean;
       readonly cause?: string;
@@ -2804,6 +3275,8 @@ export interface Observation {
     };
     readonly contractorScore?: number;
     readonly contractorBand?: string;
+    /** Published 0.8-1.2x pool multiplier for the standing score. */
+    readonly contractorAllocationFactor?: number;
     readonly bookingsRemainingCapacityPct?: number;
     readonly npcContractorCapacityPct: number;
   };
@@ -2838,13 +3311,7 @@ export interface Observation {
     readonly directReports?: number;
   };
   /** Present when value-added processing state exists; never synthesized. */
-  readonly valueAdded?: {
-    readonly hasLines: boolean;
-    readonly lineCount: number;
-    readonly batchCount: number;
-    readonly batchesInFlight: number;
-    readonly spoiledBatches: number;
-  };
+  readonly valueAdded?: ReturnType<typeof valueAddedObservation>;
   readonly tax?: {
     readonly incomeCents: number;
     readonly taxDueCents: number;
@@ -2853,13 +3320,48 @@ export interface Observation {
     readonly filedThisYear: boolean;
     readonly extensionThisYear: boolean;
   };
+  /** Labour penalty disclosure and reserve from the Night markers. */
+  readonly labourComplianceView?: {
+    readonly assessedPenaltyCents: number;
+    readonly lastPenaltyNight: { readonly yearIndex: number; readonly day: number } | null;
+    readonly penaltyNoticeCount: number;
+    readonly unfiledMarkers: readonly string[];
+    readonly enablingTool: string;
+    readonly freshAsOfDay: number;
+  };
+  readonly labourReserveView?: {
+    readonly onCallHead: number;
+    readonly bondCents: number;
+    readonly lastDraw: { readonly yearIndex: number; readonly day: number } | null;
+    readonly configured: boolean;
+    readonly enablingTool: string;
+    readonly freshAsOfDay: number;
+  };
   readonly protected?: {
     readonly structureCount: number;
     readonly coveredFieldIds: readonly string[];
   };
   readonly postharvest?: {
     readonly lineCount: number;
+    readonly maxLines: number;
     readonly processedKgToday: number;
+    readonly lines?: readonly {
+      readonly id: string;
+      readonly kind: string;
+      readonly capacityKgPerDay: number;
+      readonly remainingKg: number;
+    }[];
+    readonly gradedLots?: readonly {
+      readonly lotId: string;
+      readonly grade: string | null;
+      readonly ageDays: number;
+      readonly shelfLifeDays: number;
+      readonly quantity?: number;
+      readonly unit?: string;
+      readonly valueCents?: number;
+      readonly spoiled: boolean;
+      readonly enablingTool: string;
+    }[];
   };
   readonly transplants?: {
     readonly batchCount: number;
@@ -2940,6 +3442,10 @@ export interface ObservationDelta {
 }
 
 import { fishGrade } from './animal-enterprises.ts';
+import {
+  type EmergencyMicroCreditObservation,
+  emergencyMicroCreditObservation,
+} from './credit.ts';
 import { honeyLotHoldUntilTick, lotSourceHerdIds } from './food-safety.ts';
 import {
   adviceConfidenceLabel,
@@ -3082,19 +3588,64 @@ export interface ManureReadinessObservation {
     readonly annualUpdateOverdue: boolean;
     readonly overduePenaltyCents: number;
     readonly recordCount: number;
+    readonly thresholdAu: number;
     readonly enablingTool?: string;
   };
+  readonly storageKinds: readonly {
+    readonly kind: string;
+    readonly label: string;
+    readonly overflowFineCents: number;
+  }[];
   readonly storage: readonly {
     readonly id: string;
+    readonly kind: string;
+    readonly label: string;
+    readonly capacityKg: number;
+    readonly levelKg: number;
     readonly fillPct: number;
+    readonly freeboardKg: number;
     readonly daysToFull: number;
+    readonly overflowFineCents: number;
+    readonly conditionPct: number;
     readonly enablingTool?: string;
   }[];
+  readonly windrows: readonly {
+    readonly id: string;
+    readonly facilityId: string;
+    readonly feedstockKg: number;
+    readonly finishedKg: number;
+    readonly turnCount: number;
+    readonly temperatureC: number;
+    readonly cured: boolean;
+    readonly stage: 'turning' | 'curing' | 'ready';
+    readonly ageDays: number;
+    readonly cureTargetDays: number;
+    readonly lastTurnDay: number;
+    readonly lastTurnYearIndex?: number;
+  }[];
+  readonly massLedger?: {
+    readonly filledKg: number;
+    readonly appliedKg: number;
+    readonly hauledKg: number;
+    readonly windrowFeedKg: number;
+    readonly clampLossKg: number;
+  };
   readonly applications: readonly {
     readonly id: string;
     readonly fieldId: string;
+    readonly herdId: string;
     readonly yearIndex: number;
     readonly day: number;
+    readonly manureKg: number;
+    readonly acres: number;
+    readonly applicationMethod: string;
+    readonly appliedNitrogenLb: number;
+    readonly phosphorusP2o5Lb: number;
+    readonly potassiumK2oLb: number;
+    readonly efficacyFactor?: number;
+    readonly setbackBreach?: boolean;
+    readonly setbackWarnings?: readonly string[];
+    readonly enablingTool?: string;
   }[];
 }
 
@@ -3241,6 +3792,7 @@ function manureReadinessObservation(
   const applicationTool = validateRegisteredToolReference(
     'get_manure_applications',
   );
+  const now = state.clock.yearIndex * 365 + state.clock.day;
   return {
     mmp: {
       planFiled: cadence.planFiled,
@@ -3248,21 +3800,78 @@ function manureReadinessObservation(
       annualUpdateOverdue: cadence.annualUpdateOverdue,
       overduePenaltyCents: cadence.overduePenaltyCents,
       recordCount: records.length,
+      thresholdAu: MMP_ANIMAL_UNIT_THRESHOLD,
       ...(mmpTool.ok ? { enablingTool: mmpTool.tool } : {}),
     },
+    storageKinds: Object.entries(MANURE_STORAGE_KINDS).map(
+      ([kind, entry]) => ({
+        kind,
+        label: entry.label,
+        overflowFineCents: entry.overflowFineCents,
+      }),
+    ),
     storage: (storage?.facilities ?? []).map((facility) => ({
       id: facility.id,
+      kind: facility.kind,
+      label: MANURE_STORAGE_KINDS[facility.kind].label,
+      capacityKg: facility.capacityKg,
+      levelKg: facility.levelKg,
       fillPct: Math.round(
         (facility.levelKg / Math.max(1, facility.capacityKg)) * 100,
       ),
+      freeboardKg: Math.max(0, facility.capacityKg - facility.levelKg),
       daysToFull: daysToFull(state, facility.id),
+      overflowFineCents: MANURE_STORAGE_KINDS[facility.kind].overflowFineCents,
+      conditionPct: facility.conditionPct,
       ...(storageTool.ok ? { enablingTool: storageTool.tool } : {}),
     })),
+    windrows: (storage?.windrows ?? []).map((windrow) => ({
+      id: windrow.id,
+      facilityId: windrow.facilityId,
+      feedstockKg: windrow.feedstockKg,
+      finishedKg: windrow.finishedKg,
+      turnCount: windrow.turnCount,
+      temperatureC: windrow.temperatureC,
+      cured: windrow.cured,
+      stage: windrow.cured
+        ? ('ready' as const)
+        : windrow.turnCount >= COMPOST_TURNS_REQUIRED
+          ? ('curing' as const)
+          : ('turning' as const),
+      ageDays: Math.max(
+        0,
+        now - (windrow.builtYearIndex * 365 + windrow.builtDay),
+      ),
+      cureTargetDays: COMPOST_CURE_DAYS,
+      lastTurnDay: windrow.lastTurnDay,
+      ...(windrow.lastTurnYearIndex === undefined
+        ? {}
+        : { lastTurnYearIndex: windrow.lastTurnYearIndex }),
+    })),
+    ...(storage?.massLedger === undefined
+      ? {}
+      : { massLedger: { ...storage.massLedger } }),
     applications: records.map((record) => ({
       id: record.id,
       fieldId: record.fieldId,
+      herdId: record.herdId,
       yearIndex: record.appliedAt.yearIndex,
       day: record.appliedAt.day,
+      manureKg: record.manureKg,
+      acres: record.acres,
+      applicationMethod: record.applicationMethod,
+      appliedNitrogenLb: record.appliedNitrogenLb,
+      phosphorusP2o5Lb: record.phosphorusP2o5Lb,
+      potassiumK2oLb: record.potassiumK2oLb,
+      ...(record.efficacyFactor === undefined
+        ? {}
+        : { efficacyFactor: record.efficacyFactor }),
+      ...(record.setbackBreach === undefined
+        ? {}
+        : { setbackBreach: record.setbackBreach }),
+      ...(record.setbackWarnings === undefined
+        ? {}
+        : { setbackWarnings: record.setbackWarnings.slice(0, 4) }),
       ...(applicationTool.ok ? { enablingTool: applicationTool.tool } : {}),
     })),
   };
@@ -3409,6 +4018,8 @@ export function buildObservation(
     crewHired,
     visibleOpportunities,
     salesView,
+    welfareCertification,
+    grassFedCertification,
     flowerEnterpriseView,
     parlourCrew,
     ponds,
@@ -3421,6 +4032,9 @@ export function buildObservation(
     protectedView,
     postharvestView,
     transplantView,
+    speciesChoreView,
+    labourComplianceView,
+    labourReserveView,
   } = tail;
   const fieldById = new Map(state.fields.map((field) => [field.id, field]));
   const herdById = new Map(state.livestock.map((herd) => [herd.id, herd]));
@@ -3467,6 +4081,20 @@ export function buildObservation(
               durationDays: offer.durationDays,
               coveredSourceIds: offer.coveredSourceIds,
               enablingTool: 'subscribe',
+            })),
+            knowledgeFlags: knowledgeFlagReadouts(
+              infoNetwork.knowledgeFlags ?? [],
+            ),
+            eventOffers: eventOfferReadouts(infoNetwork.knowledgeFlags ?? []),
+            adviceSources: PUBLISHED_ADVICE_SOURCES.map((source) => ({
+              id: source.id,
+              kind: source.kind,
+              accuracy: source.accuracy,
+              bias: source.bias,
+              costCents: source.costCents,
+              lagDays: source.lagDays,
+              ownerHours: source.ownerHours,
+              sellsRecommendation: source.sellsRecommendation,
             })),
             adviceReads: activeAdviceReads(
               infoNetwork.adviceReads,
@@ -3631,6 +4259,7 @@ export function buildObservation(
       );
     }
   }
+  const emergencyLoan = emergencyMicroCreditObservation(state);
   return {
     yearIndex: clock.yearIndex,
     day: clock.day,
@@ -3654,6 +4283,8 @@ export function buildObservation(
       },
     ),
     ...(salesView === undefined ? {} : { sales: salesView }),
+    ...(welfareCertification === undefined ? {} : { welfareCertification }),
+    ...(grassFedCertification === undefined ? {} : { grassFedCertification }),
     ...(infoView === undefined ? {} : { info: infoView }),
     ...(parlourCrew.length === 0 ? {} : { parlourCrew }),
     ...(flowerEnterpriseView.byCrop.some(
@@ -3699,6 +4330,7 @@ export function buildObservation(
       navCents:
         options.navCents ??
         terminalNavCents(state, isBankrupt(state) ? 'bankrupt' : 'completed'),
+      ...(emergencyLoan === undefined ? {} : { emergencyLoan }),
     },
     fields: fields.map((field) => {
       const source = fieldById.get(field.id);
@@ -3721,6 +4353,9 @@ export function buildObservation(
               zones: source.zones.map((zone) => ({
                 id: zone.id,
                 acres: zone.acres,
+                ...(zone.soilWaterMm === undefined
+                  ? {}
+                  : { soilWaterMm: zone.soilWaterMm }),
                 ...(zone.cropStand === undefined
                   ? {}
                   : {
@@ -3776,6 +4411,7 @@ export function buildObservation(
       return { ...projected, detail: herdDetailView(projected) };
     }),
     ...(poultryNext.length === 0 ? {} : { poultryNextActions: poultryNext }),
+    speciesChoreView,
     perennialPayback: perennialPaybackAlerts(state),
     ...(state.apiary.length > 0
       ? {
@@ -3944,19 +4580,26 @@ export function buildObservation(
         wellbeing: state.extendedSystems?.wellbeing,
       });
       const hours = ownerHoursForState(state);
+      const directReports = orgChart(state)[0]?.directReports.length ?? 0;
       return {
         ...ownerStatus,
-        ownerHoursUsed: hours.ownerHoursUsed,
-        ownerHoursBudget: hours.ownerHoursBudget,
-        directReports: orgChart(state)[0]?.directReports.length ?? 0,
+        ...hours,
+        directReports,
+        spanUsed: directReports,
+        spanLimit: OWNER_SPAN_OF_CONTROL,
       };
     })(),
     ...(state.extendedSystems?.valueAdded === undefined
       ? {}
       : {
-          valueAdded: valueAddedObservation(state.extendedSystems.valueAdded),
+          valueAdded: valueAddedObservation(
+            state.extendedSystems.valueAdded,
+            state,
+          ),
         }),
     tax,
+    labourComplianceView,
+    labourReserveView,
     ...(protectedView === undefined ? {} : { protected: protectedView }),
     ...(postharvestView === undefined ? {} : { postharvest: postharvestView }),
     ...(transplantView === undefined ? {} : { transplants: transplantView }),

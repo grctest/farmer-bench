@@ -1,5 +1,8 @@
 /** Bounded sales and storage observation slices split from observe-views.ts. */
-import { rootHoldingWindowStatus } from './crop-quality.ts';
+import {
+  produceHoldingWindowStatus,
+  rootHoldingWindowStatus,
+} from './crop-quality.ts';
 import {
   grainStorageRiskReadout,
   mycotoxinRiskIndex,
@@ -156,16 +159,25 @@ export function grainStorageView(state: FarmState): StorageObservation {
         enablingTool: rootStructure ? 'store_root_crop' : 'store_grain',
       };
     });
-  const storedLots = lots.filter((lot) => lot.storageStructureId !== undefined);
+  // A held produce lot lives in cool holding rather than a bin, so it enters
+  // the slice without a storage structure; every binned lot still needs one.
+  const storedLots = lots.filter(
+    (lot) =>
+      lot.storageStructureId !== undefined ||
+      lot.storageQuality?.handlingClass === 'produce',
+  );
   const lotRows = storedLots.slice(0, MAX_STORAGE_SLICE_ROWS).map((lot) => {
     const quality = lot.storageQuality;
     const rootLot = quality !== undefined && isRootWeightUnit(lot.unit);
+    const produceLot = quality?.handlingClass === 'produce';
     const flowerLot = isFlowerLot(lot);
     const holding = rootLot
       ? rootHoldingWindowStatus(lot, state.clock)
-      : undefined;
+      : produceLot
+        ? produceHoldingWindowStatus(lot, state.clock)
+        : undefined;
     const grainReadout =
-      !rootLot && !flowerLot
+      !rootLot && !produceLot && !flowerLot
         ? grainStorageRiskReadout(lot, lot.grainTemperatureC ?? 25)
         : undefined;
     const flower = flowerLot ? quality?.flowerQuality : undefined;
@@ -174,10 +186,15 @@ export function grainStorageView(state: FarmState): StorageObservation {
       productId: lot.productId,
       quantity: lot.quantity,
       unit: lot.unit,
-      storageStructureId: lot.storageStructureId as string,
+      ...(lot.storageStructureId === undefined
+        ? {}
+        : { storageStructureId: lot.storageStructureId }),
       ...(lot.moisturePct === undefined
         ? {}
         : { moisturePct: lot.moisturePct }),
+      ...(lot.grainTemperatureC === undefined
+        ? {}
+        : { grainTemperatureC: lot.grainTemperatureC }),
       ...(lot.grade === undefined ? {} : { grade: lot.grade }),
       ...(quality === undefined || !rootLot
         ? {}
@@ -188,6 +205,26 @@ export function grainStorageView(state: FarmState): StorageObservation {
             holdingTempC: quality.holdingTempC,
             holdingRhPct: quality.holdingRhPct,
             ventilationOn: quality.ventilationOn,
+            ...(quality.clampCondition === undefined
+              ? {}
+              : { clampCondition: quality.clampCondition }),
+          }),
+      ...(quality === undefined || !produceLot
+        ? {}
+        : {
+            ...(quality.storageLossPct === undefined
+              ? {}
+              : { storageLossPct: quality.storageLossPct }),
+            ...(quality.holdingTempC === undefined
+              ? {}
+              : { holdingTempC: quality.holdingTempC }),
+            ...(quality.holdingRhPct === undefined
+              ? {}
+              : { holdingRhPct: quality.holdingRhPct }),
+            ...(quality.ventilationOn === undefined
+              ? {}
+              : { ventilationOn: quality.ventilationOn }),
+            enablingTool: 'hold_produce',
           }),
       ...(holding === undefined
         ? {}
@@ -200,9 +237,11 @@ export function grainStorageView(state: FarmState): StorageObservation {
         ? {}
         : {
             wetHoldingHours: grainReadout.wetHoldingHours,
+            wetHoldingLimitHours: grainReadout.wetHoldingLimitHours,
             mycotoxinRiskIndex: grainReadout.mycotoxinRiskIndex,
             sampleGradeSuspected: grainReadout.sampleGradeSuspected,
             siloHeatingRisk: grainReadout.siloHeatingRisk,
+            oilseed: grainReadout.oilseed === true,
             enablingTool: grainReadout.siloHeatingRisk
               ? 'manage_storage'
               : grainReadout.sampleGradeSuspected

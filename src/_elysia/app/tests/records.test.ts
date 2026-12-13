@@ -21,6 +21,72 @@ describe('farm entity records', () => {
     expect(ids).toContain('lot:LOT-001');
   });
 
+  test('keys a nested block by its field so two orchards stay distinct', () => {
+    const state = {
+      fields: [
+        {
+          fieldId: 'F-1',
+          perennialBlock: { cropId: 'apple', yearsToBearing: 2 },
+        },
+        {
+          fieldId: 'F-2',
+          perennialBlock: { cropId: 'apple', yearsToBearing: 4 },
+        },
+      ],
+    } as unknown as FarmState;
+    const blocks = collectEntityRecords(state).filter(
+      (record) => record.kind === 'perennialBlock',
+    );
+    expect(blocks.map((record) => record.id)).toEqual(['F-1', 'F-2']);
+    expect(blocks[0]?.label).toBe('apple');
+  });
+
+  test('keeps the parent kind for generic record containers', () => {
+    const state = {
+      ecosystemMarkets: {
+        records: [
+          { id: 'ECO-1', practice: 'cover', status: 'enrolled', acres: 10 },
+        ],
+      },
+    } as unknown as FarmState;
+    const record = collectEntityRecords(state).find(
+      (entry) => entry.id === 'ECO-1',
+    );
+    expect(record?.kind).toBe('ecosystemMarket');
+  });
+
+  test('projects stable manure and processing kinds from their state path', () => {
+    const state = {
+      extendedSystems: {
+        manureStorage: {
+          facilities: [
+            { id: 'MF-1', kind: 'pit', capacityKg: 9000, levelKg: 7200 },
+          ],
+          windrows: [{ id: 'W-1', feedstockKg: 1200, turnCount: 1 }],
+          hauls: [{ id: 'HAUL-1', facilityId: 'MF-1', kg: 3000 }],
+        },
+        valueAdded: {
+          lines: [{ id: 'LINE-1', kind: 'cheese' }],
+          batches: [{ id: 'VAL-BATCH-1', lineId: 'LINE-1' }],
+        },
+        compliance: {
+          manureApplicationRecords: [{ id: 'APP-1', fieldId: 'F-1' }],
+          manureFacilities: [{ instanceId: 'INST-1', facilityId: 'CFO-1' }],
+        },
+      },
+    } as unknown as FarmState;
+    const kinds = collectEntityRecords(state).map(
+      (record) => `${record.kind}:${record.id}`,
+    );
+    expect(kinds).toContain('manureFacility:MF-1');
+    expect(kinds).toContain('compostWindrow:W-1');
+    expect(kinds).toContain('manureHaul:HAUL-1');
+    expect(kinds).toContain('processingLine:LINE-1');
+    expect(kinds).toContain('processingBatch:VAL-BATCH-1');
+    expect(kinds).toContain('manureApplication:APP-1');
+    expect(kinds).toContain('manureFacility:INST-1');
+  });
+
   test('records link to ids they reference, bounded and deduped', () => {
     const state = {
       workOrders: [

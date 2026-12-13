@@ -16,6 +16,7 @@
     "CANONICAL_SYSTEM_ORDER",
     "CANONICAL_UNITS",
     "CANONICAL_VERSION",
+    "CATALOG_PROVENANCE_ROW_LIMIT",
     "CHARS_PER_TOKEN",
     "CHART_OF_ACCOUNTS",
     "CLAIM_NOTICE_DAYS",
@@ -371,6 +372,9 @@
     "capitalCallCents",
     "cappedAncillaryIncomeCents",
     "careForFishPond",
+    "catalogProvenanceConstantIds",
+    "catalogProvenanceRegister",
+    "catalogProvenanceTag",
     "cdlGateForHaul",
     "celsiusDaysToFahrenheitDays",
     "celsiusToFahrenheit",
@@ -544,6 +548,7 @@
     "evaluateValidityGates",
     "evaluateVerificationCheck",
     "evaluateWorkSafety",
+    "eventOfferReadouts",
     "executeCommand",
     "expectedOperatorContentHash",
     "expiredProductApplied",
@@ -667,6 +672,7 @@
     "kilogramsToPounds",
     "kilogramsToShortTons",
     "kilogramsToTonnes",
+    "knowledgeFlagReadouts",
     "knowledgeFlagReduction",
     "landlordStandingDelta",
     "latePlantingGuaranteeFactor",
@@ -882,6 +888,7 @@
     "repairMachine",
     "repayOperatingLine",
     "replaceHarnessFailedAttempt",
+    "requestFingerprint",
     "requiredSafetyCertification",
     "requiresCommercialDenial",
     "requiresRatingB",
@@ -1027,6 +1034,7 @@
     "toPersistedRunModeLabels",
     "toScaledInteger",
     "tonnesToKilograms",
+    "townBoardRumours",
     "traceabilityComplete",
     "traceabilityLotId",
     "transactionFeeCents",
@@ -1102,5 +1110,5 @@
     "writeSeasonReport",
     "yieldPotential"
   ],
-  "fingerprint": "c3b5197ca96309aa652c036c889e8e8870041f63b2d4a64be1c71cb318309884"
+  "fingerprint": "9b5343f7f3872dd4edcc8b985aabf08ed82fed45571eb4bc57650000d5de2b94"
 }

@@ -33,7 +33,9 @@ function catalogActionIds(): Set<string> {
 function allTriggers(): TurnContext {
   return context({
     fields: [{ fieldId: 'F-001', cropId: 'corn', stage: 'mature' }],
-    herds: [{ herdId: 'H-001', heatDanger: true }],
+    herds: [
+      { id: 'H-001', herdId: 'H-001', speciesId: 'layer', head: 1, heatDanger: true },
+    ],
     alerts: [
       { id: 'crop:frost:F-001', message: 'Frost warning for F-001' },
       { id: 'pest:forecast:F-001', message: 'Pest pressure is rising' },
@@ -88,7 +90,7 @@ describe('guided farm suggestions', () => {
   test('suggests tending a herd', () => {
     const suggestions = buildSuggestions(
       context({
-        herds: [{ herdId: 'H-001' }],
+        herds: [{ id: 'H-001', herdId: 'H-001', speciesId: 'layer', head: 1 }],
         tools: tools('manage_livestock'),
       }),
     );
@@ -178,7 +180,11 @@ describe('bin suggestions', () => {
 describe('herd suggestions', () => {
   test('waters a herd in heat danger', () => {
     const suggestions = buildSuggestions(
-      context({ herds: [{ herdId: 'H-001', heatDanger: true }] }),
+      context({
+      herds: [
+        { id: 'H-001', herdId: 'H-001', speciesId: 'layer', head: 1, heatDanger: true },
+      ],
+    }),
     );
     const herd = suggestions.find((entry) => entry.id === 'herd-risk');
     expect(herd?.title).toBe('Check the herd');
@@ -188,7 +194,11 @@ describe('herd suggestions', () => {
 
   test('flags stale bedding', () => {
     const suggestions = buildSuggestions(
-      context({ herds: [{ herdId: 'H-002', beddingDry: false }] }),
+      context({
+      herds: [
+        { id: 'H-002', herdId: 'H-002', speciesId: 'layer', head: 1, beddingDry: false },
+      ],
+    }),
     );
     expect(
       suggestions.find((entry) => entry.id === 'herd-risk')?.actionId,
@@ -198,7 +208,15 @@ describe('herd suggestions', () => {
   test('flags a withdrawal block', () => {
     const suggestions = buildSuggestions(
       context({
-        herds: [{ herdId: 'H-003', withdrawal: { blocked: true } }],
+        herds: [
+        {
+          id: 'H-003',
+          herdId: 'H-003',
+          speciesId: 'layer',
+          head: 1,
+          withdrawal: { blocked: true },
+        },
+      ],
       }),
     );
     expect(

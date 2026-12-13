@@ -18,6 +18,7 @@ import type {
 import { ErrorState } from '@/components/common/states';
 import { DecisionTracePanel } from '@/components/game/decision-trace-panel';
 import { EvidenceCard } from '@/components/play/evidence-card';
+import { ReleasePanel } from '@/components/play/release-panel';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -27,6 +28,12 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card';
+import {
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+} from '@/components/ui/tabs';
 import { type Resource, useResource } from '@/hooks/use-resource';
 import { useStore } from '@/hooks/use-store';
 import { money, shortTime, titleCase } from '@/lib/format';
@@ -193,10 +200,35 @@ function SummaryPanel({
               <ul className="mt-2 space-y-1 text-muted-foreground">
                 <li>manifest: {String(verify.checks.manifest)}</li>
                 <li>archive: {String(verify.checks.archive)}</li>
-                <li className="font-mono text-xs">
-                  state: {verify.checks.stateHash ?? '—'}
+                <li className="flex flex-wrap items-center gap-1 font-mono text-xs">
+                  <span>
+                    state:{' '}
+                    {verify.checks.stateHash === undefined ||
+                    verify.checks.stateHash === null
+                      ? '—'
+                      : `${verify.checks.stateHash.slice(0, 12)}…`}
+                  </span>
+                  {verify.checks.stateHash === undefined ||
+                  verify.checks.stateHash === null ? null : (
+                    <button
+                      type="button"
+                      className="fb-focus rounded border px-1 py-0.5 text-[10px] font-sans hover:bg-muted"
+                      onClick={() => {
+                        const hash = verify.checks.stateHash;
+                        if (hash !== undefined && hash !== null) {
+                          void navigator.clipboard?.writeText(hash);
+                        }
+                      }}
+                    >
+                      copy
+                    </button>
+                  )}
                 </li>
               </ul>
+              <p className="mt-1 text-[11px] text-muted-foreground">
+                Verification is read-only: the farm state did not change.
+              </p>
+              <RunIntegrityTabs runRef={runRef} verify={verify} />
             </div>
           )}
         </CardContent>
@@ -557,21 +589,40 @@ function TimelinePanel({
 
 function ReportPanel({ runRef }: { runRef: string }) {
   const report = useResource(() => api.getReport(runRef), [runRef]);
+  const release = useResource(() => api.getRelease(runRef), [runRef]);
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Report</CardTitle>
-        <CardDescription>Stored score and provenance.</CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-3 text-sm">
-        <ErrorState error={report.error} />
-        {report.loading ? (
-          <p className="text-muted-foreground">Loading report…</p>
-        ) : report.data === undefined ? null : (
-          <EvidenceCard report={report.data} />
-        )}
-      </CardContent>
-    </Card>
+    <div className="space-y-4">
+      <Card>
+        <CardHeader>
+          <CardTitle>Release</CardTitle>
+          <CardDescription>
+            V1-V13 publication gates beside the run artifacts they read.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3 text-sm">
+          <ErrorState error={release.error} />
+          {release.loading ? (
+            <p className="text-muted-foreground">Loading release panel…</p>
+          ) : release.data === undefined ? null : (
+            <ReleasePanel release={release.data} />
+          )}
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader>
+          <CardTitle>Report</CardTitle>
+          <CardDescription>Stored score and provenance.</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3 text-sm">
+          <ErrorState error={report.error} />
+          {report.loading ? (
+            <p className="text-muted-foreground">Loading report…</p>
+          ) : report.data === undefined ? null : (
+            <EvidenceCard report={report.data} />
+          )}
+        </CardContent>
+      </Card>
+    </div>
   );
 }
 
@@ -644,6 +695,268 @@ function TranscriptPanel({
         )}
       </CardContent>
     </Card>
+  );
+}
+
+/**
+ * Verify tabs: Boundaries (what verification checked), Records (run-store
+ * read view) and Money (ledger trial balance). A missing value is stated with
+ * its reason; the client never reconstructs one.
+ */
+function RunIntegrityTabs({
+  runRef,
+  verify,
+}: {
+  runRef: string;
+  verify: VerifyRunView;
+}) {
+  const integrity = useResource(() => api.getRunIntegrity(runRef), [runRef]);
+  const data = integrity.data;
+  const ledger = data?.ledger;
+  const nonZeroAccounts =
+    ledger?.trialBalance.filter((row) => row.balanceCents !== 0) ?? [];
+  const zeroAccounts = (ledger?.trialBalance.length ?? 0) - nonZeroAccounts.length;
+  const cashDifference =
+    ledger === undefined
+      ? undefined
+      : ledger.cashOnHandCents - ledger.cashAccountCents;
+  return (
+    <Tabs defaultValue="boundaries" className="pt-2">
+      <TabsList variant="line">
+        <TabsTrigger value="boundaries">Boundaries</TabsTrigger>
+        <TabsTrigger value="records">Records</TabsTrigger>
+        <TabsTrigger value="money">Money</TabsTrigger>
+      </TabsList>
+      <TabsContent value="boundaries" className="space-y-2 pt-2">
+        <ul className="space-y-1 text-xs">
+          <li className="flex items-center gap-2">
+            <span className="w-32 text-muted-foreground">Manifest</span>
+            <Badge variant={verify.checks.manifest ? 'secondary' : 'destructive'}>
+              {verify.checks.manifest ? 'verified' : 'failed'}
+            </Badge>
+            <span className="text-muted-foreground">manifest.json</span>
+          </li>
+          <li className="flex items-center gap-2">
+            <span className="w-32 text-muted-foreground">Archive</span>
+            <Badge
+              variant={
+                verify.checks.archive === null
+                  ? 'outline'
+                  : verify.checks.archive
+                    ? 'secondary'
+                    : 'destructive'
+              }
+            >
+              {verify.checks.archive === null
+                ? 'not present'
+                : verify.checks.archive
+                  ? 'verified'
+                  : 'failed'}
+            </Badge>
+            <span className="text-muted-foreground">archive.json</span>
+          </li>
+          <li className="flex flex-wrap items-center gap-2">
+            <span className="w-32 text-muted-foreground">State hash</span>
+            <span className="font-mono text-[11px]">
+              {verify.checks.stateHash ?? 'not published'}
+            </span>
+          </li>
+        </ul>
+        <div className="rounded border px-2 py-1.5 text-xs">
+          {verify.stateInvariants === undefined ? (
+            <p>State invariant verdict: not published (no snapshot to check).</p>
+          ) : verify.stateInvariants.ok ? (
+            <p>State invariants: pass at the latest snapshot.</p>
+          ) : (
+            <>
+              <p className="font-medium text-destructive">
+                State invariants: rejected at the latest snapshot.
+              </p>
+              <p className="break-all font-mono text-[11px]">
+                {verify.stateInvariants.error ??
+                  'no boundary message published'}
+              </p>
+            </>
+          )}
+          <p className="mt-1 text-muted-foreground">
+            The engine throws on the first violation and does not publish
+            per-boundary pass rows, so only the rejection is named here.
+          </p>
+        </div>
+      </TabsContent>
+      <TabsContent value="records" className="space-y-2 pt-2">
+        <ErrorState error={integrity.error} />
+        {integrity.loading ? (
+          <p className="text-sm text-muted-foreground">Loading run store…</p>
+        ) : data === undefined ? null : (
+          <>
+            <div className="flex flex-wrap gap-1">
+              <Badge
+                variant={
+                  data.schemaVersion === data.latestSchemaVersion
+                    ? 'secondary'
+                    : 'destructive'
+                }
+              >
+                schema {data.schemaVersion} / {data.latestSchemaVersion}
+              </Badge>
+              <Badge
+                variant={
+                  data.catalogBinding.matches ? 'secondary' : 'destructive'
+                }
+              >
+                catalog {data.catalogBinding.matches ? 'bound' : 'mismatch'}
+              </Badge>
+              <Badge variant="outline">{data.commitTotal} commits</Badge>
+            </div>
+            {data.schemaVersion === data.latestSchemaVersion ? null : (
+              <p className="text-xs text-destructive">
+                This save is schema {data.schemaVersion}; this build writes{' '}
+                {data.latestSchemaVersion}. A save from a newer schema is
+                refused rather than read with guessed fields.
+              </p>
+            )}
+            <Row
+              label="Save cursor"
+              value={`day log ${data.saveCursor.dayLogId} · snapshot ${data.saveCursor.snapshotId} · transcript ${data.saveCursor.transcriptId}`}
+            />
+            <Row
+              label="Run catalog"
+              value={data.catalogBinding.runCatalogHash}
+              mono
+            />
+            <Row
+              label="Current catalog"
+              value={data.catalogBinding.currentCatalogHash}
+              mono
+            />
+            {data.note === undefined ? null : (
+              <p className="text-xs text-muted-foreground">{data.note}</p>
+            )}
+            <div className="max-h-64 overflow-auto">
+              <table className="w-full text-xs tabular-nums">
+                <caption className="pb-1 text-left text-[10px] uppercase tracking-wide text-muted-foreground">
+                  Committed snapshots, newest first
+                </caption>
+                <thead>
+                  <tr className="border-b text-left text-muted-foreground">
+                    <th scope="col" className="py-1 font-medium">
+                      Seq
+                    </th>
+                    <th scope="col" className="py-1 font-medium">
+                      Tick
+                    </th>
+                    <th scope="col" className="py-1 font-medium">
+                      Clock
+                    </th>
+                    <th scope="col" className="py-1 font-medium">
+                      State hash
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.commitRows.map((row) => (
+                    <tr key={row.seq} className="border-t border-border/50">
+                      <td className="py-1">{row.seq}</td>
+                      <td className="py-1">{row.tick}</td>
+                      <td className="py-1">
+                        y{row.yearIndex} d{row.day} {row.phase}
+                      </td>
+                      <td className="py-1 font-mono">
+                        {row.stateHash.slice(0, 12)}…
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
+      </TabsContent>
+      <TabsContent value="money" className="space-y-2 pt-2">
+        {ledger === undefined ? (
+          <p className="text-sm text-muted-foreground">
+            Not published: no ledger snapshot was found for this run.
+          </p>
+        ) : (
+          <>
+            <div className="flex flex-wrap gap-1">
+              <Badge variant={ledger.balanced ? 'secondary' : 'destructive'}>
+                {ledger.balanced ? 'ledger balanced' : 'ledger unbalanced'}
+              </Badge>
+              <Badge variant="outline">{ledger.postingCount} postings</Badge>
+              <Badge variant={ledger.closed ? 'outline' : 'secondary'}>
+                {ledger.closed
+                  ? `closed${ledger.closedAtTick === undefined ? '' : ` at tick ${ledger.closedAtTick}`}`
+                  : 'open period'}
+              </Badge>
+            </div>
+            <div className="rounded border px-2 py-1 text-xs">
+              <p className="flex flex-wrap items-baseline gap-2">
+                <span className="text-muted-foreground">Cash on hand</span>
+                <span className="tabular-nums">
+                  {money(ledger.cashOnHandCents)}
+                </span>
+                <span className="text-muted-foreground">
+                  ledger cash account
+                </span>
+                <span className="tabular-nums">
+                  {money(ledger.cashAccountCents)}
+                </span>
+                <Badge
+                  variant={cashDifference === 0 ? 'secondary' : 'destructive'}
+                >
+                  {cashDifference === 0
+                    ? 'reconciled'
+                    : `difference ${money(cashDifference ?? 0)}`}
+                </Badge>
+              </p>
+              {cashDifference === 0 ? null : (
+                <p className="mt-1 text-muted-foreground">
+                  A difference means cash on hand and the ledger cash account
+                  disagree; it is shown, never adjusted.
+                </p>
+              )}
+            </div>
+            <table className="w-full text-xs tabular-nums">
+              <caption className="pb-1 text-left text-[10px] uppercase tracking-wide text-muted-foreground">
+                Trial balance, non-zero accounts ({nonZeroAccounts.length} of{' '}
+                {ledger.trialBalance.length}; {zeroAccounts} zero)
+              </caption>
+              <thead>
+                <tr className="border-b text-left text-muted-foreground">
+                  <th scope="col" className="py-1 font-medium">
+                    Account
+                  </th>
+                  <th scope="col" className="py-1 font-medium">
+                    Type
+                  </th>
+                  <th scope="col" className="py-1 text-right font-medium">
+                    Balance
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {nonZeroAccounts.map((row) => (
+                  <tr key={row.accountId} className="border-t border-border/50">
+                    <th
+                      scope="row"
+                      className="py-1 text-left font-mono font-normal"
+                    >
+                      {row.accountId}
+                    </th>
+                    <td className="py-1">{row.type}</td>
+                    <td className="py-1 text-right">
+                      {money(row.balanceCents)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </>
+        )}
+      </TabsContent>
+    </Tabs>
   );
 }
 

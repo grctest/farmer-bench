@@ -654,7 +654,12 @@ export function scheduleHaulBooking(
     return {
       state,
       code: 'DELIVERY_REQUIRED',
-      data: { lotId, reason: 'scheduling a haul requires a fieldId' },
+      data: {
+        lotId,
+        enablingTool: 'haul_load',
+        reason:
+          'scheduling a haul requires a fieldId; haul the lot from storage instead',
+      },
     };
   }
   const dueDay = numberArg(input, 'deliveryDay', state.clock.day);

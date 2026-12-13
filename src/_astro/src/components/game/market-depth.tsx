@@ -1,4 +1,4 @@
-import { Fragment } from 'react';
+import { Fragment, type ReactNode } from 'react';
 import {
   MetricGauge,
   MoneyValue,
@@ -9,11 +9,13 @@ import { Button } from '@/components/ui/button';
 import type {
   BuyerStandingView,
   BuyerTermsView,
-  ContractTermsView,
+  CustomHireDeskView,
   ElevatorView,
   MarketingView,
   MarketPositionsView,
   SaleableLotView,
+  SettlementReceiptBoardView,
+  SettlementReceiptView,
 } from '@/game/desk-views';
 import {
   buyerComparison,
@@ -27,7 +29,8 @@ import {
   type SettlementRow,
   settlementPreview,
 } from '@/game/settlement-preview';
-import { money } from '@/lib/format';
+import { money, titleCase } from '@/lib/format';
+import { BuyerCard } from './buyer-card';
 
 const HEADING =
   'mb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground';
@@ -253,33 +256,51 @@ export function BuyerBoard({
   standing,
   elevator,
   lot,
+  suspended,
+  receivableByBuyer,
 }: {
   standing: BuyerStandingView | undefined;
   elevator: ElevatorView | undefined;
   lot?: SaleableLotView;
+  suspended?: readonly string[];
+  receivableByBuyer?: ReadonlyMap<string, number>;
 }) {
   const comparison =
     standing === undefined || lot === undefined
       ? []
       : buyerComparison(lot, standing.counterparties);
+  const suspendedIds = new Set(suspended ?? []);
+  const openBuyers = standing?.counterparties.filter(
+    (buyer) => !suspendedIds.has(buyer.counterpartyId),
+  );
   return (
     <div className="space-y-2">
       <h3 className={HEADING}>Buyers & elevator</h3>
       {standing === undefined ? (
         <p className={`text-xs ${MUTED}`}>No buyer standing reported.</p>
       ) : (
-        <ul className="space-y-0.5 text-xs">
-          {standing.counterparties.map((buyer) => (
-            <li key={buyer.counterpartyId} className={ROW}>
-              <span className="font-mono">{buyer.counterpartyId}</span>
-              <Badge variant="outline">{buyer.band}</Badge>
-              <span className="tabular-nums">score {buyer.score}</span>
-              <span className={`ml-auto tabular-nums ${MUTED}`}>
-                ×{Math.round(buyer.priceMultiplier * 100) / 100}
-              </span>
-            </li>
-          ))}
-        </ul>
+        <>
+          <ul className="space-y-1 text-xs">
+            {standing.counterparties.map((buyer) => {
+              const receivable = receivableByBuyer?.get(buyer.counterpartyId);
+              return (
+                <BuyerCard
+                  key={buyer.counterpartyId}
+                  buyer={buyer}
+                  {...(receivable === undefined
+                    ? {}
+                    : { receivableCents: receivable })}
+                />
+              );
+            })}
+          </ul>
+          {openBuyers !== undefined && openBuyers.length === 0 ? (
+            <p className="text-xs text-warning">
+              Every buyer is suspended. Use the cull or disposal route (Manage
+              livestock) or clear the default first.
+            </p>
+          ) : null}
+        </>
       )}
       {comparison.length === 0 ? null : (
         <div>
@@ -290,6 +311,12 @@ export function BuyerBoard({
                 <th scope="col">Buyer</th>
                 <th scope="col">Band</th>
                 <th scope="col" className="text-right">
+                  Score
+                </th>
+                <th scope="col" className="text-right">
+                  Standing
+                </th>
+                <th scope="col" className="text-right">
                   Relative
                 </th>
                 <th scope="col" className="text-right">
@@ -299,9 +326,21 @@ export function BuyerBoard({
             </thead>
             <tbody className="tabular-nums">
               {comparison.map((row) => (
-                <tr key={row.counterpartyId} className={TABLE_ROW}>
-                  <td className="font-mono">{row.counterpartyId}</td>
+                <tr
+                  key={row.counterpartyId}
+                  className={`${TABLE_ROW} ${
+                    suspendedIds.has(row.counterpartyId) ? MUTED : ''
+                  }`}
+                >
+                  <td className="font-mono">
+                    {row.counterpartyId}
+                    {suspendedIds.has(row.counterpartyId) ? ' · suspended' : ''}
+                  </td>
                   <td>{row.band}</td>
+                  <td className="text-right">{row.score}</td>
+                  <td className="text-right">
+                    ×{Math.round(row.priceMultiplier * 100) / 100}
+                  </td>
                   <td className="text-right">
                     ×{Math.round(row.relativeMultiplier * 100) / 100}
                   </td>
@@ -349,6 +388,15 @@ export function BuyerBoard({
               <li key={slot.slotId} className={ROW}>
                 <span className="font-mono">{slot.elevatorId}</span>
                 <span>day {slot.day}</span>
+                {slot.farmBookedUnits === undefined ? null : (
+                  <span className={MUTED}>{slot.farmBookedUnits} yours</span>
+                )}
+                {slot.ownerId === undefined ||
+                slot.ownerId === null ? null : (
+                  <span className={`text-[10px] ${MUTED}`}>
+                    owner {slot.ownerId}
+                  </span>
+                )}
                 <span className={`ml-auto tabular-nums ${MUTED}`}>
                   {slot.availableUnits ?? slot.capacityUnits - slot.bookedUnits}{' '}
                   free
@@ -385,6 +433,7 @@ const SETTLEMENT_GROUPS: readonly {
 }[] = [
   { id: 'base', label: 'Base price', kinds: ['base'] },
   { id: 'adjustments', label: 'Adjustments', kinds: ['adjustment', 'premium'] },
+  { id: 'memo', label: 'Memo - not cash', kinds: ['memo'] },
   { id: 'fees', label: 'Fees', kinds: ['fee'] },
   { id: 'net', label: 'Net', kinds: ['net'] },
 ];
@@ -456,22 +505,176 @@ export function SettlementTicketBoard({
   );
 }
 
+/** One-line receipt text for clipboard, journal or inbox copy. */
+export function settlementReceiptText(receipt: SettlementReceiptView): string {
+  return [
+    `Settlement ${receipt.ticketId}`,
+    `lot ${receipt.lotId}`,
+    `Y${receipt.yearIndex} day ${receipt.day}`,
+    `net ${money(receipt.netCents)}`,
+    ...(receipt.workOrderId === undefined
+      ? []
+      : [`work order ${receipt.workOrderId}`]),
+  ].join(' · ');
+}
+
+/**
+ * Persisted post-commit receipts. The engine stores the posted net only, so
+ * line items and the estimate behind each posting are named as not published
+ * instead of being rebuilt from the preview.
+ */
+export function SettlementReceiptBoard({
+  board,
+}: {
+  board: SettlementReceiptBoardView | undefined;
+}) {
+  if (board === undefined) return null;
+  const latest = board.receipts[0];
+  return (
+    <div className="space-y-1">
+      <div className="flex flex-wrap items-baseline gap-2">
+        <h3 className={HEADING}>Settlement receipts</h3>
+        <span className={`ml-auto text-[10px] tabular-nums ${MUTED}`}>
+          {board.receipts.length} posted · {money(board.totalCents)}
+        </span>
+      </div>
+      {board.receipts.length === 0 ? (
+        <p className={`text-xs ${MUTED}`}>
+          No settlement receipts persisted yet.
+        </p>
+      ) : (
+        <ul className="space-y-1 text-xs">
+          {board.receipts.map((receipt) => (
+            <li
+              key={receipt.ticketId}
+              className="rounded border border-border/50 p-1.5"
+            >
+              <div className="flex flex-wrap items-baseline gap-2">
+                <span className="font-mono">{receipt.ticketId}</span>
+                {latest?.ticketId === receipt.ticketId ? (
+                  <Badge variant="secondary">latest</Badge>
+                ) : null}
+                <span className="ml-auto tabular-nums">
+                  {money(receipt.netCents)}
+                </span>
+              </div>
+              <p className={MUTED}>
+                Lot {receipt.lotId} · Y{receipt.yearIndex} day {receipt.day}
+                {receipt.workOrderId === undefined
+                  ? ''
+                  : ` · ${receipt.workOrderId}`}
+              </p>
+              <div className="mt-0.5 flex flex-wrap gap-1">
+                <button
+                  type="button"
+                  className="rounded border px-1.5 py-0.5 text-[10px] hover:bg-muted"
+                  onClick={() =>
+                    void navigator.clipboard?.writeText(
+                      settlementReceiptText(receipt),
+                    )
+                  }
+                >
+                  Copy receipt
+                </button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+      {board.truncated === true ? (
+        <p className={`text-[10px] ${MUTED}`}>
+          Older receipts are not shown; the board is bounded.
+        </p>
+      ) : null}
+      {board.unpublished?.map((item) => (
+        <p key={item.field} className={`text-[10px] ${MUTED}`}>
+          {item.field}: Not published ({item.reason})
+        </p>
+      ))}
+    </div>
+  );
+}
+
+export function CustomHireBoard({
+  customHire,
+  onOpenTool,
+}: {
+  customHire: CustomHireDeskView | undefined;
+  onOpenTool?: (tool: string) => void;
+}) {
+  const offers = customHire?.offers ?? [];
+  return (
+    <div className="space-y-1">
+      <div className="flex flex-wrap items-baseline gap-2">
+        <h3 className={HEADING}>Custom hire</h3>
+        {customHire === undefined ? null : (
+          <span className={`ml-auto text-[10px] tabular-nums ${MUTED}`}>
+            standing {customHire.buyerStanding}
+            {customHire.capCents === null
+              ? ' · cap not published'
+              : ` · cap ${money(customHire.capCents)}`}
+          </span>
+        )}
+      </div>
+      {offers.length === 0 ? (
+        <p className={`text-xs ${MUTED}`}>
+          No custom-work offers published. Post one to sell idle equipment and
+          crew time.
+        </p>
+      ) : (
+        <ul className="space-y-1 text-xs">
+          {offers.map((offer) => (
+            <li
+              key={offer.offerId}
+              className="flex flex-wrap items-baseline gap-2 rounded border border-border/50 p-1.5"
+            >
+              <span className="font-mono">{offer.offerId}</span>
+              {offer.licenceRequired ? (
+                <Badge variant="secondary">licence required</Badge>
+              ) : null}
+              <span className="tabular-nums">{money(offer.rateCents)}</span>
+              <span className={MUTED}>{offer.units} units</span>
+              {onOpenTool === undefined ? null : (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="ml-auto h-6"
+                  onClick={() => onOpenTool(offer.enablingTool)}
+                >
+                  Record the job
+                </Button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {customHire === undefined || onOpenTool === undefined ? null : (
+        <Button
+          size="sm"
+          variant="outline"
+          className="h-6"
+          onClick={() => onOpenTool(customHire.enablingTool)}
+        >
+          Post an offer
+        </Button>
+      )}
+    </div>
+  );
+}
+
 export function MarketingSignals({
   marketing,
-  contracts,
   buyerTerms,
   currentDay,
   settlementDetails,
 }: {
   marketing: MarketingView | undefined;
-  contracts: ContractTermsView | undefined;
   buyerTerms: BuyerTermsView | undefined;
   currentDay?: number;
   settlementDetails?: SettlementDetails;
 }) {
   if (
     marketing === undefined &&
-    contracts === undefined &&
     buyerTerms === undefined &&
     settlementDetails === undefined
   ) {
@@ -509,13 +712,24 @@ export function MarketingSignals({
                 </span>{' '}
                 ± {marketing.adviceSignal.errorBand}
               </p>
-              <p className={MUTED}>
+              <p
+                className={
+                  currentDay !== undefined &&
+                  currentDay > marketing.adviceSignal.expiresDay
+                    ? 'text-warning'
+                    : MUTED
+                }
+              >
                 accuracy {Math.round(marketing.adviceSignal.accuracy * 100)}% ·
                 bias {marketing.adviceSignal.bias} · expires day{' '}
                 {marketing.adviceSignal.expiresDay}
                 {currentDay !== undefined &&
                 currentDay > marketing.adviceSignal.expiresDay
-                  ? ' · stale'
+                  ? ` · stale by ${currentDay - marketing.adviceSignal.expiresDay} day${
+                      currentDay - marketing.adviceSignal.expiresDay === 1
+                        ? ''
+                        : 's'
+                    }`
                   : ''}
               </p>
               {marketing.adviceSignal.conflictOfInterest ? (
@@ -529,6 +743,9 @@ export function MarketingSignals({
               <span>{forecast.topic}</span>
               <span className="tabular-nums">
                 {forecast.forecastValue} over {forecast.horizonDays}d
+                {forecast.p10 === undefined || forecast.p90 === undefined
+                  ? ''
+                  : ` · p10–p90 ${forecast.p10}–${forecast.p90}`}
               </span>
               <span className={`ml-auto ${MUTED}`}>
                 {forecast.resolved
@@ -539,38 +756,6 @@ export function MarketingSignals({
               </span>
             </div>
           ))}
-        </div>
-      )}
-      {contracts === undefined ? null : (
-        <div className="space-y-0.5 text-xs">
-          <div className={ROW}>
-            <span>Settlement receipts</span>
-            <span className={`ml-auto tabular-nums ${MUTED}`}>
-              {money(contracts.settlementReceiptsCents)}
-            </span>
-          </div>
-          {contracts.blacklistedBuyers.length === 0 ? null : (
-            <p className="text-destructive">
-              Blacklisted: {contracts.blacklistedBuyers.join(', ')}
-            </p>
-          )}
-          {contracts.defaultMarkers.length === 0 ? null : (
-            <p className="text-destructive">
-              Defaults: {contracts.defaultMarkers.join(', ')}
-            </p>
-          )}
-          {contracts.feeBands.map((band) => (
-            <div key={band.kind} className={ROW}>
-              <span>{band.kind}</span>
-              <span className={`ml-auto tabular-nums ${MUTED}`}>
-                {money(band.centsPerBu)}/bu
-              </span>
-            </div>
-          ))}
-          <p className={MUTED}>
-            Appeal evidence{' '}
-            {contracts.appealEvidenceReady ? 'ready' : 'missing'}
-          </p>
         </div>
       )}
       {buyerTerms === undefined ? null : (
@@ -591,48 +776,401 @@ export function MarketingSignals({
   );
 }
 
-function sliceFacts(value: unknown, prefix = ''): [string, string][] {
-  if (typeof value === 'number') {
-    return [[prefix, /cents/i.test(prefix) ? money(value) : String(value)]];
+const SLICE_MAX_ROWS = 6;
+const SLICE_MAX_FACTS = 12;
+const SLICE_MAX_DEPTH = 3;
+const SLICE_TITLE_KEYS = [
+  'name',
+  'label',
+  'id',
+  'lotId',
+  'herdId',
+  'machineId',
+  'listingId',
+  'parcelId',
+  'productId',
+  'assetId',
+  'contractId',
+  'counterpartyId',
+] as const;
+const SLICE_STATUS_KEYS = [
+  'status',
+  'state',
+  'cullClass',
+  'severity',
+  'band',
+] as const;
+
+type SliceScalar = string | number | boolean;
+
+function isSliceScalar(value: unknown): value is SliceScalar {
+  return (
+    typeof value === 'string' ||
+    typeof value === 'number' ||
+    typeof value === 'boolean'
+  );
+}
+
+function isSliceRecord(
+  value: unknown,
+): value is Readonly<Record<string, unknown>> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function sliceUnitSuffix(key: string, cash: boolean): string {
+  const unit = /perhead/i.test(key)
+    ? 'head'
+    : /peracre/i.test(key)
+      ? 'acre'
+      : /perunit/i.test(key)
+        ? 'unit'
+        : /perbu|bu$/i.test(key)
+          ? 'bu'
+          : /perkg|kg$/i.test(key)
+            ? 'kg'
+            : /hours?$/i.test(key)
+              ? 'h'
+              : /days?$/i.test(key)
+                ? 'd'
+                : /acres?$/i.test(key)
+                  ? 'ac'
+                  : undefined;
+  if (unit === undefined) return '';
+  return cash ? `/${unit}` : ` ${unit}`;
+}
+
+function sliceScalarText(key: string, value: SliceScalar): string {
+  if (typeof value === 'boolean') return value ? 'yes' : 'no';
+  if (typeof value !== 'number') return value;
+  if (/cents/i.test(key)) return `${money(value)}${sliceUnitSuffix(key, true)}`;
+  const rounded = Math.round(value * 100) / 100;
+  if (/pct|percent/i.test(key)) return `${rounded}%`;
+  if (/years?/i.test(key)) return `${rounded} y`;
+  if (/hours?$/i.test(key)) return `${rounded} h`;
+  if (/days?$/i.test(key)) return `${rounded} d`;
+  return `${rounded}${sliceUnitSuffix(key, false)}`;
+}
+
+function sliceTitleKey(
+  entry: Readonly<Record<string, unknown>>,
+): string | undefined {
+  return SLICE_TITLE_KEYS.find((key) => {
+    const value = entry[key];
+    return typeof value === 'string' && value.length > 0;
+  });
+}
+
+function sliceStatus(
+  entry: Readonly<Record<string, unknown>>,
+): string | undefined {
+  for (const key of SLICE_STATUS_KEYS) {
+    const value = entry[key];
+    if (typeof value === 'string' && value.length > 0) return value;
   }
-  if (typeof value === 'string' || typeof value === 'boolean') {
-    return [[prefix, String(value)]];
+  return undefined;
+}
+
+function sliceTitle(
+  entry: Readonly<Record<string, unknown>>,
+  index: number,
+): string {
+  const key = sliceTitleKey(entry);
+  const value = key === undefined ? undefined : entry[key];
+  return typeof value === 'string' ? value : `#${index + 1}`;
+}
+
+function sliceVerb(tool: string): string {
+  return tool.replace(/[_:]/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+function SliceFacts({
+  record,
+  skip,
+}: {
+  record: Readonly<Record<string, unknown>>;
+  skip?: readonly string[];
+}) {
+  const entries = Object.entries(record).filter(
+    ([key, value]) =>
+      isSliceScalar(value) &&
+      key !== 'enablingTool' &&
+      skip?.includes(key) !== true,
+  );
+  if (entries.length === 0) return null;
+  const shown = entries.slice(0, SLICE_MAX_FACTS);
+  return (
+    <>
+      <dl className="grid grid-cols-2 gap-x-3 text-xs">
+        {shown.map(([key, value]) => (
+          <div key={key} className="contents">
+            <dt className="truncate text-muted-foreground" title={key}>
+              {titleCase(key)}
+            </dt>
+            <dd className="text-right tabular-nums">
+              {isSliceScalar(value) ? sliceScalarText(key, value) : ''}
+            </dd>
+          </div>
+        ))}
+      </dl>
+      {entries.length > shown.length ? (
+        <p className="text-[10px] text-muted-foreground">
+          {entries.length - shown.length} more fields not shown
+        </p>
+      ) : null}
+    </>
+  );
+}
+
+function SliceCard({
+  entry,
+  index,
+  depth,
+  onOpenTool,
+}: {
+  entry: Readonly<Record<string, unknown>>;
+  index: number;
+  depth: number;
+  onOpenTool?: (tool: string) => void;
+}) {
+  const titleKey = sliceTitleKey(entry);
+  const status = sliceStatus(entry);
+  const statusKey = SLICE_STATUS_KEYS.find((key) => entry[key] === status);
+  const tool =
+    typeof entry['enablingTool'] === 'string'
+      ? entry['enablingTool']
+      : undefined;
+  const nested = Object.entries(entry).filter(
+    ([key, value]) =>
+      key !== 'enablingTool' &&
+      (Array.isArray(value) || isSliceRecord(value)) &&
+      key !== statusKey,
+  );
+  return (
+    <li className="rounded border border-border/50 p-1.5">
+      <div className={ROW}>
+        <span className="font-mono">{sliceTitle(entry, index)}</span>
+        {status === undefined ? null : (
+          <Badge variant="outline" className="font-normal">
+            {status}
+          </Badge>
+        )}
+        {tool === undefined || onOpenTool === undefined ? null : (
+          <Button
+            size="xs"
+            className="ml-auto"
+            onClick={() => onOpenTool(tool)}
+          >
+            {sliceVerb(tool)}
+          </Button>
+        )}
+      </div>
+      <SliceFacts
+        record={entry}
+        skip={[
+          ...(titleKey === undefined ? [] : [titleKey]),
+          ...(statusKey === undefined ? [] : [statusKey]),
+        ]}
+      />
+      {depth >= SLICE_MAX_DEPTH
+        ? null
+        : nested.map(([key, value]) => (
+            <div key={key} className="mt-1">
+              <h5 className={HEADING}>{titleCase(key)}</h5>
+              <SliceBody
+                value={value}
+                depth={depth + 1}
+                onOpenTool={onOpenTool}
+              />
+            </div>
+          ))}
+    </li>
+  );
+}
+
+function SliceBody({
+  value,
+  depth,
+  onOpenTool,
+}: {
+  value: unknown;
+  depth: number;
+  onOpenTool?: (tool: string) => void;
+}): ReactNode {
+  if (value === undefined || value === null) {
+    return <p className={`text-xs ${MUTED}`}>Not published.</p>;
   }
   if (Array.isArray(value)) {
-    return [[prefix, `${value.length} row${value.length === 1 ? '' : 's'}`]];
+    if (value.length === 0) {
+      return <p className={`text-xs ${MUTED}`}>None published.</p>;
+    }
+    const shown = value.slice(0, SLICE_MAX_ROWS);
+    return (
+      <>
+        <ul className="space-y-1">
+          {shown.map((entry, index) =>
+            isSliceRecord(entry) ? (
+              <SliceCard
+                key={index}
+                entry={entry}
+                index={index}
+                depth={depth}
+                onOpenTool={onOpenTool}
+              />
+            ) : (
+              <li key={index} className="text-xs">
+                {isSliceScalar(entry) ? sliceScalarText('', entry) : ''}
+              </li>
+            ),
+          )}
+        </ul>
+        {value.length > shown.length ? (
+          <p className="text-[10px] text-muted-foreground">
+            {value.length - shown.length} more rows not shown
+          </p>
+        ) : null}
+      </>
+    );
   }
-  if (typeof value !== 'object' || value === null) return [];
+  if (isSliceRecord(value)) {
+    const nested = Object.entries(value).filter(
+      ([, entry]) => !isSliceScalar(entry),
+    );
+    return (
+      <div className="space-y-1">
+        <SliceFacts record={value} />
+        {depth >= SLICE_MAX_DEPTH
+          ? null
+          : nested.map(([key, entry]) => (
+              <div key={key}>
+                <h5 className={HEADING}>{titleCase(key)}</h5>
+                <SliceBody
+                  value={entry}
+                  depth={depth + 1}
+                  onOpenTool={onOpenTool}
+                />
+              </div>
+            ))}
+      </div>
+    );
+  }
+  return (
+    <p className="text-xs">
+      {isSliceScalar(value) ? sliceScalarText('', value) : ''}
+    </p>
+  );
+}
+
+/**
+ * Renders a bounded engine-shaped slice as named cards with units, status
+ * and one enabling verb per row. Arrays expand into cards instead of
+ * collapsing to "N rows"; a capped list says how many rows are hidden.
+ */
+export function EngineSlice({
+  title,
+  value,
+  onOpenTool,
+}: {
+  title: string;
+  value: unknown;
+  onOpenTool?: (tool: string) => void;
+}) {
+  if (value === undefined) return null;
+  return (
+    <div>
+      <h4 className={HEADING}>{title}</h4>
+      <SliceBody value={value} depth={0} onOpenTool={onOpenTool} />
+    </div>
+  );
+}
+
+const READOUT_MAX_ROWS = 40;
+const READOUT_MAX_ARRAY = 6;
+
+function readoutText(key: string, value: unknown): string | undefined {
+  if (typeof value === 'string') return value;
+  if (typeof value === 'boolean') return value ? 'yes' : 'no';
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) return undefined;
+    if (/cents/i.test(key)) return money(value);
+    if (/pct|percent/i.test(key)) return `${value}%`;
+    if (/days/i.test(key)) return `${value} d`;
+    return String(value);
+  }
+  return undefined;
+}
+
+function readoutFacts(
+  value: unknown,
+  prefix = '',
+  depth = 0,
+): [string, string][] {
+  if (depth > 4) return [];
+  if (Array.isArray(value)) {
+    if (value.length === 0) return [[prefix || 'rows', 'none']];
+    const facts: [string, string][] = [];
+    for (const [index, entry] of value.slice(0, READOUT_MAX_ARRAY).entries()) {
+      facts.push(...readoutFacts(entry, `${prefix}[${index}]`, depth + 1));
+    }
+    if (value.length > READOUT_MAX_ARRAY) {
+      facts.push([
+        `${prefix} more`,
+        `${value.length - READOUT_MAX_ARRAY} rows not shown`,
+      ]);
+    }
+    return facts;
+  }
+  if (typeof value !== 'object' || value === null) {
+    const text = readoutText(prefix.split('.').pop() ?? prefix, value);
+    return text === undefined ? [] : [[prefix || 'value', text]];
+  }
   const facts: [string, string][] = [];
   for (const [key, entry] of Object.entries(value)) {
-    if (facts.length >= 12) break;
-    facts.push(...sliceFacts(entry, prefix === '' ? key : `${prefix}.${key}`));
+    const path = prefix === '' ? key : `${prefix}.${key}`;
+    if (entry === null || entry === undefined) {
+      facts.push([path, 'not published']);
+      continue;
+    }
+    if (typeof entry === 'object') {
+      facts.push(...readoutFacts(entry, path, depth + 1));
+      continue;
+    }
+    const text = readoutText(key, entry);
+    if (text !== undefined) facts.push([path, text]);
   }
   return facts;
 }
 
-/** Renders a bounded engine-shaped slice as labelled facts. */
-export function EngineSlice({
+/**
+ * Typed readout for engine-shaped slices: labelled fact rows with unit strings,
+ * array rows expanded up to a cap and an explicit not-published state instead
+ * of "N rows".
+ */
+export function TypedReadout({
   title,
   value,
 }: {
   title: string;
   value: unknown;
 }) {
-  const facts = sliceFacts(value);
-  if (facts.length === 0) return null;
+  if (value === undefined) return null;
+  const facts = readoutFacts(value).slice(0, READOUT_MAX_ROWS);
   return (
     <div>
       <h4 className={HEADING}>{title}</h4>
-      <dl className="grid grid-cols-2 gap-x-3 text-xs">
-        {facts.map(([key, text]) => (
-          <div key={key} className="contents">
-            <dt className="truncate text-muted-foreground" title={key}>
-              {key}
-            </dt>
-            <dd className="text-right tabular-nums">{text}</dd>
-          </div>
-        ))}
-      </dl>
+      {facts.length === 0 ? (
+        <p className={`text-xs ${MUTED}`}>Not published.</p>
+      ) : (
+        <dl className="grid grid-cols-2 gap-x-3 text-xs">
+          {facts.map(([key, text], index) => (
+            <div key={`${key}-${index}`} className="contents">
+              <dt className="truncate text-muted-foreground" title={key}>
+                {key}
+              </dt>
+              <dd className="text-right tabular-nums">{text}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
     </div>
   );
 }
@@ -659,11 +1197,39 @@ export function PositionBook({
     <div className="space-y-2">
       <h3 className={HEADING}>Positions & options</h3>
       {marginRisk.length === 0 ? null : (
-        <p className="rounded border border-destructive/40 bg-destructive/10 px-2 py-1 text-xs text-destructive">
-          Margin call risk on{' '}
-          {marginRisk.map((position) => position.id).join(', ')}. Add margin or
-          reduce the position before liquidation.
-        </p>
+        <div
+          role="alert"
+          className="rounded border border-destructive/40 bg-destructive/10 px-2 py-1 text-xs text-destructive"
+        >
+          <p className="font-medium">Margin call risk</p>
+          <ul className="mt-0.5 space-y-0.5">
+            {marginRisk.map((position) => (
+              <li key={position.id}>
+                <span className="font-mono">{position.id}</span> · margin{' '}
+                {money(position.marginCents)} · equity{' '}
+                {money(
+                  position.equityCents ??
+                    position.marginCents + position.unrealizedCents,
+                )}
+                {position.maintenanceFloorCents === undefined
+                  ? ''
+                  : ` · floor ${money(position.maintenanceFloorCents)}`}
+                {position.marginCallAmountCents === undefined ||
+                position.marginCallAmountCents <= 0
+                  ? ''
+                  : ` · call ${money(position.marginCallAmountCents)}`}
+                {position.marginCallDeadlineDay === undefined
+                  ? ''
+                  : ` · cure by ${
+                      position.marginCallYearIndex === undefined
+                        ? ''
+                        : `Y${position.marginCallYearIndex} `
+                    }day ${position.marginCallDeadlineDay}`}
+                {' · add margin or reduce the position before liquidation.'}
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
       {futures.length === 0 ? null : (
         <ul className="space-y-1 text-xs">
@@ -693,6 +1259,16 @@ export function PositionBook({
                 <dd className="text-right tabular-nums">
                   {money(position.marginCents)}
                 </dd>
+                <dt className={MUTED}>Maintenance floor</dt>
+                <dd className="text-right tabular-nums">
+                  {position.maintenanceFloorCents === undefined
+                    ? 'not published'
+                    : money(position.maintenanceFloorCents)}
+                </dd>
+                <dt className={MUTED}>Expires</dt>
+                <dd className="text-right tabular-nums">
+                  day {position.expiryDay}
+                </dd>
               </dl>
               <MetricGauge
                 label="Margin cover"
@@ -709,6 +1285,22 @@ export function PositionBook({
                 }
                 tone={position.marginCallRisk ? 'danger' : 'success'}
               />
+              {position.maintenanceFloorCents === undefined ||
+              position.maintenanceFloorCents <= 0 ? null : (
+                <MetricGauge
+                  label="Equity vs maintenance floor"
+                  value={Math.min(
+                    100,
+                    Math.round(
+                      (((position.equityCents ??
+                        position.marginCents + position.unrealizedCents) /
+                        position.maintenanceFloorCents) *
+                        100),
+                    ),
+                  )}
+                  tone={position.marginCallRisk ? 'danger' : 'success'}
+                />
+              )}
             </li>
           ))}
         </ul>
@@ -733,11 +1325,31 @@ export function PositionBook({
                 <span className="tabular-nums">
                   {money(option.premiumCentsPerUnit)}
                 </span>
+                <span className={MUTED}>Premium total</span>
+                <span className="tabular-nums">
+                  {money(option.premiumCentsPerUnit * option.quantity)}
+                </span>
+                <span className={MUTED}>Break-even</span>
+                <span className="tabular-nums">
+                  {money(
+                    option.kind === 'call'
+                      ? option.strikeCentsPerUnit +
+                          option.premiumCentsPerUnit
+                      : option.strikeCentsPerUnit -
+                          option.premiumCentsPerUnit,
+                  )}
+                </span>
                 <span className={MUTED}>Mark</span>
                 <span className="tabular-nums">
                   {option.markValueCents === null
                     ? 'unmarked'
                     : money(option.markValueCents)}
+                </span>
+                <span className={MUTED}>Expires</span>
+                <span className="tabular-nums">
+                  {option.expiresDay === undefined
+                    ? 'not published'
+                    : `day ${option.expiresDay}`}
                 </span>
               </div>
             </li>

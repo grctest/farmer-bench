@@ -68,6 +68,7 @@ import { sproutDamagePctForHarvest } from '../../engine/harvest.ts';
 import { dairyPerCow } from '../../engine/livestock-cohorts.ts';
 import {
   cropUptakeBaseline,
+  nutrientSufficiencyBand,
   nutrientUptakeProfile,
 } from '../../engine/nutrient-demand.ts';
 import {
@@ -2564,14 +2565,6 @@ const getErosionStatus: OrderedToolDefinition = {
   },
 };
 
-function sufficiencyBand(nutrientQuality: number, phQuality: number): string {
-  const quality = Math.min(nutrientQuality, phQuality);
-  if (quality < 0.6)
-    return phQuality < nutrientQuality ? 'pH limited' : 'deficient';
-  if (quality > 1) return 'excessive';
-  return 'adequate';
-}
-
 const getNutrientStatus: OrderedToolDefinition = {
   order: 1.93,
   tool: {
@@ -2620,7 +2613,7 @@ const getNutrientStatus: OrderedToolDefinition = {
       const sufficiencyFor = (
         nutrient: 'nitrogen' | 'phosphorus' | 'potassium',
       ) =>
-        sufficiencyBand(
+        nutrientSufficiencyBand(
           uptake?.rows.find((row) => row.nutrient === nutrient)
             ?.uptakeFraction ?? 1,
           uptake?.phQuality ?? 1,

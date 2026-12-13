@@ -15,8 +15,10 @@ import { ErrorState } from '@/components/common/states';
 import { pushToast } from '@/components/common/toast-store';
 import { AchievementsPanel } from '@/components/game/achievements-panel';
 import { ActionDialog } from '@/components/game/action-dialog';
+import { boundaryReceiptLines, SleepDialog } from '@/components/game/day-clock';
 import { DayRecapDialog } from '@/components/game/day-recap-dialog';
 import { FarmBoard, type FarmSelection } from '@/components/game/farm-board';
+import { FarmDesk } from '@/components/game/farm-desk';
 import { Hud, Objectives } from '@/components/game/farm-summary';
 import { GlossaryDialog } from '@/components/game/glossary-dialog';
 import { JournalPanel } from '@/components/game/journal-panel';
@@ -30,6 +32,7 @@ import { ShopDialog } from '@/components/game/shop-dialog';
 import { SuggestionsPanel } from '@/components/game/suggestions-panel';
 import { ToolIndexDialog } from '@/components/game/tool-index-dialog';
 import { WorkforcePanel } from '@/components/game/workforce-panel';
+import { WorkOrdersDesk } from '@/components/game/work-orders-desk';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -54,6 +57,8 @@ import {
   planGameAction,
   suggestedInputValue,
 } from '@/game/action-catalog';
+import { apiaryHives, apiarySummary } from '@/game/apiary-plan';
+import { nearestDeadline, urgentDeadlineCount } from '@/game/deadline-pin';
 import {
   computeFarmDelta,
   describeFarmDelta,
@@ -80,6 +85,7 @@ import {
   movePlanEntry,
   planCalls,
   removePlanEntry,
+  withCallIds,
 } from '@/game/plan';
 import { buildSeasonRecap } from '@/game/season-recap';
 import { buildSuggestions } from '@/game/suggestions';
@@ -133,6 +139,7 @@ function GameScreenInner() {
     { day: number; nextDay: number; delta: FarmDelta } | undefined
   >();
   const [recapOpen, setRecapOpen] = useState(false);
+  const [sleepOpen, setSleepOpen] = useState(false);
   const [recapScore, setRecapScore] = useState<FarmScoreView | undefined>();
   const shownRecaps = useRef<Set<string>>(new Set());
   const [onboardingOpen, setOnboardingOpen] = useState(false);
@@ -141,7 +148,7 @@ function GameScreenInner() {
   const [recordsOpen, setRecordsOpen] = useState(false);
   const [officeOpen, setOfficeOpen] = useState(false);
   const [officeFocus, setOfficeFocus] = useState<
-    { kind: string; id: string } | undefined
+    { kind?: string; id?: string; tab?: string } | undefined
   >();
   const [toolIndexOpen, setToolIndexOpen] = useState(false);
   const [glossaryOpen, setGlossaryOpen] = useState(false);
@@ -153,6 +160,8 @@ function GameScreenInner() {
     tended: false,
     harvested: false,
     sold: false,
+    chored: false,
+    released: false,
   });
   const [farmName, setFarmName] = useState('Sunrise Acres');
   const [participant, setParticipant] = useState('local');
@@ -229,6 +238,8 @@ function GameScreenInner() {
   }, [context, detail?.inbox]);
 
   const sessionStatus = session?.status;
+  const pinnedDeadline = nearestDeadline(context?.deadlines ?? []);
+  const urgentDeadlines = urgentDeadlineCount(context?.deadlines ?? []);
   const runRef = session?.runRef;
   useEffect(() => {
     setRecapScore(undefined);
@@ -254,6 +265,7 @@ function GameScreenInner() {
   }, [sessionId, sessionStatus]);
 
   const actions = useMemo(() => buildGameActions(context), [context]);
+  const apiary = useMemo(() => apiarySummary(apiaryHives(context)), [context]);
   const objectives = useMemo(
     () => buildObjectives(context, progress),
     [context, progress],
@@ -496,6 +508,32 @@ function GameScreenInner() {
               }),
         category,
         calls: JSON.stringify(calls, null, 2),
+        witness: result.results.map((entry, index) => {
+          const callId = calls[index]?.callId;
+          return {
+            ok: entry.ok,
+            ...(entry.name === undefined ? {} : { name: entry.name }),
+            ...(entry.code === undefined ? {} : { code: entry.code }),
+            ...(callId === undefined ? {} : { callId }),
+            ...(entry.dedupeOutcome === undefined
+              ? {}
+              : { dedupe: entry.dedupeOutcome }),
+            ...(entry.rolledBack === true ? { rolledBack: true } : {}),
+            ...(entry.failedIndex === undefined
+              ? {}
+              : { failedIndex: entry.failedIndex }),
+            ...(entry.ignoredArgs === undefined
+              ? {}
+              : { ignoredArgs: entry.ignoredArgs }),
+            ...(entry.stateHash === undefined
+              ? {}
+              : { stateHash: entry.stateHash }),
+            ...(entry.stateHashBefore === undefined
+              ? {}
+              : { stateHashBefore: entry.stateHashBefore }),
+            ...(entry.details === undefined ? {} : { details: entry.details }),
+          };
+        }),
       }),
     );
     setPulse((value) => value + 1);
@@ -518,12 +556,13 @@ function GameScreenInner() {
     const actionId = activeAction.id;
     const label = activeAction.label;
     const category = toolCategory(activeAction.toolName);
+    const calls = withCallIds(planned.calls, `${context.turnId}:${actionId}`);
     void act(async () => {
       const response = await api.submitTurn(sessionId, {
         turnId: context.turnId,
-        calls: [...planned.calls],
+        calls,
       });
-      recordTurnResult(response.result, label, planned.calls, category);
+      recordTurnResult(response.result, label, calls, category);
       setProgress(recordProgress(sessionId, actionId));
       setActiveAction(undefined);
       setPreview([]);
@@ -557,7 +596,9 @@ function GameScreenInner() {
     ) {
       return;
     }
-    const calls = planCalls(plan);
+    const calls = plan.entries.flatMap((entry) =>
+      withCallIds(entry.calls, `${context.turnId}:plan:${entry.id}`),
+    );
     const count = plan.entries.length;
     void act(async () => {
       const response = await api.submitTurn(sessionId, {
@@ -586,9 +627,40 @@ function GameScreenInner() {
 
   const advance = (to: 'phase' | 'day'): void => {
     if (sessionId === undefined) return;
+    setSleepOpen(false);
     void act(async () => {
       const response = await api.advanceSession(sessionId, to);
       setLastResult(response.result);
+      await refresh(sessionId);
+    });
+  };
+
+  const sleepDays = (
+    requestedDays: number,
+    interrupt: 'critical' | 'none',
+  ): void => {
+    if (sessionId === undefined || context === undefined) return;
+    setSleepOpen(false);
+    void act(async () => {
+      const calls: BatchCall[] = withCallIds(
+        [
+          {
+            name: 'end_phase',
+            args: { wake_in_days: requestedDays, interrupt },
+          },
+        ],
+        `${context.turnId}:sleep`,
+      );
+      const response = await api.submitTurn(sessionId, {
+        turnId: context.turnId,
+        calls,
+      });
+      recordTurnResult(
+        response.result,
+        `Slept up to ${requestedDays} day${requestedDays === 1 ? '' : 's'}`,
+        calls,
+        'other',
+      );
       await refresh(sessionId);
     });
   };
@@ -760,13 +832,50 @@ function GameScreenInner() {
             <Badge variant="outline">
               day {session.day} · {session.phase}
             </Badge>
+            {context?.spatial?.worldScope === undefined ? null : (
+              <Badge
+                variant="outline"
+                title="Grid world and roll-up cache this season owns (the world's only stable id)"
+              >
+                world {context.spatial.worldScope}
+                {context.spatial.cacheVersion === undefined
+                  ? ''
+                  : ` · cache v${context.spatial.cacheVersion}`}
+              </Badge>
+            )}
+            {pinnedDeadline === undefined ? null : (
+              <Badge
+                variant={
+                  pinnedDeadline.late ||
+                  (pinnedDeadline.daysUntil ?? Number.POSITIVE_INFINITY) <= 7
+                    ? 'destructive'
+                    : 'outline'
+                }
+                title={
+                  pinnedDeadline.enablingTool === undefined
+                    ? 'Nearest deadline'
+                    : `Nearest deadline · open ${pinnedDeadline.enablingTool}`
+                }
+              >
+                {titleCase(pinnedDeadline.kind)} ·{' '}
+                {pinnedDeadline.daysUntil === undefined
+                  ? 'date not published'
+                  : pinnedDeadline.late
+                    ? `${-pinnedDeadline.daysUntil}d late`
+                    : `in ${pinnedDeadline.daysUntil}d`}
+                {urgentDeadlines > 1 ? ` · +${urgentDeadlines - 1} urgent` : ''}
+              </Badge>
+            )}
             <Badge variant="outline">{session.roundsLeft} actions left</Badge>
           </>
         )}
         <div className="ml-auto flex gap-2">
           <Button
             size="sm"
-            onClick={() => setOfficeOpen(true)}
+            onClick={() => {
+              setOfficeFocus(undefined);
+              setOfficeOpen(true);
+            }}
             disabled={context === undefined}
           >
             Office
@@ -805,18 +914,10 @@ function GameScreenInner() {
           <Button
             size="sm"
             variant="outline"
-            onClick={() => advance('phase')}
-            disabled={busy}
+            onClick={() => setSleepOpen(true)}
+            disabled={busy || context === undefined}
           >
-            Finish phase
-          </Button>
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => advance('day')}
-            disabled={busy}
-          >
-            Next day
+            Sleep…
           </Button>
           <Button size="sm" variant="outline" onClick={leave} disabled={busy}>
             End run
@@ -838,13 +939,72 @@ function GameScreenInner() {
             </Card>
           ) : (
             <>
+              {session?.phase === 'night' ? (
+                <Card className="border-indigo-300/60 bg-indigo-50/40 dark:bg-indigo-950/20">
+                  <CardContent className="flex flex-wrap items-center gap-3 py-3 text-sm">
+                    <div className="min-w-0">
+                      <p className="font-medium">
+                        Night - the farm is settling.
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        Changes wait until morning. Reads, previews and the
+                        journal stay open.
+                      </p>
+                      {(() => {
+                        const locked = actions
+                          .filter(
+                            (action) =>
+                              !action.available &&
+                              action.reason === 'Not available in this phase',
+                          )
+                          .slice(0, 6);
+                        return locked.length === 0 ? null : (
+                          <div className="mt-1 flex flex-wrap gap-1">
+                            {locked.map((action) => (
+                              <Badge
+                                key={action.id}
+                                variant="outline"
+                                title={`${action.description} - unlocks after Night`}
+                              >
+                                {action.label} · locked
+                              </Badge>
+                            ))}
+                          </div>
+                        );
+                      })()}
+                    </div>
+                    <Button
+                      size="sm"
+                      className="ml-auto"
+                      disabled={busy}
+                      onClick={() => advance('phase')}
+                    >
+                      Wake to morning
+                    </Button>
+                  </CardContent>
+                </Card>
+              ) : null}
+              <FarmDesk
+                context={context}
+                actions={actions}
+                onOpenTool={useToolByName}
+                onOpenRecord={(kind, id) => {
+                  setOfficeFocus({ kind, id });
+                  setOfficeOpen(true);
+                }}
+              />
               <div key={pulse} className="fb-rise">
                 <FarmBoard
                   fields={view?.fields ?? []}
                   herds={view?.herds ?? []}
                   buildings={view?.buildings ?? []}
+                  apiary={apiary}
                   selection={selection}
                   onSelect={(kind, id) => setSelection({ kind, id })}
+                  onOpenApiary={() => {
+                    setOfficeFocus({ tab: 'apiary' });
+                    setOfficeOpen(true);
+                  }}
                 />
               </div>
               <SelectedEntity
@@ -939,7 +1099,17 @@ function GameScreenInner() {
           )}
           {context === undefined ? null : (
             <>
-              <Hud context={context} farmName={farmName} />
+              <Hud
+                context={context}
+                farmName={farmName}
+                onSleep={() => setSleepOpen(true)}
+                receipt={boundaryReceiptLines(farmDelta, context.nightClose)}
+              />
+              <WorkOrdersDesk
+                context={context}
+                actions={actions}
+                onOpenAction={(id) => openActionById(id)}
+              />
               <WorkforcePanel context={context} onUseTool={useToolByName} />
             </>
           )}
@@ -963,6 +1133,7 @@ function GameScreenInner() {
               setOfficeFocus({ kind, id });
               setOfficeOpen(true);
             }}
+            onOpenTool={useToolByName}
           />
           {!devMode ? null : (
             <Card>
@@ -1005,6 +1176,18 @@ function GameScreenInner() {
         onClose={() => setOnboardingOpen(false)}
       />
 
+      {context === undefined ? null : (
+        <SleepDialog
+          open={sleepOpen}
+          context={context}
+          busy={busy}
+          onCancel={() => setSleepOpen(false)}
+          onNextPhase={() => advance('phase')}
+          onNextDay={() => advance('day')}
+          onSleepDays={sleepDays}
+        />
+      )}
+
       <DayRecapDialog
         open={dayRecap !== undefined}
         day={dayRecap?.day ?? 0}
@@ -1021,6 +1204,7 @@ function GameScreenInner() {
           }
         }
         suggestions={farmSuggestions}
+        {...(context === undefined ? {} : { context })}
         onClose={() => setDayRecap(undefined)}
       />
 

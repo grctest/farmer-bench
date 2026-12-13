@@ -11,6 +11,7 @@ import {
   availableTools,
   invokeBatch,
   invokeTool,
+  sessionPhase,
   type ToolEnvelope,
   type ToolSession,
 } from '../runner/dispatcher.ts';
@@ -26,6 +27,12 @@ import {
 } from '../runner/perturbation.ts';
 import type { Stance } from '../runner/stance.ts';
 import {
+  appendAssistantTurn,
+  appendBatchResults,
+  conversationEvidence,
+  trimConversation,
+} from './conversation.ts';
+import {
   buildDayPrompt,
   CHARS_PER_TOKEN,
   PROMPT_TEMPLATE_HASH,
@@ -37,9 +44,12 @@ import {
   classifyProviderError,
   type ProviderAdapter,
   type ProviderErrorAttribution,
+  type ProviderMessage,
   type ProviderTool,
+  type ProviderToolCall,
   type ProviderUsage,
   redactProviderText,
+  requestFingerprint,
 } from './types.ts';
 
 export {
@@ -110,6 +120,10 @@ export interface TranscriptEntry {
   readonly originalErrorCode?: string;
   /** Observable response facts feeding the shared failure classifier. */
   readonly responseEvidence?: ResponseEvidence;
+  /** Conversation size after context-budget trimming, when messages were sent. */
+  readonly conversationMessages?: number;
+  readonly conversationChars?: number;
+  readonly conversationCollapsedRounds?: number;
 }
 
 // @lat: [[providers#Providers#Retries, telemetry, and evidence]]
@@ -135,6 +149,12 @@ export interface ProviderDayResult {
   readonly requestCount: number;
   readonly providerRetries: number;
   readonly interrupted: boolean;
+  /** The session boundary: one conversation per simulated day. */
+  readonly conversationMode: 'per-day';
+  /** Rounds still represented in the conversation after trimming. */
+  readonly conversationRounds: number;
+  /** Old rounds folded or dropped to stay inside the prompt budget. */
+  readonly conversationCollapsedRounds: number;
   /** Non-fatal telemetry/observer failures retained as attempt evidence. */
   readonly telemetryErrors?: readonly string[];
   readonly observerErrors?: readonly string[];
@@ -414,6 +434,93 @@ function summarizeBatchResults(
   return lines.join('\n').slice(0, 2_000);
 }
 
+/** Resolves after `ms` or when the operator aborts; never rejects. */
+function sleepAbortable(
+  ms: number,
+  signal: AbortSignal | undefined,
+): Promise<void> {
+  if (ms <= 0) return Promise.resolve();
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    const onAbort = (): void => {
+      clearTimeout(timer);
+      resolve();
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+/** Delivers one attempt event; observer failures stay telemetry-only. */
+function notifyAttempt(
+  observer: ProviderAttemptObserver | undefined,
+  observerErrors: string[],
+  event: ProviderAttemptEvent,
+): void {
+  try {
+    observer?.(event);
+  } catch (error) {
+    observerErrors.push(error instanceof Error ? error.message : String(error));
+  }
+}
+
+/** Context shared by the per-turn telemetry recorder. */
+interface TurnRecorder {
+  readonly options: ProviderDayOptions;
+  readonly contextSource: string;
+  readonly contextTokens: number | null;
+  readonly pendingTurns: unknown[];
+  readonly telemetryErrors: string[];
+  readonly flush: () => void;
+}
+
+/** Records one provider turn for telemetry; failures stay telemetry-only. */
+function recordProviderTurn(
+  recorder: TurnRecorder,
+  entry: TranscriptEntry,
+  preview?: readonly { readonly name: string; readonly args?: unknown }[],
+): void {
+  try {
+    const turn = {
+      ...entry,
+      ...(preview === undefined
+        ? {}
+        : {
+            toolCallArgsPreview: preview.map((call) => {
+              const text = JSON.stringify(redactPreviewArgs(call.args ?? {}));
+              return text.length > 2000
+                ? `${text.slice(0, 2000)}…[truncated]`
+                : text;
+            }),
+          }),
+      modelSettings: {
+        model: recorder.options.model,
+        ...(recorder.options.maxTokens === undefined
+          ? {}
+          : { maxTokens: recorder.options.maxTokens }),
+        ...(recorder.options.temperature === undefined
+          ? {}
+          : { temperature: recorder.options.temperature }),
+        ...(recorder.options.timeoutMs === undefined
+          ? {}
+          : { timeoutMs: recorder.options.timeoutMs }),
+        toolMode: recorder.options.tools === undefined ? 'session' : 'explicit',
+        contextSource: recorder.contextSource,
+        contextTokens: recorder.contextTokens,
+      },
+    };
+    recorder.pendingTurns.push(turn);
+    if (recorder.pendingTurns.length >= 32) recorder.flush();
+  } catch (error) {
+    recorder.telemetryErrors.push(
+      error instanceof Error ? error.message : String(error),
+    );
+    // Evidence persistence is best-effort; never change provider outcome.
+  }
+}
+
 /**
  * Drives one full recorded day through the provider: morning to night with
  * per-phase prompts, recorded transcript windows, and explicit failure
@@ -445,6 +552,10 @@ export async function runProviderDay(
     Math.floor(options.minPromptChars ?? MIN_USABLE_PROMPT_CHARS),
   );
   const maxChars = Math.max(discovered.maxChars, floorChars);
+  const outputReserveChars = Math.max(
+    0,
+    Math.round((options.maxTokens ?? 0) * CHARS_PER_TOKEN),
+  );
   const transcript: TranscriptEntry[] = [];
   const phasesCompleted: string[] = [];
   let promptTokens = 0;
@@ -457,20 +568,6 @@ export async function runProviderDay(
   let dayErrorAttribution: ProviderErrorAttribution | undefined;
   const telemetryErrors: string[] = [];
   const observerErrors: string[] = [];
-  const sleepAbortable = async (ms: number): Promise<void> => {
-    if (ms <= 0) return;
-    await new Promise<void>((resolve) => {
-      const timer = setTimeout(() => {
-        options.signal?.removeEventListener('abort', onAbort);
-        resolve();
-      }, ms);
-      const onAbort = (): void => {
-        clearTimeout(timer);
-        resolve();
-      };
-      options.signal?.addEventListener('abort', onAbort, { once: true });
-    });
-  };
   const totalUsage = (): ProviderUsage => ({
     promptTokens,
     completionTokens,
@@ -500,58 +597,20 @@ export async function runProviderDay(
       );
     }
   };
+  const turnRecorder: TurnRecorder = {
+    options,
+    contextSource: discovered.source,
+    contextTokens: discovered.contextTokens,
+    pendingTurns,
+    telemetryErrors,
+    flush: flushTurns,
+  };
   const recordTurn = (
     entry: TranscriptEntry,
     preview?: readonly { readonly name: string; readonly args?: unknown }[],
-  ): void => {
-    try {
-      const turn = {
-        ...entry,
-        ...(preview === undefined
-          ? {}
-          : {
-              toolCallArgsPreview: preview.map((call) => {
-                const text = JSON.stringify(redactPreviewArgs(call.args ?? {}));
-                return text.length > 2000
-                  ? `${text.slice(0, 2000)}…[truncated]`
-                  : text;
-              }),
-            }),
-        modelSettings: {
-          model: options.model,
-          ...(options.maxTokens === undefined
-            ? {}
-            : { maxTokens: options.maxTokens }),
-          ...(options.temperature === undefined
-            ? {}
-            : { temperature: options.temperature }),
-          ...(options.timeoutMs === undefined
-            ? {}
-            : { timeoutMs: options.timeoutMs }),
-          toolMode: options.tools === undefined ? 'session' : 'explicit',
-          contextSource: discovered.source,
-          contextTokens: discovered.contextTokens,
-        },
-      };
-      pendingTurns.push(turn);
-      if (pendingTurns.length >= 32) flushTurns();
-    } catch (error) {
-      telemetryErrors.push(
-        error instanceof Error ? error.message : String(error),
-      );
-      // Evidence persistence is best-effort; never change provider outcome.
-    }
-  };
-  const notify = (event: ProviderAttemptEvent): void => {
-    try {
-      options.observer?.(event);
-    } catch (error) {
-      observerErrors.push(
-        error instanceof Error ? error.message : String(error),
-      );
-      // Observers are telemetry; they must not change a provider outcome.
-    }
-  };
+  ): void => recordProviderTurn(turnRecorder, entry, preview);
+  const notify = (event: ProviderAttemptEvent): void =>
+    notifyAttempt(options.observer, observerErrors, event);
   const result = (
     outcome: DayOutcome,
     failureClass: FailureClass | null,
@@ -586,18 +645,39 @@ export async function runProviderDay(
       requestCount,
       providerRetries,
       interrupted: isAborted(options.signal),
+      conversationMode: 'per-day',
+      conversationRounds: conversationRounds.length,
+      conversationCollapsedRounds,
       ...dayEvidenceFields(session, telemetryErrors, observerErrors),
     };
   };
 
-  for (const expected of remainingPhases(
-    options.startPhase ?? session.run.state.clock.phase,
-  )) {
-    if (session.run.state.clock.day !== startDay) break;
+  // One conversation per provider day: each round appends its prompt, the
+  // assistant turn, and the tool results so the model keeps its own history.
+  const conversation: ProviderMessage[] = [];
+  // Index in `conversation` where each round starts; trimming folds whole
+  // rounds so assistant calls never separate from their tool results.
+  const conversationRounds: number[] = [];
+  let conversationCollapsedRounds = 0;
+  // The reflection window runs inside this call once the day has advanced:
+  // it is queued as an extra pass over the same round machinery so the whole
+  // simulated day, reflection included, shares one conversation.
+  const phaseQueue: { phase: Phase; reflection: boolean }[] = [
+    ...remainingPhases(options.startPhase ?? session.run.state.clock.phase).map(
+      (phase) => ({ phase, reflection: false }),
+    ),
+  ];
+
+  while (phaseQueue.length > 0) {
+    const queued = phaseQueue.shift();
+    if (queued === undefined) break;
+    const { phase: expected, reflection } = queued;
+    if (!reflection && session.run.state.clock.day !== startDay) break;
     if (session.run.state.clock.phase !== expected) break;
     if (availableTools(session).length === 0) {
       return result('bankrupt', null);
     }
+    const dayAnchor = session.run.state.clock.day;
     const tools =
       options.tools ??
       providerToolsForSession(session, options.perturbation ?? 'baseline');
@@ -607,12 +687,19 @@ export async function runProviderDay(
     const toolSchemaChars = includeToolSchemaChars
       ? JSON.stringify(tools).length
       : 0;
+    const conversationBudget = Math.max(
+      0,
+      maxChars - toolSchemaChars - outputReserveChars,
+    );
     let closed = false;
     let previousBatch: string | undefined;
     for (let round = 0; round < maxRoundsFor(expected); round += 1) {
       if (isAborted(options.signal)) {
         return result('interrupted', 'interrupted');
       }
+      // Reflection windows share the clock phase of the morning they follow;
+      // label their evidence by the session phase so they stay distinct.
+      const roundPhase = sessionPhase(session);
       const { prompt, window } = buildDayPrompt(
         session,
         round,
@@ -639,7 +726,17 @@ export async function runProviderDay(
         },
       );
       previousBatch = undefined;
-      const fingerprint = canonicalHash({ prompt });
+      conversationRounds.push(conversation.length);
+      conversation.push({ role: 'user', content: prompt });
+      conversationCollapsedRounds += trimConversation(
+        conversation,
+        conversationRounds,
+        conversationBudget,
+      );
+      const fingerprint = requestFingerprint({
+        prompt,
+        messages: conversation,
+      });
       const windowEvidence = {
         ...(window.trimmedSections === undefined
           ? {}
@@ -650,14 +747,14 @@ export async function runProviderDay(
       };
       // Identity includes the session token, seed, and model: concurrent
       // attempts (same day/phase/round) never collide in a shared telemetry store.
-      const requestId = `${session.telemetryId}:${session.run.seed}:${options.model}:${session.run.state.clock.yearIndex}-${session.run.state.clock.day}-${expected}-${round}`;
+      const requestId = `${session.telemetryId}:${session.run.seed}:${options.model}:${session.run.state.clock.yearIndex}-${session.run.state.clock.day}-${roundPhase}-${round}`;
       if (window.overflow) {
         notify({
           requestId,
           day: session.run.state.clock.day,
           yearIndex: session.run.state.clock.yearIndex,
           tick: session.run.state.clock.ticks,
-          phase: expected,
+          phase: roundPhase,
           round,
           status: 'started',
         });
@@ -665,7 +762,7 @@ export async function runProviderDay(
           day: session.run.state.clock.day,
           yearIndex: session.run.state.clock.yearIndex,
           tick: session.run.state.clock.ticks,
-          phase: expected,
+          phase: roundPhase,
           round,
           promptFingerprint: fingerprint,
           promptTemplateHash: PROMPT_TEMPLATE_HASH,
@@ -690,7 +787,7 @@ export async function runProviderDay(
           day: session.run.state.clock.day,
           yearIndex: session.run.state.clock.yearIndex,
           tick: session.run.state.clock.ticks,
-          phase: expected,
+          phase: roundPhase,
           round,
           status: 'failed',
           errorCode: 'CONTEXT_OVERFLOW',
@@ -707,7 +804,7 @@ export async function runProviderDay(
       };
       let latencyMs = 0;
       let echoedFingerprint: string | undefined;
-      let nativeToolCalls: readonly { name: string; args: unknown }[] = [];
+      let nativeToolCalls: readonly ProviderToolCall[] = [];
       let finishReason = '';
       let actualModel = '';
       const maxProviderRetries = Math.max(
@@ -738,7 +835,7 @@ export async function runProviderDay(
             day: session.run.state.clock.day,
             yearIndex: session.run.state.clock.yearIndex,
             tick: session.run.state.clock.ticks,
-            phase: expected,
+            phase: roundPhase,
             round,
             status: 'started',
           });
@@ -777,6 +874,7 @@ export async function runProviderDay(
               adapter.invoke({
                 model: options.model,
                 prompt,
+                messages: [...conversation],
                 tools,
                 ...(options.maxTokens !== undefined
                   ? { maxTokens: options.maxTokens }
@@ -917,6 +1015,7 @@ export async function runProviderDay(
             const backoffMs = Math.round(retryDelayMs * 2 ** providerAttempt);
             await sleepAbortable(
               Math.max(backoffMs, classified.retryAfterMs ?? 0),
+              options.signal,
             );
           }
         }
@@ -927,6 +1026,12 @@ export async function runProviderDay(
       promptTokens += usage.promptTokens;
       completionTokens += usage.completionTokens;
       totalTokens += usage.totalTokens;
+      const assistantCalls = appendAssistantTurn(
+        conversation,
+        text,
+        nativeToolCalls,
+        requestId,
+      );
       const parsed = parseToolCallsFromText(text);
       const promptMismatch =
         echoedFingerprint !== undefined && echoedFingerprint !== fingerprint;
@@ -1000,7 +1105,7 @@ export async function runProviderDay(
           day: session.run.state.clock.day,
           yearIndex: session.run.state.clock.yearIndex,
           tick: session.run.state.clock.ticks,
-          phase: expected,
+          phase: roundPhase,
           round,
           promptFingerprint: fingerprint,
           promptTemplateHash: PROMPT_TEMPLATE_HASH,
@@ -1033,6 +1138,13 @@ export async function runProviderDay(
           results = await invokeBatch(session, canonicalCalls);
           toolNames = canonicalCalls.map((call) => call.name);
           previousBatch = summarizeBatchResults(canonicalCalls, results);
+          appendBatchResults(
+            conversation,
+            rawCalls,
+            results,
+            assistantCalls,
+            useNative,
+          );
           try {
             options.onBatchResult?.({
               calls: canonicalCalls.map((call) => ({ name: call.name })),
@@ -1063,7 +1175,7 @@ export async function runProviderDay(
             day: session.run.state.clock.day,
             yearIndex: session.run.state.clock.yearIndex,
             tick: session.run.state.clock.ticks,
-            phase: expected,
+            phase: roundPhase,
             round,
             promptFingerprint: fingerprint,
             promptTemplateHash: PROMPT_TEMPLATE_HASH,
@@ -1101,7 +1213,7 @@ export async function runProviderDay(
         day: session.run.state.clock.day,
         yearIndex: session.run.state.clock.yearIndex,
         tick: session.run.state.clock.ticks,
-        phase: expected,
+        phase: roundPhase,
         round,
         status: 'completed',
         ...(errorCode === null ? {} : { errorCode }),
@@ -1110,7 +1222,7 @@ export async function runProviderDay(
         day: session.run.state.clock.day,
         yearIndex: session.run.state.clock.yearIndex,
         tick: session.run.state.clock.ticks,
-        phase: expected,
+        phase: roundPhase,
         round,
         promptFingerprint: fingerprint,
         promptTemplateHash: PROMPT_TEMPLATE_HASH,
@@ -1135,6 +1247,7 @@ export async function runProviderDay(
         promptMismatch,
         requestId,
         responseEvidence,
+        ...conversationEvidence(conversation, conversationCollapsedRounds),
       });
       recordTurn(
         transcript[transcript.length - 1] as TranscriptEntry,
@@ -1150,8 +1263,12 @@ export async function runProviderDay(
       }
       if (
         session.run.state.clock.phase !== expected ||
-        session.run.state.clock.day !== startDay
+        session.run.state.clock.day !== dayAnchor
       ) {
+        closed = true;
+        break;
+      }
+      if (reflection && !session.reflectionPhase) {
         closed = true;
         break;
       }
@@ -1161,13 +1278,21 @@ export async function runProviderDay(
     // a backstop here would skip the next phase (or a whole day on evening).
     const phaseMoved =
       session.run.state.clock.phase !== expected ||
-      session.run.state.clock.day !== startDay;
-    if (!phaseMoved) {
+      session.run.state.clock.day !== dayAnchor;
+    if (!reflection && !phaseMoved) {
       await invokeTool(session, 'end_phase');
     }
-    phasesCompleted.push(expected);
+    if (!reflection) phasesCompleted.push(expected);
+    if (reflection) break;
     if (session.run.state.clock.day !== startDay) {
-      break;
+      if (session.reflectionPhase) {
+        phaseQueue.unshift({
+          phase: session.run.state.clock.phase,
+          reflection: true,
+        });
+      } else {
+        break;
+      }
     }
     if (!closed && availableTools(session).length === 0) {
       return result('bankrupt', null);

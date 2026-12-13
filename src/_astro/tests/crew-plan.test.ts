@@ -7,12 +7,18 @@ import {
   contractorQuoteTable,
   coverageGaps,
   crewHierarchy,
+  delegationLane,
+  delegationLanes,
   FATIGUE_GAP_THRESHOLD,
   LOW_MORALE_GAP_THRESHOLD,
   onboardingNote,
+  fatigueBand,
   payrollBoard,
+  payrollDeadline,
+  payrollHold,
   taskQueue,
   trainingProgress,
+  workerReadiness,
   workerRoster,
 } from '../src/game/crew-plan.ts';
 import type {
@@ -57,7 +63,7 @@ describe('contractor quote table', () => {
               quotedRateCents: 4_200,
             },
           ],
-          { nextWeekWithCapacity: 3 },
+          { nextWeekWithCapacity: 3, peakWeek: 4 },
         ),
         combineHarvest: quote([
           {
@@ -82,6 +88,7 @@ describe('contractor quote table', () => {
     });
     expect(rows[0]?.cheapestWeek).toBe(3);
     expect(rows[0]?.nextWeekWithCapacity).toBe(3);
+    expect(rows[0]?.peakWeek).toBe(4);
     expect(rows[1]?.cheapestWeek).toBe(2);
     expect(rows[1]?.nextWeekWithCapacity).toBeUndefined();
     expect(contractorQuoteTable(undefined)).toEqual([]);
@@ -206,6 +213,51 @@ describe('task queue', () => {
       priority: 'high',
     });
     expect(queue[1]?.workerId).toBeUndefined();
+  });
+
+  test('groups tasks into the four delegation lanes', () => {
+    const rows = taskQueue([
+      { kind: 'taskAssignment', id: 'T-legacy', fields: {} },
+      {
+        kind: 'taskAssignment',
+        id: 'T-assigned',
+        fields: { status: 'accepted', workerId: 'W-1' },
+      },
+      {
+        kind: 'taskAssignment',
+        id: 'T-review',
+        fields: {
+          status: 'done',
+          reviewState: 'unreviewed',
+          progressHours: 3,
+          requiredHours: 4,
+        },
+      },
+      {
+        kind: 'taskAssignment',
+        id: 'T-verified',
+        fields: { status: 'verified' },
+      },
+      { kind: 'taskAssignment', id: 'T-failed', fields: { status: 'failed' } },
+    ]);
+    const laneOf = (index: number) => {
+      const row = rows[index];
+      if (row === undefined) throw new TypeError(`missing row ${index}`);
+      return delegationLane(row);
+    };
+    expect(laneOf(0)).toBe('queued');
+    expect(laneOf(1)).toBe('assigned');
+    expect(laneOf(2)).toBe('in-review');
+    expect(laneOf(3)).toBe('done');
+    expect(laneOf(4)).toBe('done');
+    const lanes = delegationLanes(rows);
+    expect(lanes.queued.map((row) => row.id)).toEqual(['T-legacy']);
+    expect(lanes.assigned.map((row) => row.id)).toEqual(['T-assigned']);
+    expect(lanes['in-review'].map((row) => row.id)).toEqual(['T-review']);
+    expect(lanes.done.map((row) => row.id)).toEqual(['T-verified', 'T-failed']);
+    expect(lanes['in-review'][0]?.reviewState).toBe('unreviewed');
+    expect(lanes['in-review'][0]?.progressHours).toBe(3);
+    expect(lanes['in-review'][0]?.requiredHours).toBe(4);
   });
 });
 
@@ -421,6 +473,45 @@ describe('payroll board', () => {
   });
 });
 
+describe('payroll deadline and withheld pay', () => {
+  test('picks the earliest dated payroll deadline and ignores undated rows', () => {
+    expect(
+      payrollDeadline([
+        { kind: 'tax', daysUntil: 2, amountCents: 1 },
+        { kind: 'payroll', daysUntil: 5, amountCents: 90_000 },
+        {
+          kind: 'payroll',
+          daysUntil: -1,
+          amountCents: 120_000,
+          severity: 'critical',
+          enablingTool: 'pay_payroll',
+        },
+        { kind: 'payroll', amountCents: 50_000 },
+      ]),
+    ).toEqual({
+      dueInDays: -1,
+      amountCents: 120_000,
+      severity: 'critical',
+      enablingTool: 'pay_payroll',
+    });
+  });
+
+  test('has no deadline when the projection publishes none', () => {
+    expect(payrollDeadline([])).toBeUndefined();
+    expect(payrollDeadline([{ kind: 'payroll' }])).toBeUndefined();
+  });
+
+  test('sums withheld and accrued pay and keeps the worst overdue days', () => {
+    expect(
+      payrollHold([
+        { withheldPayCents: 1_200, payAccruedCents: 8_000, payrollOverdueDays: 0 },
+        { withheldPayCents: 300, payAccruedCents: 4_000, payrollOverdueDays: 2 },
+        { withheldPayCents: 'nope', payAccruedCents: null },
+      ]),
+    ).toEqual({ withheldCents: 1_500, accruedCents: 12_000, overdueDays: 2 });
+  });
+});
+
 describe('certification ledger', () => {
   test('sorts and dedupes certifications per certified worker', () => {
     const ledger = certificationLedger([
@@ -475,5 +566,92 @@ describe('training progress', () => {
     expect(trainingProgress({ certifications: ['cdl'] })).toEqual({
       certifications: ['cdl'],
     });
+  });
+});
+
+describe('worker readiness', () => {
+  test('reads published hours, specialty and qualifications', () => {
+    const readiness = workerReadiness({
+      workerId: 'W-1',
+      fatigue: 62,
+      specialty: 'stockperson',
+      qualifiedOperations: ['harvest', 'haul', 7],
+      hoursUsedToday: 6.5,
+      shiftHours: 10,
+      hoursBudget: 8,
+      overtimeHours: 0,
+      spanUsed: 3,
+      spanLimit: 5,
+      noShowProb: 0.12,
+      payAccruedCents: 4_200,
+    });
+    expect(readiness.hoursToday).toBe(6.5);
+    expect(readiness.shiftHours).toBe(10);
+    expect(readiness.specialty).toBe('stockperson');
+    expect(readiness.qualifiedOperations).toEqual(['harvest', 'haul']);
+    expect(readiness.spanUsed).toBe(3);
+    expect(readiness.spanLimit).toBe(5);
+    expect(readiness.noShowProb).toBe(0.12);
+    expect(readiness.payAccruedCents).toBe(4_200);
+    expect(readiness.fatigueBand).toBe('Tired');
+    expect(readiness.owner).toBe(false);
+  });
+
+  test('keeps absent fields absent and flags the owner', () => {
+    const readiness = workerReadiness({ owner: true, fatigue: 0 });
+    expect(readiness.owner).toBe(true);
+    expect(readiness.hoursToday).toBeUndefined();
+    expect(readiness.specialty).toBeUndefined();
+    expect(readiness.qualifiedOperations).toEqual([]);
+    expect(readiness.stockChoresQualified).toEqual([]);
+    expect(readiness.overdueDutyIds).toEqual([]);
+    expect(readiness.blockedCapabilities).toEqual([]);
+    expect(readiness.alternatives).toEqual([]);
+  });
+
+  test('reads the qualification and duty fields the engine publishes', () => {
+    const readiness = workerReadiness({
+      workerId: 'W-2',
+      fatigue: 30,
+      certAttempts: 2,
+      nextAttemptDay: 14,
+      spendLimitCents: 30_000,
+      stockChoresQualified: ['night_check', 'feeding_assist', 4],
+      specialtyNote: 'stockperson authority is live',
+      dutyCount: 2,
+      overdueDutyIds: ['D-1'],
+      blockedCapabilities: ['parlour milking'],
+      alternatives: ['hire a milker'],
+      parlorQualified: true,
+      cdlExemptMiles: 25,
+      payrollOverdueDays: 3,
+      rampDaysRemaining: 5,
+      nightExposureCount: 1,
+    });
+    expect(readiness.certAttempts).toBe(2);
+    expect(readiness.nextAttemptDay).toBe(14);
+    expect(readiness.spendLimitCents).toBe(30_000);
+    expect(readiness.stockChoresQualified).toEqual([
+      'night_check',
+      'feeding_assist',
+    ]);
+    expect(readiness.specialtyNote).toBe('stockperson authority is live');
+    expect(readiness.dutyCount).toBe(2);
+    expect(readiness.overdueDutyIds).toEqual(['D-1']);
+    expect(readiness.blockedCapabilities).toEqual(['parlour milking']);
+    expect(readiness.alternatives).toEqual(['hire a milker']);
+    expect(readiness.parlorQualified).toBe(true);
+    expect(readiness.cdlExemptMiles).toBe(25);
+    expect(readiness.payrollOverdueDays).toBe(3);
+    expect(readiness.rampDaysRemaining).toBe(5);
+    expect(readiness.nightExposureCount).toBe(1);
+  });
+
+  test('bands fatigue at the card thresholds', () => {
+    expect(fatigueBand(0)).toBe('Rested');
+    expect(fatigueBand(49)).toBe('Rested');
+    expect(fatigueBand(50)).toBe('Tired');
+    expect(fatigueBand(79)).toBe('Tired');
+    expect(fatigueBand(80)).toBe('Overloaded');
   });
 });

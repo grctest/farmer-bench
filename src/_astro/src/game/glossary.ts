@@ -143,7 +143,7 @@ export const GLOSSARY: readonly GlossaryTerm[] = [
     category: 'crops',
     definition:
       'Days a crop must wait after a spray before harvest. Selling inside the PHI can fail residue checks.',
-    aliases: ['pre-harvest interval'],
+    aliases: ['pre-harvest interval', 'PHI'],
   },
   {
     id: 'withdrawal',
@@ -218,6 +218,53 @@ export const GLOSSARY: readonly GlossaryTerm[] = [
     definition:
       'A standard measure of livestock feed and waste load. Regulatory caps and manure plans are sized in AU.',
     aliases: ['au', 'animal units'],
+  },
+  {
+    id: 'standstill',
+    term: 'Standstill',
+    category: 'animals',
+    definition:
+      'A movement hold after a disease report or a risky arrival. Animals cannot move on or off the farm until it is released.',
+    aliases: ['movement standstill', 'quarantine hold'],
+  },
+  {
+    id: 'beneficial',
+    term: 'Beneficial insect',
+    category: 'environment',
+    definition:
+      'A predator or parasitoid released to suppress a named pest guild. It costs per acre and expires, so release only while the pest is present.',
+    aliases: ['beneficial', 'beneficials', 'predator release'],
+  },
+  {
+    id: 'economic-threshold',
+    term: 'Economic threshold',
+    category: 'environment',
+    definition:
+      'The pest or wildlife pressure where the damage prevented just covers the control cost. Below it, a control loses money.',
+    aliases: ['break-even threshold', 'action threshold'],
+  },
+  {
+    id: 'habituation',
+    term: 'Habituation',
+    category: 'environment',
+    definition:
+      'Wildlife getting used to a deterrent. Efficacy falls the longer a device stays in one place, and it expires eventually.',
+  },
+  {
+    id: 'wildlife-pressure',
+    term: 'Wildlife pressure',
+    category: 'environment',
+    definition:
+      'A scouted 0-1 estimate of animal presence on a field. It is noisy, ages, and goes stale after 30 days.',
+    aliases: ['pressure', 'depredation pressure'],
+  },
+  {
+    id: 'molt',
+    term: 'Molt',
+    category: 'animals',
+    definition:
+      'The feather renewal that pauses laying. A forced molt resets the laying cycle but production dips first.',
+    aliases: ['mo(u)lt', 'forced molt'],
   },
   {
     id: 'nav',
@@ -370,6 +417,62 @@ export const GLOSSARY: readonly GlossaryTerm[] = [
       'A limited right over land (access, hunting, conservation) that does not transfer ownership.',
   },
   {
+    id: 'ditch',
+    term: 'Ditch',
+    category: 'land',
+    definition:
+      'An open drainage channel that moves water off fields. It decays, carries a 90-day inspection clock and can block field access when it fails.',
+  },
+  {
+    id: 'culvert',
+    term: 'Culvert',
+    category: 'land',
+    definition:
+      'A pipe under a lane or field entrance that carries drainage water through. A blocked or failed culvert ponds water and blocks access.',
+  },
+  {
+    id: 'lane',
+    term: 'Lane',
+    category: 'land',
+    definition:
+      'A farm road for machines and crews. Its condition gates whether field work can reach the field.',
+  },
+  {
+    id: 'pump',
+    term: 'Pump',
+    category: 'land',
+    definition:
+      'The powered water mover from a well or source to a field. A failed pump blocks irrigation even when the water right is valid.',
+  },
+  {
+    id: 'standby',
+    term: 'Standby generator',
+    category: 'machines',
+    definition:
+      'Backup generation that carries the farm load during a grid outage. It needs fuel and a working transfer switch.',
+  },
+  {
+    id: 'transfer-switch',
+    term: 'Transfer switch',
+    category: 'machines',
+    definition:
+      'The automatic switch that disconnects the grid and connects the generator. Without it, backup power cannot reach the farm.',
+  },
+  {
+    id: 'retention',
+    term: 'Retention',
+    category: 'environment',
+    definition:
+      'Holding drainage water back in a controlled outlet instead of releasing it. Retention protects downstream water but can pond a field.',
+  },
+  {
+    id: 'deterrence',
+    term: 'Deterrence',
+    category: 'environment',
+    definition:
+      'The share of theft risk removed by cameras, patrols, fences and lighting. Each contribution is listed, never blended into one number.',
+  },
+  {
     id: 'service-hours',
     term: 'Engine hours',
     category: 'machines',
@@ -424,6 +527,249 @@ export const GLOSSARY: readonly GlossaryTerm[] = [
     category: 'environment',
     definition:
       'Residual material from a biogas digester, used as a nutrient source on fields.',
+  },
+  {
+    id: 'span-of-control',
+    term: 'Span of control',
+    category: 'money',
+    definition:
+      'How many people one supervisor can manage directly. Past the span, delegation is refused until a report is released.',
+    aliases: ['span'],
+  },
+  {
+    id: 'overtime',
+    term: 'Overtime',
+    category: 'money',
+    definition:
+      'Hours past the daily cap. They are tracked and cost more fatigue, and owner overtime is not paid in cash.',
+    aliases: ['overtime band'],
+  },
+  {
+    id: 'cdl',
+    term: 'Commercial driver licence (CDL)',
+    category: 'machines',
+    definition:
+      'The licence a driver needs for heavy road hauling. Without it, road trucking is refused or limited to the exempt radius.',
+    aliases: ['commercial driver licence', "commercial driver's license", 'CDL'],
+  },
+  {
+    id: 'axle',
+    term: 'Axle weight',
+    category: 'machines',
+    definition:
+      'The load carried per axle. Overloaded axles are refused on the road even when the truck itself can pull the weight.',
+    aliases: ['axle weight', 'axle limit', 'axle'],
+  },
+  {
+    id: 'rei',
+    term: 'Re-entry interval (REI)',
+    category: 'crops',
+    definition:
+      'Hours or days people must stay out of a sprayed field. Entering inside the REI is refused and can expose the crew.',
+    aliases: ['re-entry interval', 'reentry interval', 'REI'],
+  },
+  {
+    id: 'clawback',
+    term: 'Clawback',
+    category: 'money',
+    definition:
+      'Money a program or buyer takes back when a condition fails, such as a cancelled contract or a missed delivery.',
+  },
+  {
+    id: 'nitrogen',
+    term: 'Nitrogen',
+    category: 'crops',
+    definition:
+      'The nutrient crops use most for leaves and yield. Soil supplies some; fertilizer, legumes and manure add the rest.',
+    aliases: ['N', 'nitrate', 'nitrogen (N)', 'nitrogen fertilizer'],
+  },
+  {
+    id: 'leaching',
+    term: 'Leaching',
+    category: 'environment',
+    definition:
+      'Nitrogen and other nutrients washed below the root zone by rain or irrigation. Wet springs and a lone early pass lose more.',
+    aliases: ['nitrogen loss', 'nitrate loss'],
+  },
+  {
+    id: 'split-application',
+    term: 'Split application',
+    category: 'crops',
+    definition:
+      'Applying nitrogen in two staged passes instead of one. Two distinct stages secure the full rate; one early pass leaches.',
+    aliases: ['split pass', 'split N'],
+  },
+  {
+    id: 'mrtn',
+    term: 'MRTN',
+    category: 'crops',
+    definition:
+      'Maximum return to nitrogen: the calibrated band where the last pound of N pays for itself. Corn bands depend on the previous crop.',
+    aliases: ['MRTN rate', 'MRTN band', 'maximum return to nitrogen'],
+  },
+  {
+    id: 'p2o5',
+    term: 'P2O5',
+    category: 'crops',
+    definition:
+      'The oxide basis fertilizer is priced and labelled on for phosphate and potash (K2O). The crop takes up elemental P and K.',
+    aliases: ['P₂O₅', 'K2O', 'K₂O', 'phosphate', 'potash'],
+  },
+  {
+    id: 'build-up',
+    term: 'Build-up',
+    category: 'crops',
+    definition:
+      'Applying more P or K than the crop removes so the soil bank rises. Draw-down is the opposite; soil tests show which.',
+    aliases: ['build-up rate', 'drawdown'],
+  },
+  {
+    id: 'lime',
+    term: 'Lime',
+    category: 'crops',
+    definition:
+      'Ground limestone that raises soil pH toward neutral. It needs a lime-capable spreader and reacts over the season, not the day.',
+    aliases: ['agricultural lime', 'liming'],
+  },
+  {
+    id: 'ph-band',
+    term: 'pH band',
+    category: 'crops',
+    definition:
+      'The soil acidity range where nutrients stay available. Below the band P locks up; above it lime is wasted.',
+    aliases: ['soil pH', 'pH target'],
+  },
+  {
+    id: 'incorporation',
+    term: 'Incorporation',
+    category: 'crops',
+    definition:
+      'Working an applied product into the soil. Unincorporated urea can volatilize away; incorporated lime and amendments react faster.',
+    aliases: ['incorporated', 'incorporate'],
+  },
+  {
+    id: 'runoff',
+    term: 'Runoff',
+    category: 'environment',
+    definition:
+      'Water that runs off the field carrying soil and nutrients with it. Slopes, bare ground and heavy rain raise the loss.',
+    aliases: ['erosion loss', 'nutrient runoff'],
+  },
+  {
+    id: 'withholding',
+    term: 'Withholding',
+    category: 'money',
+    definition:
+      'Pay held back from a worker, for example on failed critical work or a review. It is released when the issue clears, so it is not the same as wages paid.',
+    aliases: ['withheld pay'],
+  },
+  {
+    id: 'workers-comp',
+    term: "Workers' compensation",
+    category: 'money',
+    definition:
+      'Insurance that covers crew injuries. The premium is posted with payroll, and a claim follows an injury report.',
+    aliases: ['workers comp', 'comp premium'],
+  },
+  {
+    id: 'hazard-factor',
+    term: 'Hazard factor',
+    category: 'money',
+    definition:
+      'How much a job or a missing protective item raises injury risk. Better protective equipment lowers it.',
+  },
+  {
+    id: 'reserve',
+    term: 'Reserve',
+    category: 'money',
+    definition:
+      'Money or stock kept back for a known obligation, such as a labour bond or a fuel reserve. It is not free cash.',
+    aliases: ['reserve balance'],
+  },
+  {
+    id: 'reservation-price',
+    term: 'Reservation price',
+    category: 'market',
+    definition:
+      'The lowest price a seller will accept, or the highest a buyer will pay, before walking away. Auctions and negotiations compare an offer against it.',
+    aliases: ['reserve price'],
+  },
+  {
+    id: 'tax-basis',
+    term: 'Tax basis',
+    category: 'money',
+    definition:
+      'The cost value of an asset for tax, used to work out gain or loss when it is sold. It is not the same as market value.',
+    aliases: ['adjusted basis'],
+  },
+  {
+    id: 'vase-life',
+    term: 'Vase life',
+    category: 'crops',
+    definition:
+      'The days a cut flower bunch stays saleable after harvest. Once it runs out the lot can only settle as a cull or be disposed of.',
+    aliases: ['shelf life of flowers'],
+  },
+  {
+    id: 'bunch',
+    term: 'Bunch',
+    category: 'crops',
+    definition:
+      'The sale unit for cut flowers. Stems are gathered into bunches, so a flower lot is priced and sold per bunch, never per stem or by weight.',
+  },
+  {
+    id: 'cool-chain',
+    term: 'Cool chain',
+    category: 'crops',
+    definition:
+      'Keeping harvested flowers cold from the field through the cooler to the buyer. A break in the cool chain shortens vase life and can refuse a sale.',
+    aliases: ['cold chain'],
+  },
+  {
+    id: 'demand-cap',
+    term: 'Demand cap',
+    category: 'market',
+    definition:
+      'The most bunches the flower market will take in a season. Settled bunches count against it; the headroom is what is left.',
+    aliases: ['headroom'],
+  },
+  {
+    id: 'cost-stack',
+    term: 'Cost stack',
+    category: 'money',
+    definition:
+      'The itemized costs behind an enterprise budget - labour, cooler, packing and cull loss - each traced to its ledger lines.',
+  },
+  {
+    id: 'herd-work-day',
+    term: 'Herd-work day',
+    category: 'animals',
+    definition:
+      'A booked session to muster a herd for hoof trimming, weighing or drenching. The session costs money and crew hours, and completing it needs a qualified operator.',
+    aliases: ['work session'],
+  },
+  {
+    id: 'vaccine-cold-chain',
+    term: 'Vaccine cold chain',
+    category: 'animals',
+    definition:
+      'The vaccine fridge must stay near 4 °C. Every excursion above the safe band lowers the stored vaccine efficacy.',
+    aliases: ['fridge excursion', 'vaccine efficacy'],
+  },
+  {
+    id: 'drench-resistance',
+    term: 'Drench resistance',
+    category: 'animals',
+    definition:
+      'Parasites surviving repeated drenches. It rises with each treatment, so rotate products and check a faecal egg count first.',
+  },
+  {
+    id: 'moisture-gate',
+    term: 'Moisture gate',
+    category: 'crops',
+    definition:
+      'The moisture limits a buyer applies to a bushel lot. Above the drying gate it is dried or discounted; above the severe gate it is rejected.',
+    aliases: ['drying gate', 'reject moisture'],
   },
 ];
 

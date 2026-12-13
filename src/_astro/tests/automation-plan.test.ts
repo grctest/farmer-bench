@@ -1,9 +1,12 @@
 import { describe, expect, test } from 'bun:test';
 import {
   automationChoices,
+  automationLogEntries,
   automationPlan,
+  automationStatusSlice,
   backupAssets,
   powerSummary,
+  ruleSummary,
   serviceQueue,
 } from '../src/game/automation-plan.ts';
 
@@ -152,5 +155,171 @@ describe('automation plan', () => {
         { id: 'G-4', fields: { condition: 80 } },
       ]),
     ).toEqual(['G-1', 'G-2']);
+  });
+});
+
+describe('nightly automation log', () => {
+  test('labels delivered, no-op and power notices without rewording them', () => {
+    const entries = automationLogEntries([
+      {
+        id: 'N-1',
+        day: 12,
+        code: 'AUTOMATION_FEED_DELIVERED',
+        message: 'Automatic feeder delivered 480 kg across 1 herd(s)',
+      },
+      {
+        id: 'N-2',
+        day: 12,
+        code: 'AUTOMATION_NO_FEED',
+        message: 'Automatic feeder found no feed inventory',
+        enablingTool: 'order_input',
+      },
+      {
+        id: 'N-3',
+        day: 11,
+        code: 'POWER_UNAVAILABLE',
+        message: 'Asset AUTO-1 (auto_feeder) had no usable power',
+        enablingTool: 'refuel_generator',
+      },
+    ]);
+    expect(entries.map((entry) => entry.outcome)).toEqual([
+      'delivered',
+      'no-op',
+      'power',
+    ]);
+    expect(entries.map((entry) => entry.outcomeLabel)).toEqual([
+      'Delivered',
+      'No-op',
+      'No power',
+    ]);
+    expect(entries[1]?.message).toBe(
+      'Automatic feeder found no feed inventory',
+    );
+    expect(entries[1]?.enablingTool).toBe('order_input');
+    expect(entries[0]?.enablingTool).toBeUndefined();
+  });
+
+  test('ignores unrelated notices and notices without a day', () => {
+    expect(
+      automationLogEntries([
+        { id: 'N-1', day: 4, code: 'WEATHER_FROST', message: 'Frost' },
+        { id: 'N-2', code: 'AUTOMATION_NO_FEED', message: 'No feed' },
+        {
+          id: 'N-3',
+          day: 5,
+          code: 'AUTOMATION_GENERATOR_READY',
+          message: 'Generator ready',
+        },
+      ]).map((entry) => entry.id),
+    ).toEqual(['N-3']);
+  });
+
+  test('sorts newest day first and keeps the engine order inside a day', () => {
+    const entries = automationLogEntries([
+      { id: 'B', day: 3, code: 'AUTOMATION_NO_FEED', message: 'b' },
+      { id: 'A', day: 3, code: 'AUTOMATION_NO_HERD', message: 'a' },
+      { id: 'C', day: 9, code: 'POWER_UNAVAILABLE', message: 'c' },
+    ]);
+    expect(entries.map((entry) => entry.id)).toEqual(['C', 'A', 'B']);
+  });
+
+  test('is empty with no notices', () => {
+    expect(automationLogEntries([])).toEqual([]);
+  });
+});
+
+describe('automation status slice', () => {
+  test('reads asset condition, rule binding, load, labour and last run', () => {
+    const slice = automationStatusSlice({
+      assets: [
+        {
+          assetId: 'AUTO-1',
+          kind: 'auto_feeder',
+          label: 'Automated feed delivery',
+          conditionPct: 72,
+          serviceDue: false,
+          wornOut: false,
+          serviceCostCents: 180000,
+          serviceDueDay: 82,
+          powerKw: 3,
+          ruleKind: 'auto_feeder',
+          ruleBound: true,
+          linkedId: 'H-1',
+          hoursSavedPerDay: 1.5,
+          hoursStillRequiredPerDay: 0.5,
+          enablingTool: null,
+          lastRun: { applied: true, reason: 'asset_executed:auto_feeder' },
+        },
+      ],
+      totalLoadKw: 3,
+      backupCapacityKw: 20,
+      loadWithinBackup: true,
+      labour: {
+        hoursSavedPerDay: 1.5,
+        hoursStillRequiredPerDay: 0.5,
+        netHoursSavedPerDay: 1,
+        assetCount: 1,
+      },
+      maxAssets: 20,
+      lastNight: { day: 12, yearIndex: 0, executions: [] },
+    });
+    expect(slice.assets).toHaveLength(1);
+    expect(slice.assets[0]).toEqual({
+      assetId: 'AUTO-1',
+      kind: 'auto_feeder',
+      label: 'Automated feed delivery',
+      conditionPct: 72,
+      serviceDue: false,
+      wornOut: false,
+      serviceCostCents: 180000,
+      serviceDueDay: 82,
+      powerKw: 3,
+      ruleKind: 'auto_feeder',
+      ruleBound: true,
+      targetId: 'H-1',
+      hoursSavedPerDay: 1.5,
+      hoursStillRequiredPerDay: 0.5,
+      lastRunApplied: true,
+      lastRunReason: 'asset_executed:auto_feeder',
+    });
+    expect(slice.totalLoadKw).toBe(3);
+    expect(slice.backupCapacityKw).toBe(20);
+    expect(slice.loadWithinBackup).toBe(true);
+    expect(slice.hoursSavedPerDay).toBe(1.5);
+    expect(slice.hoursStillRequiredPerDay).toBe(0.5);
+    expect(slice.maxAssets).toBe(20);
+    expect(slice.lastNightDay).toBe(12);
+  });
+
+  test('drops malformed assets and keeps an unbound rule explicit', () => {
+    const slice = automationStatusSlice({
+      assets: [
+        { assetId: 'AUTO-1', conditionPct: 90, ruleBound: false },
+        { kind: 'auto_feeder', conditionPct: 40 },
+        { assetId: 'AUTO-3' },
+      ],
+    });
+    expect(slice.assets.map((asset) => asset.assetId)).toEqual(['AUTO-1']);
+    expect(slice.assets[0]?.ruleBound).toBe(false);
+    expect(slice.totalLoadKw).toBeUndefined();
+  });
+
+  test('is empty when the observation carries no automation slice', () => {
+    expect(automationStatusSlice(undefined)).toEqual({ assets: [] });
+    expect(automationStatusSlice({ power: {} })).toEqual({ assets: [] });
+  });
+});
+
+describe('rule summaries', () => {
+  test('explains a known rule in plain language', () => {
+    expect(ruleSummary('auto_feeder')).toContain('bound herd');
+    expect(ruleSummary('set_milking')).toContain('creates no milk');
+  });
+
+  test('does not borrow another rule for an unknown kind', () => {
+    expect(ruleSummary('invented_rule')).toBe(
+      'No plain-language summary is published for the invented_rule rule.',
+    );
+    expect(ruleSummary(undefined)).toBe('No rule kind is published.');
   });
 });

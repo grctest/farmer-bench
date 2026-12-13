@@ -1,6 +1,7 @@
 /** Defines agent tools for commodity sales, market information, and contracts. */
 
 import { errorMessage } from '../../core/errors.ts';
+import { CULL_PRODUCT_BY_SPECIES } from '../../engine/animal-enterprises.ts';
 import {
   buyerStandingBlock,
   getBuyerStanding,
@@ -1821,6 +1822,25 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             data: { species, headCount, payoutCents },
           };
         }
+        // The processor is the welfare certification's sale outlet: resolve the
+        // badge premium through the same certification authority as every other
+        // sale, separate from the welfare-score multiplier above.
+        const certificationOutcome = resolveCertificationSale({
+          state: gate.state,
+          definitions: certificationsWithTransitional(
+            context?.catalog?.certifications.certifications ?? [],
+          ),
+          cropId: CULL_PRODUCT_BY_SPECIES[species] ?? species,
+          seed: typeof context?.seed === 'string' ? context.seed : 'farmbench',
+          clock: state.clock,
+          processorOutlet: true,
+          recordViolation,
+        });
+        const certificationPremiumPct = certificationOutcome.premiumPct;
+        const certifiedPayoutCents = Math.round(
+          settledPayoutCents * (1 + certificationPremiumPct / 100),
+        );
+        const settledState = certificationOutcome.state;
         const removal = removeHeadAndValue(herd, headCount, {
           status: 'sold',
         });
@@ -1845,7 +1865,7 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
           id: `PROC-${state.clock.yearIndex}-${state.clock.day}-${state.scheduled.length + 1}`,
           dueDay: dueDay > 365 ? dueDay - 365 : dueDay,
           kind: 'processing',
-          amountCents: settledPayoutCents,
+          amountCents: certifiedPayoutCents,
           dueYearIndex:
             dueDay > 365 ? state.clock.yearIndex + 1 : state.clock.yearIndex,
           productId: species,
@@ -1860,18 +1880,19 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
           removal.valueRemovedCents,
         );
         const netLivestockSalesCents =
-          settledPayoutCents - removal.valueRemovedCents;
+          certifiedPayoutCents - removal.valueRemovedCents;
         const ledger = postLedgerEntry(
-          // Base on the gate's state: an unreported-movement evasion fine is
-          // posted there, and dropping it would lose the consequence.
-          gate.state.ledger,
+          // Base on the settled state: an unreported-movement evasion fine and
+          // any certification audit fine are posted there, and dropping either
+          // would lose the consequence.
+          settledState.ledger,
           state.clock,
           `Processor delivery: ${species} x${headCount}`,
           [
             {
               accountId: 'receivables',
               direction: 'debit',
-              amountCents: settledPayoutCents,
+              amountCents: certifiedPayoutCents,
             },
             ...bookValueEntries.filter(
               (entry) => entry.accountId !== 'livestock_sales',
@@ -1897,7 +1918,7 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
         );
         const processorStandingBefore = processorStanding.score;
         const standingState = recordWelfareReputation(
-          state,
+          settledState,
           herd.id,
           welfare.score,
         );
@@ -1918,15 +1939,15 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
               ...standingState.finance,
               cashCents: accountBalanceCents(ledger, 'cash'),
             },
-            scheduled: [...state.scheduled, item],
+            scheduled: [...settledState.scheduled, item],
             extendedSystems: {
-              ...gate.state.extendedSystems,
+              ...settledState.extendedSystems,
               processorDeliveryUsage: {
-                ...(gate.state.extendedSystems?.processorDeliveryUsage ?? {}),
+                ...(settledState.extendedSystems?.processorDeliveryUsage ?? {}),
                 [usageKey]: usedToday + headCount,
               },
               processorSlotLedger: withProcessorSlotBooking(
-                gate.state,
+                settledState,
                 slotProcessorId,
                 state.clock.yearIndex,
                 state.clock.day,
@@ -1950,8 +1971,20 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
               0,
               dailyCapacityHead - usedToday - headCount,
             ),
-            payoutCents: settledPayoutCents,
+            payoutCents: certifiedPayoutCents,
             basePayoutCents: payoutCents,
+            ...(certificationPremiumPct > 0 ? { certificationPremiumPct } : {}),
+            ...(certificationOutcome.premiumWithheldReason === null
+              ? {}
+              : {
+                  premiumWithheldReason:
+                    certificationOutcome.premiumWithheldReason,
+                  recordsIncompleteApplicationIds:
+                    certificationOutcome.recordsIncompleteApplicationIds,
+                  suspendedApplicationIds:
+                    certificationOutcome.suspendedApplicationIds,
+                  enablingTool: 'log_certification_record',
+                }),
             lateSaleFeedWaste: lateSale,
             lateSaleDiscountCents: lateSaleSettlement.discountCents,
             processorStandingScore: processorStandingBefore,

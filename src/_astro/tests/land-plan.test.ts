@@ -50,6 +50,13 @@ describe('parcelRows', () => {
     ]);
     expect(rows[0]?.tenure).toBe('owned');
   });
+
+  test('keeps the published soil class', () => {
+    const rows = parcelRows([
+      record('parcel', 'P-4', { acres: 60, soilClass: 'B' }),
+    ]);
+    expect(rows[0]?.soilClass).toBe('B');
+  });
 });
 
 describe('leaseFiles', () => {

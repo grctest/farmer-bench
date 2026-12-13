@@ -10,6 +10,7 @@ import {
   planCalls,
   planRounds,
   removePlanEntry,
+  withCallIds,
 } from '../src/game/plan.ts';
 
 const plant = {
@@ -84,5 +85,49 @@ describe('guided farm plan', () => {
 
   test('clears to the empty plan', () => {
     expect(clearPlan()).toEqual(emptyPlan);
+  });
+});
+
+describe('call ids for idempotent retries', () => {
+  const calls = [
+    { name: 'plant_field', args: { field_id: 'F-001', crop: 'wheat' } },
+    { name: 'water_field', args: { field_id: 'F-001' } },
+  ];
+
+  test('a retried submission reuses the same ids', () => {
+    expect(withCallIds(calls, 'turn-1:plant')).toEqual(
+      withCallIds(calls, 'turn-1:plant'),
+    );
+  });
+
+  test('different arguments get a different id', () => {
+    const first = withCallIds(calls, 'turn-1')[0]?.callId;
+    const second = withCallIds(
+      [{ name: 'plant_field', args: { field_id: 'F-002', crop: 'wheat' } }],
+      'turn-1',
+    )[0]?.callId;
+    expect(first).toBeDefined();
+    expect(second).toBeDefined();
+    expect(first).not.toBe(second);
+  });
+
+  test('each position is distinct even when calls are identical', () => {
+    const first = calls[0];
+    expect(first).toBeDefined();
+    if (first === undefined) return;
+    const ids = withCallIds([first, first], 'turn-1').map(
+      (call) => call.callId,
+    );
+    expect(ids[0]).not.toBe(ids[1]);
+  });
+
+  test('a caller-supplied id is kept and the scope is bounded', () => {
+    const kept = withCallIds(
+      [{ name: 'x', args: {}, callId: 'mine' }],
+      'turn-1',
+    );
+    expect(kept[0]?.callId).toBe('mine');
+    const long = withCallIds(calls, 's'.repeat(400));
+    expect(long[0]?.callId?.length).toBeLessThanOrEqual(256);
   });
 });

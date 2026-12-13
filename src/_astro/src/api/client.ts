@@ -14,6 +14,7 @@ import type {
   ReplayPage,
   ReplayStateView,
   RunDetail,
+  RunIntegrityView,
   RunReportView,
   RunsPage,
   SeasonDetail,
@@ -27,6 +28,7 @@ import type {
   TurnResultView,
   TurnSubmission,
   TurnView,
+  ValidityReleaseView,
   VerifyRunView,
 } from './types.ts';
 
@@ -181,6 +183,14 @@ export const api = {
     request<TimelineView>(`/runs/${encodeURIComponent(runRef)}/timeline`),
   getReport: (runRef: string) =>
     request<RunReportView>(`/runs/${encodeURIComponent(runRef)}/report`),
+  getRelease: (runRef: string) =>
+    request<ValidityReleaseView>(
+      `/runs/${encodeURIComponent(runRef)}/release`,
+    ),
+  getRunIntegrity: (runRef: string) =>
+    request<RunIntegrityView>(
+      `/runs/${encodeURIComponent(runRef)}/integrity`,
+    ),
   getTranscript: (
     runRef: string,
     query: { offset?: number; limit?: number } = {},

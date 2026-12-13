@@ -316,3 +316,307 @@ export function backupAssets(records: readonly unknown[]): string[] {
   });
   return [...ids];
 }
+
+export type AutomationLogOutcome = 'delivered' | 'no-op' | 'power' | 'notice';
+
+/** One automation-related engine notice, as the nightly farm log reads it. */
+export interface AutomationLogEntry {
+  readonly id: string;
+  readonly day: number;
+  readonly code: string;
+  readonly message: string;
+  readonly outcome: AutomationLogOutcome;
+  /** Plain-language verdict; a no-op never reads as applied work. */
+  readonly outcomeLabel: string;
+  readonly enablingTool?: string;
+}
+
+/** Codes that report a deliberate no-op rather than real work. */
+const AUTOMATION_NO_OP_CODES: ReadonlySet<string> = new Set([
+  'AUTOMATION_NO_FEED',
+  'AUTOMATION_NO_HERD',
+  'AUTOMATION_NO_PIVOT',
+  'AUTOMATION_NO_CASH',
+  'AUTOMATION_NO_DRYER',
+  'AUTOMATION_NO_DRYER_FUEL',
+  'AUTOMATION_DRYER_UNSERVICED',
+]);
+
+const AUTOMATION_POWER_CODES: ReadonlySet<string> = new Set([
+  'POWER_UNAVAILABLE',
+  'IRRIGATION_POWER_UNAVAILABLE',
+  'GRID_DOWN',
+  'GENERATOR_LOW_RESERVE',
+]);
+
+const AUTOMATION_DELIVERED_CODES: ReadonlySet<string> = new Set([
+  'AUTOMATION_FEED_DELIVERED',
+  'AUTOMATION_EGGS_COLLECTED',
+  'AUTOMATION_MILKING_DONE',
+  'AUTOMATION_SCRAPING_DONE',
+  'AUTOMATION_VENTILATION_DONE',
+  'AUTOMATION_IRRIGATION_TUNED',
+  'AUTOMATION_GRAIN_DRIED',
+  'AUTOMATION_GENERATOR_READY',
+  'AUTOMATION_SECURITY_MONITORED',
+]);
+
+const AUTOMATION_NOTICE_CODE =
+  /^(AUTOMATION_|POWER_UNAVAILABLE|IRRIGATION_POWER_UNAVAILABLE|GRID_|GENERATOR_)/;
+
+const OUTCOME_LABELS: Readonly<Record<AutomationLogOutcome, string>> = {
+  delivered: 'Delivered',
+  'no-op': 'No-op',
+  power: 'No power',
+  notice: 'Notice',
+};
+
+/**
+ * Filters engine notices down to the automation, power and generator log and
+ * labels each with its outcome. The message is the engine's own wording, so a
+ * missed run keeps its exact reason; nothing is rewritten to sound applied.
+ */
+export function automationLogEntries(
+  notices: readonly unknown[],
+): AutomationLogEntry[] {
+  const entries: AutomationLogEntry[] = [];
+  notices.forEach((raw, index) => {
+    const record = asRecord(raw);
+    const code = record['code'];
+    if (typeof code !== 'string' || !AUTOMATION_NOTICE_CODE.test(code)) return;
+    const day = record['day'];
+    if (typeof day !== 'number' || !Number.isFinite(day)) return;
+    const outcome: AutomationLogOutcome = AUTOMATION_NO_OP_CODES.has(code)
+      ? 'no-op'
+      : AUTOMATION_POWER_CODES.has(code)
+        ? 'power'
+        : AUTOMATION_DELIVERED_CODES.has(code)
+          ? 'delivered'
+          : 'notice';
+    const enablingTool = record['enablingTool'];
+    entries.push({
+      id:
+        typeof record['id'] === 'string'
+          ? record['id']
+          : `${code}-${String(day)}-${index}`,
+      day,
+      code,
+      message:
+        typeof record['message'] === 'string' && record['message'].length > 0
+          ? record['message']
+          : code,
+      outcome,
+      outcomeLabel: OUTCOME_LABELS[outcome],
+      ...(typeof enablingTool === 'string' && enablingTool.length > 0
+        ? { enablingTool }
+        : {}),
+    });
+  });
+  return entries.sort(
+    (left, right) => right.day - left.day || left.id.localeCompare(right.id),
+  );
+}
+
+/** One installed automation asset as the status slice publishes it. */
+export interface AutomationAssetCard {
+  readonly assetId: string;
+  readonly kind: string;
+  readonly label: string;
+  readonly conditionPct: number;
+  readonly serviceDue: boolean;
+  readonly wornOut: boolean;
+  readonly serviceCostCents?: number;
+  readonly serviceDueDay?: number;
+  readonly powerKw?: number;
+  readonly ruleKind?: string;
+  readonly ruleBound: boolean;
+  readonly targetId?: string;
+  readonly hoursSavedPerDay?: number;
+  readonly hoursStillRequiredPerDay?: number;
+  readonly lastRunApplied?: boolean;
+  readonly lastRunReason?: string;
+  readonly enablingTool?: string;
+}
+
+/** One automation rule's outcome from the last Night pass. */
+export interface AutomationNightExecution {
+  readonly ruleId: string;
+  readonly kind: string;
+  readonly applied: boolean;
+  readonly reason?: string;
+}
+
+/** Installed automation as one bounded slice from the observation. */
+export interface AutomationStatusSlice {
+  readonly assets: readonly AutomationAssetCard[];
+  readonly totalLoadKw?: number;
+  readonly backupCapacityKw?: number;
+  readonly loadWithinBackup?: boolean;
+  readonly hoursSavedPerDay?: number;
+  readonly hoursStillRequiredPerDay?: number;
+  readonly maxAssets?: number;
+  readonly lastNightDay?: number;
+  /** Per-rule outcomes of the last Night pass, bounded. */
+  readonly lastNightExecutions?: readonly AutomationNightExecution[];
+}
+
+function fieldNumber(
+  record: Record<string, unknown>,
+  key: string,
+): number | undefined {
+  const value = record[key];
+  return typeof value === 'number' && Number.isFinite(value)
+    ? value
+    : undefined;
+}
+
+/**
+ * Reads `desks.infrastructure.automation`: the installed assets with condition,
+ * rule binding, rated load, labour effect and last Night outcome. Malformed
+ * rows are dropped; absent fields stay absent.
+ */
+export function automationStatusSlice(
+  raw: unknown,
+): AutomationStatusSlice {
+  const record = asRecord(raw);
+  const assetsRaw = Array.isArray(record['assets']) ? record['assets'] : [];
+  const assets = assetsRaw.flatMap((entry): AutomationAssetCard[] => {
+    const asset = asRecord(entry);
+    const assetId = asset['assetId'];
+    const conditionPct = fieldNumber(asset, 'conditionPct');
+    if (
+      typeof assetId !== 'string' ||
+      assetId.length === 0 ||
+      conditionPct === undefined
+    ) {
+      return [];
+    }
+    const kind = asset['kind'];
+    const label = asset['label'];
+    const serviceCostCents = fieldNumber(asset, 'serviceCostCents');
+    const serviceDueDay = fieldNumber(asset, 'serviceDueDay');
+    const powerKw = fieldNumber(asset, 'powerKw');
+    const ruleKind = asset['ruleKind'];
+    const targetId = asset['linkedId'];
+    const hoursSavedPerDay = fieldNumber(asset, 'hoursSavedPerDay');
+    const hoursStillRequiredPerDay = fieldNumber(
+      asset,
+      'hoursStillRequiredPerDay',
+    );
+    const enablingTool = asset['enablingTool'];
+    const lastRun = asRecord(asset['lastRun']);
+    const applied = lastRun['applied'];
+    const reason = lastRun['reason'];
+    return [
+      {
+        assetId,
+        kind: typeof kind === 'string' ? kind : 'asset',
+        label:
+          typeof label === 'string' && label.length > 0
+            ? label
+            : typeof kind === 'string'
+              ? kind
+              : assetId,
+        conditionPct: Math.max(0, Math.min(100, conditionPct)),
+        serviceDue: asset['serviceDue'] === true,
+        wornOut: asset['wornOut'] === true,
+        ...(serviceCostCents === undefined ? {} : { serviceCostCents }),
+        ...(serviceDueDay === undefined ? {} : { serviceDueDay }),
+        ...(powerKw === undefined ? {} : { powerKw }),
+        ...(typeof ruleKind === 'string' && ruleKind.length > 0
+          ? { ruleKind }
+          : {}),
+        ruleBound: asset['ruleBound'] === true,
+        ...(typeof targetId === 'string' && targetId.length > 0
+          ? { targetId }
+          : {}),
+        ...(hoursSavedPerDay === undefined ? {} : { hoursSavedPerDay }),
+        ...(hoursStillRequiredPerDay === undefined
+          ? {}
+          : { hoursStillRequiredPerDay }),
+        ...(typeof applied === 'boolean'
+          ? { lastRunApplied: applied }
+          : {}),
+        ...(typeof reason === 'string' && reason.length > 0
+          ? { lastRunReason: reason }
+          : {}),
+        ...(typeof enablingTool === 'string' && enablingTool.length > 0
+          ? { enablingTool }
+          : {}),
+      },
+    ];
+  });
+  const totalLoadKw = fieldNumber(record, 'totalLoadKw');
+  const backupCapacityKw = fieldNumber(record, 'backupCapacityKw');
+  const labour = asRecord(record['labour']);
+  const hoursSavedPerDay = fieldNumber(labour, 'hoursSavedPerDay');
+  const hoursStillRequiredPerDay = fieldNumber(
+    labour,
+    'hoursStillRequiredPerDay',
+  );
+  const maxAssets = fieldNumber(record, 'maxAssets');
+  const lastNight = asRecord(record['lastNight']);
+  const lastNightDay = fieldNumber(lastNight, 'day');
+  const lastNightExecutions = (
+    Array.isArray(lastNight['executions']) ? lastNight['executions'] : []
+  )
+    .slice(0, 20)
+    .flatMap((entry): AutomationNightExecution[] => {
+      const execution = asRecord(entry);
+      const ruleId = execution['ruleId'];
+      const kind = execution['kind'];
+      if (typeof ruleId !== 'string' || ruleId.length === 0) return [];
+      const reason = execution['reason'];
+      return [
+        {
+          ruleId,
+          kind: typeof kind === 'string' && kind.length > 0 ? kind : 'rule',
+          applied: execution['applied'] === true,
+          ...(typeof reason === 'string' && reason.length > 0
+            ? { reason }
+            : {}),
+        },
+      ];
+    });
+  const loadWithinBackup = record['loadWithinBackup'];
+  return {
+    assets,
+    ...(totalLoadKw === undefined ? {} : { totalLoadKw }),
+    ...(backupCapacityKw === undefined ? {} : { backupCapacityKw }),
+    ...(typeof loadWithinBackup === 'boolean' ? { loadWithinBackup } : {}),
+    ...(hoursSavedPerDay === undefined ? {} : { hoursSavedPerDay }),
+    ...(hoursStillRequiredPerDay === undefined
+      ? {}
+      : { hoursStillRequiredPerDay }),
+    ...(maxAssets === undefined ? {} : { maxAssets }),
+    ...(lastNightDay === undefined ? {} : { lastNightDay }),
+    ...(lastNightExecutions.length === 0 ? {} : { lastNightExecutions }),
+  };
+}
+
+const RULE_SUMMARIES: Readonly<Record<string, string>> = {
+  irrigation_timer:
+    'Runs the bound field irrigation when the soil-moisture trigger is met, applying the bounded millimetre amount.',
+  frost_heater:
+    'Turns on frost protection for the bound site when a frost is forecast.',
+  auto_feeder:
+    'Delivers daily feed to the bound herd from inventory. With no herd or no feed it does nothing and says why.',
+  security:
+    'Runs the overnight security pass. The camera effect is notice-only and does not itself reduce theft.',
+  overnight_work_continuation:
+    'Keeps a bound work order running through the Night for the bounded number of hours.',
+  set_milking:
+    'Runs the milking pass for the bound dairy herd. The milker stamps the day; it creates no milk by itself.',
+};
+
+/**
+ * One plain-language paragraph for a rule kind. Unknown kinds say so rather
+ * than borrowing another rule's meaning.
+ */
+export function ruleSummary(ruleKind: string | undefined): string {
+  if (ruleKind === undefined) return 'No rule kind is published.';
+  return (
+    RULE_SUMMARIES[ruleKind] ??
+    `No plain-language summary is published for the ${ruleKind} rule.`
+  );
+}

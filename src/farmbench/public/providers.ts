@@ -65,11 +65,13 @@ export {
 export type {
   ProviderAdapter,
   ProviderErrorCode,
+  ProviderMessage,
   ProviderModel,
   ProviderPreflight,
   ProviderRequest,
   ProviderResponse,
   ProviderTool,
+  ProviderToolCall,
   ProviderUsage,
 } from '../providers/types.ts';
 export {
@@ -77,6 +79,7 @@ export {
   ProviderError,
   promptFingerprint,
   redactProviderText,
+  requestFingerprint,
   splitUsage,
   usageFromTotal,
 } from '../providers/types.ts';

@@ -1,11 +1,18 @@
 import { type KeyboardEvent, useRef, useState } from 'react';
-import type { EntityRecordView } from '@/api/types.ts';
+import type { EntityRecordView, PondView, TurnContext } from '@/api/types.ts';
 import { MetricGauge } from '@/components/common/game-ui';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Progress } from '@/components/ui/progress';
+import type {
+  PastureDeskView,
+  PastureLeaseView,
+  PasturePaddockView,
+  PastureStockingView,
+  SpeciesChoresDeskView,
+} from '@/game/desk-views';
 import {
   type HousingChoice,
   herdChoices,
@@ -14,26 +21,42 @@ import {
 import { asRecord } from '@/game/format.ts';
 import {
   cullQuote,
+  eggLayReadout,
+  flockReadout,
   type HerdAlert,
+  type HerdCareRow,
   type HerdConditionBand,
   type HerdLine,
   type HerdSectionId,
   type HerdSnapshot,
+  type HerdTabId,
   herdAlerts,
+  herdCareRows,
   herdConditionBand,
   herdLifecycle,
   herdReserveMeters,
   herdSections,
+  herdTabsFor,
   isSaleAction,
   type LifecycleStage,
   type LinkedRow,
+  mineralReadout,
+  nutritionReadout,
+  poultryBatchTimeline,
   productionCard,
   type ReproEntry,
   type ReserveMeter,
+  rationLines,
+  rationReadout,
   rationSummary,
   reproTimeline,
-  type SaleBlock,
   saleBlock,
+  saleGate,
+  speciesHeaderFacts,
+  speciesModule,
+  speciesSellable,
+  treatmentClocks,
+  welfareReadout,
   withdrawalClocks,
 } from '@/game/herd-plan';
 import { liveMetricsFor } from '@/game/record-context';
@@ -41,11 +64,110 @@ import type { GameActionView } from '@/game/types';
 import { money, titleCase } from '@/lib/format';
 import { AnimalCareWizard } from './animal-care-wizard';
 import type { DeskProps } from './desk-types';
+import { SaleGateBanner } from './sale-gate-banner';
 
 const KIND =
   /herd|animal|housing|colony|apiary|hive|ration|health|episode|poultry|bee|livestock/i;
+
+type HerdWorkView = NonNullable<NonNullable<TurnContext['desks']>['herdWork']>;
+
+const FRIDGE_TARGET_C = 4;
+const FRIDGE_EXCURSION_C = 9;
+
+/**
+ * Mustered herd work as the wire publishes it: booked sessions with their day
+ * and cost, the vaccine cold chain and drench resistance. The enabling action
+ * stays the specialist `manage_herd_work` tool, opened from here.
+ */
+function HerdWorkCard({
+  work,
+  actions,
+  onOpenAction,
+}: {
+  work: HerdWorkView;
+  actions: readonly GameActionView[];
+  onOpenAction: DeskProps['onOpenAction'];
+}) {
+  const open = work.sessions.filter((session) => !session.complete);
+  const workActions = actions.filter(
+    (action) =>
+      action.toolName === 'manage_herd_work' ||
+      action.id.startsWith('herd-work'),
+  );
+  const fridgeTone =
+    work.fridgeTempC >= FRIDGE_EXCURSION_C
+      ? 'destructive'
+      : work.fridgeTempC > FRIDGE_TARGET_C
+        ? 'outline'
+        : 'secondary';
+  return (
+    <Card>
+      <CardContent className="space-y-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <CardTitle className="mr-auto">Herd work</CardTitle>
+          <Badge variant={fridgeTone}>Fridge {work.fridgeTempC} °C</Badge>
+          <Badge variant={work.fridgeExcursions > 0 ? 'destructive' : 'secondary'}>
+            Excursions {work.fridgeExcursions}
+          </Badge>
+          <Badge variant="outline">
+            Vaccine efficacy {Math.round(work.vaccineEfficacy * 100)}%
+          </Badge>
+        </div>
+        {open.length === 0 ? (
+          <p className={`text-xs ${M}`}>No open herd-work sessions.</p>
+        ) : (
+          <ul className="space-y-1 text-xs">
+            {open.map((session) => (
+              <li
+                key={session.id}
+                className="flex flex-wrap items-baseline gap-1.5 rounded border px-2 py-1"
+              >
+                <span className="font-medium">{titleCase(session.kind)}</span>
+                <span className="font-mono">{session.herdId}</span>
+                <span className={M}>
+                  day {session.scheduledDay} · year {session.scheduledYearIndex}
+                </span>
+                <span className="ml-auto tabular-nums">
+                  {money(session.costCents)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+        {work.drenchResistance.length === 0 ? null : (
+          <p className={`text-xs ${M}`}>
+            Drench resistance:{' '}
+            {work.drenchResistance
+              .map((row) => `${row.herdId} ${Math.round(row.resistance * 100)}%`)
+              .join(' · ')}
+          </p>
+        )}
+        <div className="flex flex-wrap gap-1.5">
+          {workActions.length === 0 ? (
+            <p className={`text-xs ${M}`}>
+              Next step: {work.enablingTool}
+            </p>
+          ) : (
+            workActions.map((action) => (
+              <Button
+                key={action.id}
+                size="sm"
+                variant="outline"
+                disabled={!action.available}
+                title={action.reason ?? action.description}
+                onClick={() => onOpenAction(action.id, {})}
+              >
+                {action.label}
+              </Button>
+            ))
+          )}
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
 const TOOL =
-  /livestock|herd|animal|poultry|dairy|bee|apiary|feed|water|treat|breed|colostrum|veterinar|housing|graze|quarantine|diagnostic|sell/i;
+  /livestock|herd|animal|poultry|dairy|bee|apiary|feed|water|treat|breed|colostrum|veterinar|housing|graze|quarantine|diagnostic|copper|mineral|sell/i;
 const CARE = /withdraw|severity|quarantin|disease|diagnos|mastitis|due/i;
 const H =
   'mb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground';
@@ -296,22 +418,6 @@ function LinkedBlock({
   );
 }
 
-function SaleBlockBanner({ block }: { block: SaleBlock | undefined }) {
-  if (block === undefined) return null;
-  return (
-    <p className="flex flex-wrap items-center gap-2 rounded border border-destructive/40 bg-destructive/10 px-2 py-1 text-xs">
-      <Badge variant="destructive">Sale blocked</Badge>
-      {block.reason}
-      {block.daysRemaining === undefined
-        ? null
-        : `${block.daysRemaining} day(s) remaining.`}
-      <span className="text-muted-foreground">
-        Withdrawal clears automatically; the Health tab shows each clock.
-      </span>
-    </p>
-  );
-}
-
 function ReserveMeters({ meters }: { meters: readonly ReserveMeter[] }) {
   return (
     <section aria-label="Reserve meters" className="space-y-1">
@@ -347,6 +453,107 @@ function ReserveMeters({ meters }: { meters: readonly ReserveMeter[] }) {
             </div>
           ))}
         </div>
+      )}
+    </section>
+  );
+}
+
+function RationCard({
+  herd,
+  actions,
+  onOpenAction,
+  currentYearIndex,
+}: {
+  herd: HerdSnapshot;
+  actions: readonly GameActionView[];
+  onOpenAction: DeskProps['onOpenAction'];
+  currentYearIndex?: number;
+}) {
+  const ration = rationReadout(herd);
+  const feedAction = actions.find(
+    (entry) => entry.id === 'feed' && entry.available,
+  );
+  const feedButton =
+    feedAction === undefined ? null : (
+      <Button
+        size="sm"
+        variant="outline"
+        onClick={() =>
+          onOpenAction(
+            feedAction.id,
+            prefill(feedAction, 'herd', herd.id),
+            herd.id,
+          )
+        }
+      >
+        Feed herd
+      </Button>
+    );
+  if (ration === undefined) {
+    return (
+      <section aria-label="Ration" className="space-y-2">
+        <h4 className={H}>Ration</h4>
+        <p className={`text-xs ${M}`}>
+          No ration recorded yet. Feed this herd or mix a TMR to record one.
+        </p>
+        {feedButton}
+      </section>
+    );
+  }
+  const pct = Math.round(ration.completeness * 100);
+  const clock = ration.switch;
+  const endLabel =
+    clock === undefined
+      ? ''
+      : currentYearIndex === undefined ||
+          clock.endsYearIndex === currentYearIndex
+        ? `Day ${clock.endsDay}`
+        : `Day ${clock.endsDay} of year ${clock.endsYearIndex + 1}`;
+  return (
+    <section aria-label="Ration" className="space-y-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <h4 className={`${H} mb-0`}>Ration</h4>
+        {ration.rationId === undefined ? null : (
+          <span className="font-mono text-xs">{ration.rationId}</span>
+        )}
+        <Badge variant={ration.complete ? 'secondary' : 'destructive'}>
+          {ration.complete ? 'Complete' : 'Ration incomplete'}
+        </Badge>
+        {ration.substituteOnly ? (
+          <Badge variant="outline">Substitute only</Badge>
+        ) : null}
+        <span className="ml-auto text-xs tabular-nums">{pct}%</span>
+      </div>
+      <Progress
+        value={pct}
+        max={100}
+        aria-label={`Ration completeness ${pct}%`}
+      />
+      <p
+        className={`text-xs ${
+          ration.missing.length === 0 ? M : 'text-destructive'
+        }`}
+      >
+        {ration.missing.length === 0
+          ? 'Every required component is present.'
+          : `Missing: ${ration.missing.join(', ')}`}
+      </p>
+      {clock?.active === true ? (
+        <div
+          role="status"
+          className="space-y-0.5 rounded border border-warning/60 bg-warning/10 px-2 py-1 text-xs"
+        >
+          <p className="font-medium">
+            Changing ration - production dips for {clock.daysLeft} more day(s)
+          </p>
+          <p className={M}>
+            Settles on {endLabel}. The herd pays a health penalty until then.
+          </p>
+        </div>
+      ) : null}
+      <LineTable label="Ration" rows={rationLines(ration)} />
+      {feedButton === null ? null : (
+        <div className="flex flex-wrap gap-1">{feedButton}</div>
       )}
     </section>
   );
@@ -457,6 +664,1000 @@ function LifecycleRows({ stages }: { stages: readonly LifecycleStage[] }) {
   );
 }
 
+function NotPublished({ label, reason }: { label: string; reason: string }) {
+  return (
+    <p className={`text-xs ${M}`}>
+      <span className="font-medium">{label}:</span> Not published - {reason}
+    </p>
+  );
+}
+
+function SpeciesHeader({ herd }: { herd: HerdSnapshot }) {
+  const facts = speciesHeaderFacts(herd);
+  const module = speciesModule(herd.species);
+  return (
+    <section aria-label="Species header" className="space-y-1">
+      <div className="flex flex-wrap items-center gap-1.5 text-xs">
+        <Badge variant="outline">{module.label}</Badge>
+        {facts.map((fact) => (
+          <Badge
+            key={fact.label}
+            variant={fact.tone === 'danger' ? 'destructive' : 'secondary'}
+          >
+            {fact.label} {fact.value}
+          </Badge>
+        ))}
+      </div>
+      {module.redirect === undefined ? null : (
+        <p className={`text-xs ${M}`}>{module.redirect}</p>
+      )}
+      {module.sellable || module.sellNote === undefined ? null : (
+        <p className={`text-xs ${M}`}>{module.sellNote}</p>
+      )}
+    </section>
+  );
+}
+
+function MineralsPanel({ herd }: { herd: HerdSnapshot }) {
+  const mineral = mineralReadout(herd);
+  const copper = mineral?.copper;
+  const rows: HerdLine[] = [];
+  if (mineral?.copperBand !== undefined) {
+    rows.push({
+      label: 'Copper band',
+      value: mineral.copperBand,
+      tone: /toxic|high|severe|excess/i.test(mineral.copperBand)
+        ? 'danger'
+        : /moderate/i.test(mineral.copperBand)
+          ? 'warning'
+          : 'info',
+    });
+  }
+  if (copper?.doseMgPerHead !== undefined) {
+    rows.push({
+      label: 'Copper dose',
+      value: `${copper.doseMgPerHead} mg/head`,
+    });
+  }
+  if (copper?.toxicMgPerHead !== undefined) {
+    rows.push({
+      label: 'Toxic threshold',
+      value:
+        copper.toxicMgPerHead === null
+          ? 'not modelled'
+          : `${copper.toxicMgPerHead} mg/head`,
+    });
+  }
+  if (
+    copper?.marginMgPerHead !== undefined &&
+    copper.marginMgPerHead !== null
+  ) {
+    rows.push({
+      label: 'Margin',
+      value: `${copper.marginMgPerHead} mg/head`,
+      tone: copper.marginMgPerHead <= 0 ? 'danger' : 'success',
+    });
+  }
+  if (copper?.mineralInventoryKg !== undefined) {
+    rows.push({
+      label: 'Mineral on hand',
+      value: `${copper.mineralInventoryKg} kg`,
+    });
+  }
+  if (copper?.dailyNeedKg !== undefined) {
+    rows.push({ label: 'Daily need', value: `${copper.dailyNeedKg} kg` });
+  }
+  if (copper?.copperMgPerKg !== undefined) {
+    rows.push({
+      label: 'Cattle mineral copper',
+      value: `${copper.copperMgPerKg} mg/kg`,
+    });
+  }
+  if (
+    copper?.recommendedProductId !== undefined &&
+    copper.recommendedProductId !== null &&
+    mineral?.copperBand !== 'none'
+  ) {
+    rows.push({
+      label: 'Use instead',
+      value: copper.recommendedProductId,
+      tone: 'warning',
+    });
+  }
+  if (mineral !== undefined) {
+    rows.push({
+      label: 'Deficiency flags',
+      value:
+        mineral.deficiencyFlags.length === 0
+          ? 'none'
+          : mineral.deficiencyFlags.join(', '),
+      tone: mineral.deficiencyFlags.length === 0 ? 'success' : 'warning',
+    });
+  }
+  const withdrawal = copper?.withdrawal;
+  const gate = copper?.saleGate;
+  const species = copper?.speciesId ?? herd.species;
+  return (
+    <section
+      aria-label="Mineral safety"
+      className="space-y-2 rounded border p-2"
+    >
+      <div className="flex flex-wrap items-center gap-1.5">
+        <h4 className={H}>Mineral safety</h4>
+        {species === undefined ? null : (
+          <Badge variant="outline">{titleCase(String(species))}</Badge>
+        )}
+        {copper?.sensitive === undefined ? null : (
+          <Badge variant={copper.sensitive ? 'destructive' : 'secondary'}>
+            {copper.sensitive
+              ? 'Copper-sensitive'
+              : 'Copper tolerance not modelled'}
+          </Badge>
+        )}
+      </div>
+      {rows.length === 0 ? (
+        <NotPublished
+          label="Minerals"
+          reason="this herd publishes no deficiency flags or copper projection."
+        />
+      ) : (
+        <LineTable label="Mineral safety" rows={rows} />
+      )}
+      {withdrawal === undefined ? null : (
+        <div className="flex flex-wrap items-center gap-1.5 text-xs">
+          {withdrawal.active ? (
+            <>
+              <Badge variant="destructive">Withdrawal</Badge>
+              <span className="tabular-nums">
+                {withdrawal.daysRemaining ?? 0} day(s) left
+                {withdrawal.untilDay === undefined
+                  ? ''
+                  : ` · until Day ${withdrawal.untilDay}`}
+              </span>
+              {withdrawal.copperCause ? (
+                <Badge variant="outline">copper</Badge>
+              ) : null}
+            </>
+          ) : (
+            <Badge variant="secondary">No withdrawal</Badge>
+          )}
+        </div>
+      )}
+      {gate === undefined ? null : (
+        <p className="flex flex-wrap items-center gap-1.5 text-xs">
+          <Badge variant={gate.allowed === false ? 'destructive' : 'secondary'}>
+            {gate.allowed === false ? 'Sale blocked' : 'Sale gate open'}
+          </Badge>
+          {gate.code === undefined ? null : (
+            <span className={M}>{gate.code}</span>
+          )}
+          {gate.attributionCapped === true ? (
+            <Badge variant="outline">
+              Per-head attribution capped
+              {gate.attributionCapHead === undefined
+                ? ''
+                : ` at ${gate.attributionCapHead}`}
+            </Badge>
+          ) : null}
+        </p>
+      )}
+      {copper?.note === undefined ? null : (
+        <p className={`text-[11px] ${M}`}>{copper.note}</p>
+      )}
+      <NotPublished
+        label="Flag source and age"
+        reason="the engine publishes flags without per-flag provenance; a dose clears at most the oldest flag at Night."
+      />
+      <p className={`text-[11px] ${M}`}>
+        Read-only engine projection: the copper limit, withdrawal and sale gate
+        are settled by the engine; no mineral lot is consumed here.
+      </p>
+    </section>
+  );
+}
+
+function TreatmentClockList({ herd }: { herd: HerdSnapshot }) {
+  const clocks = treatmentClocks(herd);
+  if (clocks.length === 0) return null;
+  return (
+    <p className="flex flex-wrap items-center gap-1.5 text-xs">
+      <Badge variant="destructive">Withdrawal</Badge>
+      {clocks.map((clock, index) => (
+        <span key={`${clock.label}-${index}`} className="tabular-nums">
+          {clock.label}: {clock.days} day(s) left
+        </span>
+      ))}
+    </p>
+  );
+}
+
+function EggPanel({ herd }: { herd: HerdSnapshot }) {
+  const eggs = eggLayReadout(herd);
+  const flock = flockReadout(herd);
+  const rows: HerdLine[] = [];
+  if (eggs !== undefined) {
+    rows.push(
+      { label: 'Eggs ready', value: String(eggs.uncollectedEggs) },
+      { label: 'Laying head', value: String(eggs.layingHead) },
+      { label: 'Lay multiplier', value: `×${eggs.layMultiplier}` },
+    );
+    if (eggs.enablingTool !== undefined) {
+      rows.push({ label: 'Collect with', value: eggs.enablingTool });
+    }
+  }
+  if (flock !== undefined) {
+    rows.push(
+      {
+        label: 'Flock registered',
+        value: flock.registered ? 'yes' : 'no',
+        tone: flock.registered ? 'success' : 'warning',
+      },
+      ...(flock.photoperiodHours === undefined
+        ? []
+        : [{ label: 'Photoperiod', value: `${flock.photoperiodHours} h` }]),
+      ...(flock.daysToMolt === undefined || flock.daysToMolt === null
+        ? []
+        : [{ label: 'Days to molt', value: String(flock.daysToMolt) }]),
+      ...(flock.moltRecoveryRemaining === undefined
+        ? []
+        : [
+            {
+              label: 'Molt recovery',
+              value: `${flock.moltRecoveryRemaining} day(s)`,
+            },
+          ]),
+      ...(flock.enablingTool === undefined
+        ? []
+        : [{ label: 'Next step', value: flock.enablingTool }]),
+    );
+  }
+  return (
+    <section aria-label="Eggs" className="space-y-2">
+      <h4 className={H}>Eggs and flock program</h4>
+      {rows.length === 0 ? (
+        <NotPublished
+          label="Egg lay"
+          reason="only a layer or broiler flock publishes an egg-lay and flock readout."
+        />
+      ) : (
+        <LineTable label="Egg lay" rows={rows} />
+      )}
+      <p className={`text-[11px] ${M}`}>
+        Eggs per hen per day is not published; the engine reports eggs ready,
+        laying head and the lay multiplier instead.
+      </p>
+    </section>
+  );
+}
+
+function LifecyclePanel({
+  herd,
+  currentDay,
+  currentYearIndex,
+}: {
+  herd: HerdSnapshot;
+  currentDay: number;
+  currentYearIndex?: number;
+}) {
+  const stages = poultryBatchTimeline(herd, currentDay, currentYearIndex);
+  return (
+    <section aria-label="Poultry lifecycle" className="space-y-2">
+      <h4 className={H}>Poultry batches</h4>
+      {stages.length === 0 ? (
+        <p className={`text-xs ${M}`}>
+          No poultry batches reported. Register the flock to start a lifecycle.
+        </p>
+      ) : (
+        <ol className="space-y-1 text-xs">
+          {stages.map((stage) => (
+            <li key={stage.id} className="flex flex-wrap items-baseline gap-2">
+              <span className="font-mono">{stage.id}</span>
+              <Badge variant="secondary">{stage.phase}</Badge>
+              <span>{stage.birdCount} bird(s)</span>
+              <span className={M}>
+                set {stage.eggsSet} · hatched {stage.hatched}
+              </span>
+              {stage.daysLeft === undefined ? null : (
+                <Badge
+                  variant={stage.daysLeft <= 3 ? 'destructive' : 'outline'}
+                >
+                  {stage.daysLeft} day(s) {stage.note ?? 'left'}
+                </Badge>
+              )}
+            </li>
+          ))}
+        </ol>
+      )}
+    </section>
+  );
+}
+
+function TankThermometer({
+  tempC,
+  targetC,
+  safeMaxC,
+  dumpC,
+}: {
+  tempC: number;
+  targetC?: number;
+  safeMaxC?: number;
+  dumpC?: number;
+}) {
+  const ceiling = Math.max(10, (dumpC ?? 9) + 1);
+  const pct = (value: number) =>
+    Math.min(100, Math.max(0, (value / ceiling) * 100));
+  const tone =
+    dumpC !== undefined && tempC > dumpC
+      ? 'bg-destructive'
+      : safeMaxC !== undefined && tempC > safeMaxC
+        ? 'bg-warning'
+        : 'bg-success';
+  const marks = [
+    ...(targetC === undefined ? [] : [{ value: targetC, label: 'target' }]),
+    ...(safeMaxC === undefined ? [] : [{ value: safeMaxC, label: 'safe max' }]),
+    ...(dumpC === undefined ? [] : [{ value: dumpC, label: 'full dump' }]),
+  ];
+  return (
+    <div className="space-y-1">
+      <div
+        className="relative h-3 w-full overflow-hidden rounded bg-muted"
+        role="img"
+        aria-label={`Bulk tank ${tempC} °C${marks.length === 0 ? '' : `; marks ${marks.map((mark) => `${mark.label} ${mark.value} °C`).join(', ')}`}`}
+      >
+        <div
+          className={`absolute inset-y-0 left-0 ${tone}`}
+          style={{ width: `${pct(tempC)}%` }}
+        />
+        {marks.map((mark) => (
+          <span
+            key={mark.label}
+            className="absolute inset-y-0 border-l border-foreground/60"
+            style={{ left: `${pct(mark.value)}%` }}
+          />
+        ))}
+      </div>
+      <p className={`text-[11px] ${M}`}>
+        Tank {tempC} °C
+        {targetC === undefined ? '' : ` · target ${targetC} °C`}
+        {safeMaxC === undefined ? '' : ` · safe max ${safeMaxC} °C`}
+        {dumpC === undefined ? '' : ` · full dump at ${dumpC} °C`}
+      </p>
+    </div>
+  );
+}
+
+function MilkingPanel({
+  herd,
+  parlour,
+}: {
+  herd: HerdSnapshot;
+  parlour?: {
+    readonly milkingsDue: number;
+    readonly milkingsDone: number;
+    readonly milkingsMissed: number;
+    readonly scc: number | null;
+    readonly qualifiedCrew: number;
+    readonly enablingTool: string;
+  };
+}) {
+  const rows: HerdLine[] = [];
+  const lactation = asNumberLike(herd.lactationDay);
+  if (lactation !== undefined) {
+    rows.push({ label: 'Lactation day', value: String(lactation) });
+  }
+  const tank = asNumberLike(herd.tankTempC);
+  if (tank !== undefined) {
+    rows.push({
+      label: 'Bulk tank',
+      value: `${tank} °C`,
+      tone: tank > 4 ? 'warning' : 'success',
+    });
+  }
+  if (herd.coolerWorking !== undefined) {
+    rows.push({
+      label: 'Cooler',
+      value: herd.coolerWorking === true ? 'working' : 'down',
+      tone: herd.coolerWorking === true ? 'success' : 'danger',
+    });
+  }
+  const dumpShare = asNumberLike(herd.dumpShare);
+  if (dumpShare !== undefined) {
+    rows.push({
+      label: 'Dump share',
+      value: `${Math.round(dumpShare * 100)}%`,
+      tone: dumpShare > 0 ? 'warning' : 'success',
+    });
+  }
+  if (parlour !== undefined) {
+    rows.push(
+      {
+        label: 'Milkings',
+        value: `${parlour.milkingsDone}/${parlour.milkingsDue} done · ${parlour.milkingsMissed} missed`,
+        tone: parlour.milkingsMissed > 0 ? 'warning' : 'success',
+      },
+      {
+        label: 'Qualified crew',
+        value: String(parlour.qualifiedCrew),
+        tone: parlour.qualifiedCrew === 0 ? 'danger' : 'success',
+      },
+      {
+        label: 'SCC',
+        value: parlour.scc === null ? 'not published' : String(parlour.scc),
+      },
+      { label: 'Next step', value: parlour.enablingTool },
+    );
+  }
+  return (
+    <section aria-label="Milking" className="space-y-2">
+      <h4 className={H}>Milk room</h4>
+      {rows.length === 0 ? (
+        <NotPublished
+          label="Milk room"
+          reason="this herd publishes no lactation or bulk-tank reading."
+        />
+      ) : (
+        <LineTable label="Milk room" rows={rows} />
+      )}
+      <p className={`text-[11px] ${M}`}>
+        The bulk tank is farm-wide; per-herd attribution is unavailable until
+        the tank is split.
+      </p>
+      {tank === undefined ? null : (
+        <TankThermometer
+          tempC={tank}
+          targetC={asNumberLike(herd.tankTargetC)}
+          safeMaxC={asNumberLike(herd.tankSafeMaxC)}
+          dumpC={asNumberLike(herd.tankFullDumpC)}
+        />
+      )}
+      {parlour === undefined ? null : (
+        <p className={`text-[11px] ${M}`}>
+          Milk-check grade and components come from the milk test action; the
+          herd row carries only the SCC above.
+        </p>
+      )}
+    </section>
+  );
+}
+
+function WoolPanel({ herd }: { herd: HerdSnapshot }) {
+  const mineral = mineralReadout(herd);
+  const nutrition = nutritionReadout(herd);
+  const rows: HerdLine[] = [];
+  if (mineral?.copperBand !== undefined) {
+    rows.push({
+      label: 'Copper band',
+      value: mineral.copperBand,
+      tone: /toxic|high|excess/i.test(mineral.copperBand) ? 'danger' : 'info',
+    });
+  }
+  if (mineral !== undefined && mineral.deficiencyFlags.length > 0) {
+    rows.push({
+      label: 'Deficiencies',
+      value: mineral.deficiencyFlags.join(', '),
+      tone: 'warning',
+    });
+  }
+  if (nutrition?.conditionScore !== undefined) {
+    rows.push({
+      label: 'Condition score',
+      value: String(nutrition.conditionScore),
+    });
+  }
+  if (herd.flyRiskBand !== undefined) {
+    rows.push({
+      label: 'Fly risk',
+      value: String(herd.flyRiskBand),
+      tone: herd.flyRiskBand === 'high' ? 'danger' : 'info',
+    });
+  }
+  if (herd.avgWeightKg !== undefined) {
+    rows.push({ label: 'Avg weight', value: `${herd.avgWeightKg} kg` });
+  }
+  return (
+    <section aria-label="Wool and small ruminant" className="space-y-2">
+      <h4 className={H}>Fleece and condition</h4>
+      {rows.length === 0 ? (
+        <NotPublished
+          label="Fleece"
+          reason="this herd publishes no copper band, condition score or fly risk."
+        />
+      ) : (
+        <LineTable label="Fleece and condition" rows={rows} />
+      )}
+      <NotPublished
+        label="Wool clip grade and fleece age"
+        reason="the herd observation does not carry them; shearing is recorded through the shear husbandry action."
+      />
+      <NotPublished
+        label="FAMACHA score"
+        reason="no herd projection carries an eye-score reading; use a vet or diagnostic action."
+      />
+    </section>
+  );
+}
+
+function BatchPanel({ herd }: { herd: HerdSnapshot }) {
+  const nutrition = nutritionReadout(herd);
+  const rows: HerdLine[] = [];
+  if (herd.avgWeightKg !== undefined) {
+    rows.push({ label: 'Avg weight', value: `${herd.avgWeightKg} kg` });
+  }
+  if (nutrition?.readyForMarket !== undefined) {
+    rows.push({
+      label: 'Ready for market',
+      value: nutrition.readyForMarket ? 'yes' : 'no',
+      tone: nutrition.readyForMarket ? 'success' : 'info',
+    });
+  }
+  if (herd.productUnits !== undefined) {
+    rows.push({ label: 'Product units', value: String(herd.productUnits) });
+  }
+  if (nutrition?.feedDaysRemaining !== undefined) {
+    rows.push({
+      label: 'Feed days',
+      value: String(nutrition.feedDaysRemaining),
+    });
+  }
+  if (nutrition?.waterDaysRemaining !== undefined) {
+    rows.push({
+      label: 'Water days',
+      value: String(nutrition.waterDaysRemaining),
+    });
+  }
+  return (
+    <section aria-label="Batch" className="space-y-2">
+      <h4 className={H}>Batch finish</h4>
+      {rows.length === 0 ? (
+        <NotPublished
+          label="Batch finish"
+          reason="this herd publishes no weight, market-readiness or reserve reading."
+        />
+      ) : (
+        <LineTable label="Batch finish" rows={rows} />
+      )}
+      <NotPublished
+        label="Grade forecast and finish curve"
+        reason="the herd observation publishes no grade schedule; the sale quote on the Sell tab is the priced read."
+      />
+    </section>
+  );
+}
+
+function LitterPanel({ herd }: { herd: HerdSnapshot }) {
+  const nutrition = nutritionReadout(herd);
+  const rows: HerdLine[] = [];
+  if (herd.newbornHead !== undefined) {
+    rows.push({ label: 'Newborns', value: String(herd.newbornHead) });
+  }
+  if (herd.beddingDry !== undefined) {
+    rows.push({
+      label: 'Bedding',
+      value: herd.beddingDry === true ? 'dry' : 'stale',
+      tone: herd.beddingDry === true ? 'success' : 'warning',
+    });
+  }
+  if (herd.coldWetRisk === true) {
+    rows.push({ label: 'Cold-wet risk', value: 'yes', tone: 'danger' });
+  }
+  if (herd.heatDanger === true) {
+    rows.push({ label: 'Heat danger', value: 'yes', tone: 'danger' });
+  }
+  if (nutrition?.conditionScore !== undefined) {
+    rows.push({
+      label: 'Condition score',
+      value: String(nutrition.conditionScore),
+    });
+  }
+  return (
+    <section aria-label="Litter" className="space-y-2">
+      <h4 className={H}>Maternity and litter</h4>
+      {rows.length === 0 ? (
+        <NotPublished
+          label="Litter"
+          reason="this herd publishes no newborn, bedding or condition reading."
+        />
+      ) : (
+        <LineTable label="Litter" rows={rows} />
+      )}
+      <NotPublished
+        label="Four-slot ration and sow calendar"
+        reason="the herd observation carries no sow calendar; use the breeding timeline and the Feed tab."
+      />
+    </section>
+  );
+}
+
+function ProtectionPanel({ herd }: { herd: HerdSnapshot }) {
+  const steps = Array.isArray(herd.predationRecoverySteps)
+    ? herd.predationRecoverySteps.flatMap((step) =>
+        typeof step === 'string' ? [step] : [],
+      )
+    : [];
+  const rows: HerdLine[] = [];
+  if (herd.predationRiskBand !== undefined) {
+    rows.push({
+      label: 'Predation risk',
+      value: String(herd.predationRiskBand),
+      tone: herd.predationRiskBand === 'high' ? 'danger' : 'info',
+    });
+  }
+  if (herd.predationProtectionPct !== undefined) {
+    rows.push({
+      label: 'Protection',
+      value: `${herd.predationProtectionPct}% avoided`,
+      tone: 'success',
+    });
+  }
+  if (herd.daysToPeak !== undefined) {
+    rows.push({ label: 'Days to peak', value: String(herd.daysToPeak) });
+  }
+  return (
+    <section aria-label="Protection" className="space-y-2">
+      <h4 className={H}>Protection</h4>
+      {rows.length === 0 ? (
+        <NotPublished
+          label="Predation"
+          reason="the herd row carries no predation projection."
+        />
+      ) : (
+        <LineTable label="Protection" rows={rows} />
+      )}
+      {steps.length === 0 ? null : (
+        <p className={`text-xs ${M}`}>
+          Recovery steps: {steps.join(' → ')}
+        </p>
+      )}
+      <p className={`text-[11px] ${M}`}>
+        A guardian dog is a working animal: the herd page never offers it a
+        sale. Retiring it is a separate flow and the engine has no sale path.
+      </p>
+    </section>
+  );
+}
+
+function pondPrefill(
+  action: GameActionView,
+  pondId: string,
+): Record<string, unknown> {
+  for (const key of ['pondId', 'pond_id']) {
+    if (action.propertyKeys.includes(key)) return { [key]: pondId };
+  }
+  return {};
+}
+
+function PondCard({
+  ponds,
+  actions,
+  onOpenAction,
+}: {
+  ponds: readonly PondView[];
+  actions: readonly GameActionView[];
+  onOpenAction: DeskProps['onOpenAction'];
+}) {
+  const harvest = actions.find((a) => a.toolName === 'harvest_fish_pond');
+  const stock = actions.find((a) => a.toolName === 'stock_fish_pond');
+  const manage = actions.find((a) => a.toolName === 'manage_fish_pond');
+  return (
+    <Card>
+      <CardContent className="space-y-2">
+        <div className="flex flex-wrap items-baseline gap-2">
+          <CardTitle>Fish ponds</CardTitle>
+          <Badge variant="secondary">
+            {ponds.length} pond{ponds.length === 1 ? '' : 's'}
+          </Badge>
+        </div>
+        {ponds.map((pond) => {
+          const rows: HerdLine[] = [
+            { label: 'Field', value: pond.fieldId },
+            { label: 'Acres', value: String(pond.acres) },
+            { label: 'Fingerlings', value: String(pond.fingerlings) },
+            { label: 'Health', value: `${pond.healthPct}%` },
+            ...(pond.survivalPct === undefined
+              ? []
+              : [{ label: 'Survival', value: `${pond.survivalPct}%` }]),
+            ...(pond.oxygenPct === undefined
+              ? []
+              : [
+                  {
+                    label: 'Oxygen',
+                    value: `${pond.oxygenPct}%`,
+                    tone: (pond.oxygenPct < 60
+                      ? 'danger'
+                      : pond.oxygenPct < 80
+                        ? 'warning'
+                        : 'success') as HerdLine['tone'],
+                  },
+                ]),
+            ...(pond.diseasePressurePct === undefined
+              ? []
+              : [
+                  {
+                    label: 'Disease pressure',
+                    value: `${pond.diseasePressurePct}%`,
+                    tone: (pond.diseasePressurePct > 30
+                      ? 'warning'
+                      : 'info') as HerdLine['tone'],
+                  },
+                ]),
+            ...(pond.conditionPct === undefined
+              ? []
+              : [
+                  { label: 'Structure', value: `${pond.conditionPct}%` },
+                ]),
+            ...(pond.ration === undefined
+              ? []
+              : [{ label: 'Ration', value: pond.ration }]),
+            ...(pond.grade === undefined
+              ? []
+              : [
+                  {
+                    label: 'Grade',
+                    value: `${pond.grade} (persisted)`,
+                  },
+                ]),
+            ...(pond.inSeason === undefined
+              ? []
+              : [
+                  {
+                    label: 'In season',
+                    value: pond.inSeason ? 'yes' : 'no',
+                    tone: (pond.inSeason
+                      ? 'success'
+                      : 'warning') as HerdLine['tone'],
+                  },
+                ]),
+            ...(pond.seasonStartDay === undefined ||
+            pond.seasonEndDay === undefined
+              ? []
+              : [
+                  {
+                    label: 'Season window',
+                    value: `day ${pond.seasonStartDay}-${pond.seasonEndDay}`,
+                  },
+                ]),
+            ...(pond.daysPastMaturity === undefined || pond.daysPastMaturity <= 0
+              ? []
+              : [
+                  {
+                    label: 'Days past maturity',
+                    value: String(pond.daysPastMaturity),
+                    tone: 'warning' as const,
+                  },
+                ]),
+            ...(pond.lateHarvestMortalityEstimatePct === undefined
+              ? []
+              : [
+                  {
+                    label: 'Late-harvest mortality',
+                    value: `${pond.lateHarvestMortalityEstimatePct}% est.`,
+                    tone: 'warning' as const,
+                  },
+                ]),
+          ];
+          const harvestArgs =
+            harvest === undefined ? {} : pondPrefill(harvest, pond.id);
+          const stockArgs = stock === undefined ? {} : pondPrefill(stock, pond.id);
+          const careArgs = manage === undefined ? {} : pondPrefill(manage, pond.id);
+          return (
+            <div key={pond.id} className="space-y-1.5 rounded border p-2">
+              <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                <span className="font-mono">{pond.id}</span>
+                {pond.harvestReady ? (
+                  <Badge variant="secondary">Harvest ready</Badge>
+                ) : (
+                  <Badge variant="outline">
+                    {pond.daysRemaining} day(s) to grow-out
+                  </Badge>
+                )}
+                {pond.gradeSettlementInput === true ? (
+                  <Badge variant="outline">Grade settles</Badge>
+                ) : null}
+              </div>
+              <Progress
+                value={pond.growthDays ?? pond.daysGrowing}
+                max={
+                  pond.growthTargetDays ??
+                  Math.max(1, (pond.growthDays ?? pond.daysGrowing) + pond.daysRemaining)
+                }
+                aria-label={`${pond.id} grow-out progress`}
+              />
+              <LineTable label={`Pond ${pond.id}`} rows={rows} />
+              <p className={`text-[11px] ${M}`}>
+                Water required today {pond.waterLToday ?? 0} L
+                {pond.waterLPerAcreToday === undefined
+                  ? ''
+                  : ` (${pond.waterLPerAcreToday} L/acre)`}
+                {' · '}delivered water is not published; the care action is
+                what tops the pond up.
+              </p>
+              <div className="flex flex-wrap gap-1">
+                {harvest === undefined || Object.keys(harvestArgs).length === 0 ? null : (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={!harvest.available}
+                    title={harvest.reason ?? harvest.description}
+                    onClick={() => onOpenAction(harvest.id, harvestArgs)}
+                  >
+                    {harvest.label}
+                  </Button>
+                )}
+                {stock === undefined || Object.keys(stockArgs).length === 0 ? null : (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={!stock.available}
+                    title={stock.reason ?? stock.description}
+                    onClick={() => onOpenAction(stock.id, stockArgs)}
+                  >
+                    {stock.label}
+                  </Button>
+                )}
+                {manage === undefined || Object.keys(careArgs).length === 0 ? null : (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={!manage.available}
+                    title={manage.reason ?? manage.description}
+                    onClick={() => onOpenAction(manage.id, careArgs)}
+                  >
+                    {manage.label}
+                  </Button>
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </CardContent>
+    </Card>
+  );
+}
+
+function SpeciesChores({
+  chores,
+  actions,
+  onOpenAction,
+}: {
+  chores: SpeciesChoresDeskView;
+  actions: readonly GameActionView[];
+  onOpenAction: DeskProps['onOpenAction'];
+}) {
+  const choreAction = actions.find(
+    (entry) => entry.toolName === 'perform_species_chore',
+  );
+  return (
+    <Card>
+      <CardContent className="space-y-2">
+        <div className="flex flex-wrap items-baseline gap-2">
+          <CardTitle>Species chores</CardTitle>
+          <Badge variant={chores.due > 0 ? 'destructive' : 'secondary'}>
+            {chores.due} due
+          </Badge>
+        </div>
+        {chores.chores.length === 0 ? (
+          <p className={`text-sm ${M}`}>
+            No species chores are due. Register a species detail to start the
+            chore calendar.
+          </p>
+        ) : (
+          <ul className="space-y-1 text-xs">
+            {chores.chores.map((chore) => (
+              <li
+                key={chore.id}
+                className="flex flex-wrap items-baseline gap-1.5 rounded border px-2 py-1"
+              >
+                <Badge
+                  variant={
+                    chore.severity === 'high'
+                      ? 'destructive'
+                      : chore.severity === 'medium'
+                        ? 'secondary'
+                        : 'outline'
+                  }
+                >
+                  {titleCase(chore.severity)}
+                </Badge>
+                <span>{chore.message}</span>
+                <span className={`tabular-nums ${M}`}>due day {chore.dueDay}</span>
+                {choreAction === undefined ? (
+                  <span className={M}>Next step: {chore.enablingTool}</span>
+                ) : (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={!choreAction.available}
+                    title={choreAction.reason ?? choreAction.description}
+                    onClick={() =>
+                      onOpenAction(choreAction.id, { choreId: chore.choreId })
+                    }
+                  >
+                    {choreAction.label}
+                  </Button>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+        {chores.chores.length >= chores.due ? null : (
+          <p className={`text-[11px] ${M}`}>
+            Showing {chores.chores.length} of {chores.due}; the projection is
+            capped and repeats on the next turn.
+          </p>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function GrazingPanel({ herd }: { herd: HerdSnapshot }) {
+  const rows: HerdLine[] = [];
+  const thi = asNumberLike(herd.thi);
+  if (thi !== undefined) {
+    rows.push({
+      label: 'Heat index (THI)',
+      value: String(thi),
+      tone: thi >= 80 ? 'danger' : thi >= 72 ? 'warning' : 'success',
+    });
+  }
+  const chill = asNumberLike(herd.windChillC);
+  if (chill !== undefined) {
+    rows.push({ label: 'Wind chill', value: `${chill} °C` });
+  }
+  const threshold = asNumberLike(herd.thermalThreshold);
+  if (threshold !== undefined) {
+    rows.push({ label: 'Heat threshold', value: `${threshold}` });
+  }
+  if (herd.heatDanger === true) {
+    rows.push({ label: 'Heat danger', value: 'yes', tone: 'danger' });
+  }
+  if (herd.coldDanger === true) {
+    rows.push({ label: 'Cold danger', value: 'yes', tone: 'danger' });
+  }
+  const drought = asNumberLike(herd.droughtForageFactor);
+  if (drought !== undefined) {
+    rows.push({
+      label: 'Drought forage factor',
+      value: String(drought),
+      tone: drought < 1 ? 'warning' : 'success',
+    });
+  }
+  const cover = asNumberLike(herd.coverDaysRemaining);
+  if (cover !== undefined) {
+    rows.push({
+      label: 'Forage cover',
+      value: `${cover} day(s)`,
+      tone: cover < 7 ? 'danger' : cover < 21 ? 'warning' : 'success',
+    });
+  }
+  return (
+    <section aria-label="Grazing" className="space-y-2">
+      <h4 className={H}>Grazing and heat</h4>
+      {rows.length === 0 ? (
+        <NotPublished
+          label="Grazing"
+          reason="this herd row publishes no weather index or forage cover reading."
+        />
+      ) : (
+        <LineTable label="Grazing and heat" rows={rows} />
+      )}
+      <NotPublished
+        label="Paddock rest"
+        reason="the herd row carries no paddock id; the Pasture board below lists each paddock's rest, fence, water and rotation verdict."
+      />
+    </section>
+  );
+}
+
+function asNumberLike(value: unknown): number | undefined {
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (typeof value === 'string' && value.trim() !== '') {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : undefined;
+  }
+  return undefined;
+}
+
 function AlertBlock({ alerts }: { alerts: readonly HerdAlert[] }) {
   return (
     <section aria-label="Herd alerts" className="space-y-1">
@@ -514,47 +1715,16 @@ function herdHistory(
   });
 }
 
-const HERD_TABS = [
-  {
-    id: 'home',
-    label: 'Home',
-    hint: 'Housing, condition gauge and feed/water reserve meters.',
-  },
-  {
-    id: 'feed',
-    label: 'Feed',
-    hint: 'Ration records plus feed and water days remaining.',
-  },
-  {
-    id: 'health',
-    label: 'Health',
-    hint: 'Withdrawal clocks, sale blocks and herd alerts.',
-  },
-  {
-    id: 'breeding',
-    label: 'Breeding',
-    hint: 'Reproduction timeline and the current lifecycle stage.',
-  },
-  {
-    id: 'sell',
-    label: 'Sell',
-    hint: 'Cull quote and whether a sale is blocked right now.',
-  },
-  {
-    id: 'history',
-    label: 'History',
-    hint: 'Every linked record that references this herd.',
-  },
-] as const;
-
-type HerdTabId = (typeof HERD_TABS)[number]['id'];
-
 function HerdPage({
   herd,
   housings,
   records,
   alerts,
   currentDay,
+  currentYearIndex,
+  parlour,
+  actions,
+  onOpenAction,
   onClose,
 }: {
   herd: HerdSnapshot;
@@ -562,23 +1732,35 @@ function HerdPage({
   records: Ctx['records'];
   alerts: Ctx['alerts'];
   currentDay: number;
+  currentYearIndex?: number;
+  parlour?: {
+    readonly milkingsDue: number;
+    readonly milkingsDone: number;
+    readonly milkingsMissed: number;
+    readonly scc: number | null;
+    readonly qualifiedCrew: number;
+    readonly enablingTool: string;
+  };
+  actions: readonly GameActionView[];
+  onOpenAction: DeskProps['onOpenAction'];
   onClose: () => void;
 }) {
   const [tab, setTab] = useState<HerdTabId>('home');
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const sections = herdSections(herd, housings, records);
-  const timeline = reproTimeline(herd, currentDay);
+  const timeline = reproTimeline(herd, currentDay, currentYearIndex);
   const production = productionCard(herd);
   const quotes = cullQuote(records, herd.id);
   const rations = rationSummary(records, herd.id);
   const clocks = withdrawalClocks(herd, records);
-  const block = saleBlock(herd, records);
+  const gate = saleGate(herd, records);
   const alertLines = herdAlerts(alerts, herd.id);
   const condition = herdConditionBand(herd);
   const reserves = herdReserveMeters(herd);
-  const lifecycle = herdLifecycle(herd, currentDay);
+  const lifecycle = herdLifecycle(herd, currentDay, currentYearIndex);
   const history = herdHistory(records, herd.id);
-  const activeTab = HERD_TABS.find((entry) => entry.id === tab);
+  const tabs = herdTabsFor(herd.species);
+  const activeTab = tabs.find((entry) => entry.id === tab);
   const productionRows: HerdLine[] = [
     ...(production.productUnits === undefined
       ? []
@@ -606,19 +1788,19 @@ function HerdPage({
     );
   };
   const onTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
-    const index = HERD_TABS.findIndex((entry) => entry.id === tab);
+    const index = tabs.findIndex((entry) => entry.id === tab);
     let next: number | undefined;
     if (event.key === 'ArrowRight') {
-      next = (index + 1) % HERD_TABS.length;
+      next = (index + 1) % tabs.length;
     } else if (event.key === 'ArrowLeft') {
-      next = (index - 1 + HERD_TABS.length) % HERD_TABS.length;
+      next = (index - 1 + tabs.length) % tabs.length;
     } else if (event.key === 'Home') {
       next = 0;
     } else if (event.key === 'End') {
-      next = HERD_TABS.length - 1;
+      next = tabs.length - 1;
     }
     if (next === undefined) return;
-    const target = HERD_TABS[next];
+    const target = tabs[next];
     if (target === undefined) return;
     event.preventDefault();
     setTab(target.id);
@@ -642,12 +1824,18 @@ function HerdPage({
             Close herd page
           </Button>
         </div>
+        <SaleGateBanner
+          gate={gate}
+          actions={actions}
+          onOpenAction={onOpenAction}
+        />
+        <SpeciesHeader herd={herd} />
         <div
           role="tablist"
           aria-label="Herd page sections"
           className="flex flex-wrap gap-1"
         >
-          {HERD_TABS.map((entry, index) => {
+          {tabs.map((entry, index) => {
             const selected = entry.id === tab;
             return (
               <button
@@ -700,6 +1888,12 @@ function HerdPage({
             </>
           ) : tab === 'feed' ? (
             <>
+              <RationCard
+                herd={herd}
+                actions={actions}
+                onOpenAction={onOpenAction}
+                currentYearIndex={currentYearIndex}
+              />
               {section('feed')}
               <ReserveMeters meters={reserves} />
               <LinkedBlock
@@ -710,13 +1904,14 @@ function HerdPage({
             </>
           ) : tab === 'health' ? (
             <>
-              <SaleBlockBanner block={block} />
+              <TreatmentClockList herd={herd} />
               {section('health')}
               <SectionBlock
                 title="Withdrawal clocks"
                 empty="No withdrawal clocks reported."
                 rows={clockRows}
               />
+              <MineralsPanel herd={herd} />
               <AlertBlock alerts={alertLines} />
             </>
           ) : tab === 'breeding' ? (
@@ -727,15 +1922,34 @@ function HerdPage({
                 <LifecycleRows stages={lifecycle} />
               </div>
             </>
+          ) : tab === 'eggs' ? (
+            <EggPanel herd={herd} />
+          ) : tab === 'lifecycle' ? (
+            <LifecyclePanel
+              herd={herd}
+              currentDay={currentDay}
+              currentYearIndex={currentYearIndex}
+            />
+          ) : tab === 'milking' ? (
+            <MilkingPanel herd={herd} parlour={parlour} />
+          ) : tab === 'wool' ? (
+            <WoolPanel herd={herd} />
+          ) : tab === 'batch' ? (
+            <BatchPanel herd={herd} />
+          ) : tab === 'litter' ? (
+            <LitterPanel herd={herd} />
+          ) : tab === 'protection' ? (
+            <ProtectionPanel herd={herd} />
+          ) : tab === 'grazing' ? (
+            <GrazingPanel herd={herd} />
           ) : tab === 'sell' ? (
             <>
-              {block === undefined ? (
-                <p className="text-xs text-success">
-                  No sale block: sale actions are open for this herd.
-                </p>
-              ) : (
-                <SaleBlockBanner block={block} />
-              )}
+              <SaleGateBanner
+                gate={gate}
+                actions={actions}
+                onOpenAction={onOpenAction}
+              />
+              <MineralsPanel herd={herd} />
               <LinkedBlock
                 title="Cull quote"
                 empty="No sale quote references this herd."
@@ -781,12 +1995,14 @@ function herdsOf(ctx: Ctx, tools: readonly GameActionView[]) {
     const shelter = pick(row, ['housing', 'shelterKind']);
     const snapshot = { ...(row as unknown as HerdSnapshot), id };
     const block = saleBlock(snapshot, ctx.records);
+    const ration = rationReadout(snapshot);
+    const species = String(
+      pick(row, ['speciesId', 'species', 'kind', 'type']) ?? 'unknown',
+    );
     return [
       {
         id,
-        species: String(
-          pick(row, ['speciesId', 'species', 'kind', 'type']) ?? 'unknown',
-        ),
+        species,
         head: Number.isFinite(head) ? head : 0,
         housingId,
         housing:
@@ -798,10 +2014,14 @@ function herdsOf(ctx: Ctx, tools: readonly GameActionView[]) {
           num(row, ['waterReserveL']) <= 0 ||
           list.some((h) => CARE.test(h)),
         hints: list,
+        ...(ration === undefined ? {} : { ration }),
         ...(block === undefined ? {} : { saleBlock: block }),
         actions: tools
           .filter((a) => Object.keys(prefill(a, 'herd', id)).length > 0)
           .filter((a) => block === undefined || !isSaleAction(a.id))
+          // A guardian dog is a working animal: no sale-class verb is offered
+          // until the engine publishes a guardian-specific refusal code.
+          .filter((a) => speciesSellable(species) || !isSaleAction(a.id))
           .slice(0, 3),
       },
     ];
@@ -845,6 +2065,519 @@ function Detail({ selected, ctx }: { selected?: EntityRecordView; ctx: Ctx }) {
   );
 }
 
+/**
+ * Care due for one herd, read from `readiness.herdCare`. Every chip is an
+ * engine value; a missing figure is simply absent rather than guessed.
+ */
+function CareDueCard({ row }: { row: HerdCareRow }) {
+  const disease = row.disease;
+  return (
+    <div className="flex flex-wrap items-center gap-1 text-[10px]">
+      {row.due.length === 0 ? null : (
+        <Badge variant="destructive">
+          Care due: {row.due.join(', ')}
+          {row.dueDay === undefined ? '' : ` · day ${row.dueDay}`}
+        </Badge>
+      )}
+      {row.neglected ? <Badge variant="destructive">Neglected</Badge> : null}
+      {row.withdrawalTicks > 0 ? (
+        <Badge variant="outline">Withdrawal {row.withdrawalTicks}t</Badge>
+      ) : null}
+      {disease === undefined ? null : (
+        <Badge variant={disease.quarantined ? 'destructive' : 'outline'}>
+          {titleCase(disease.pathogen)} · severity {disease.severity}
+          {disease.quarantined ? ' · quarantine' : ''}
+        </Badge>
+      )}
+      {row.beddingAgeDays === undefined ? null : (
+        <Badge variant={row.beddingAgeDays > 7 ? 'destructive' : 'outline'}>
+          Bedding {row.beddingAgeDays}d
+        </Badge>
+      )}
+      {row.housingHeadroom === undefined ? null : (
+        <Badge variant={row.housingHeadroom < 0 ? 'destructive' : 'outline'}>
+          Headroom {row.housingHeadroom}
+        </Badge>
+      )}
+      {row.enablingTool === undefined ? null : (
+        <span className="rounded border px-1.5 py-0.5 font-mono">
+          {row.enablingTool}
+        </span>
+      )}
+      {row.alternatives.length === 0 ? null : (
+        <span className="text-muted-foreground">
+          or {row.alternatives.join(', ')}
+        </span>
+      )}
+    </div>
+  );
+}
+
+const PASTURE_ACTION_LABELS: Readonly<Record<string, string>> = {
+  check_rotation: 'Check rotation',
+  rotate_pasture: 'Rotate on',
+  graze_paddock: 'Graze',
+  fence_check: 'Check fence',
+  heat_paddock_water: 'Heat water',
+};
+
+function paddockPrefill(
+  action: GameActionView,
+  paddockId: string,
+): Record<string, unknown> {
+  for (const key of ['paddockId', 'paddock_id']) {
+    if (action.propertyKeys.includes(key)) return { [key]: paddockId };
+  }
+  return {};
+}
+
+function PastureActionButtons({
+  actions,
+  paddockId,
+  names,
+  onOpenAction,
+}: {
+  actions: readonly GameActionView[];
+  paddockId: string;
+  names: readonly string[];
+  onOpenAction: DeskProps['onOpenAction'];
+}) {
+  return (
+    <div className="flex flex-wrap gap-1">
+      {names.map((name) => {
+        const action = actions.find((entry) => entry.toolName === name);
+        if (action === undefined) return null;
+        return (
+          <Button
+            key={name}
+            size="sm"
+            variant="outline"
+            disabled={!action.available}
+            title={action.reason ?? action.description}
+            onClick={() =>
+              onOpenAction(action.id, paddockPrefill(action, paddockId))
+            }
+          >
+            {PASTURE_ACTION_LABELS[name] ?? action.label}
+          </Button>
+        );
+      })}
+    </div>
+  );
+}
+
+function rotationLabel(rotation: PasturePaddockView['rotation']): string {
+  if (rotation.code === 'READY') return 'Ready';
+  if (rotation.code === 'FENCE_DOWN') return 'Fence down';
+  if (rotation.code === 'WATER_FROZEN') return 'Water frozen';
+  return rotation.restDaysShort > 0
+    ? `Rest ${rotation.restDaysShort}d more`
+    : 'Rest required';
+}
+
+function RotationBoard({
+  paddocks,
+  actions,
+  onOpenAction,
+}: {
+  paddocks: readonly PasturePaddockView[];
+  actions: readonly GameActionView[];
+  onOpenAction: DeskProps['onOpenAction'];
+}) {
+  const sorted = [...paddocks].sort((a, b) => b.restDays - a.restDays);
+  const next = sorted.find((paddock) => paddock.rotation.ok);
+  const mostRested = next ?? sorted[0];
+  const establishAction = actions.find(
+    (entry) => entry.toolName === 'establish_paddock',
+  );
+  return (
+    <section aria-label="Rotation board" className="space-y-2">
+      <h4 className={H}>Rotation board</h4>
+      {mostRested === undefined ? (
+        <>
+          <p className={`text-xs ${M}`}>
+            No paddocks yet. Establish one from a pasture field to start a
+            rotation.
+          </p>
+          {establishAction === undefined ? null : (
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={!establishAction.available}
+              title={establishAction.reason ?? establishAction.description}
+              onClick={() => onOpenAction(establishAction.id, {})}
+            >
+              {establishAction.label}
+            </Button>
+          )}
+        </>
+      ) : next === undefined ? (
+        <p className={`text-xs ${M}`}>
+          No paddock is ready to enter.{' '}
+          <span className="font-mono">{mostRested.paddockId}</span> has the most
+          rest at {mostRested.restDays} days.
+        </p>
+      ) : (
+        <p className={`text-xs ${M}`}>
+          Next: <span className="font-mono">{next.paddockId}</span> because{' '}
+          {next.restDays} rest days
+          {next.residualCm === null
+            ? ''
+            : ` and ${next.residualCm} cm residual`}
+          .
+        </p>
+      )}
+      {sorted.map((paddock) => (
+        <div
+          key={paddock.paddockId}
+          className="space-y-1 rounded border p-2 text-xs"
+        >
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="font-mono">{paddock.paddockId}</span>
+            {paddock.acres === undefined ? null : (
+              <span className={M}>{paddock.acres} acres</span>
+            )}
+            {paddock.forageKgHa === undefined ? null : (
+              <span className={M}>{paddock.forageKgHa} kg/ha</span>
+            )}
+            <Badge variant={paddock.rotation.ok ? 'secondary' : 'outline'}>
+              {rotationLabel(paddock.rotation)}
+            </Badge>
+            {paddock.herdId === null ? (
+              <Badge variant="outline">Empty</Badge>
+            ) : (
+              <Badge variant="secondary">Herd {paddock.herdId}</Badge>
+            )}
+          </div>
+          <Progress
+            value={Math.min(paddock.restDays, paddock.restDaysRequired)}
+            max={Math.max(1, paddock.restDaysRequired)}
+            aria-label={`${paddock.paddockId} rest ${paddock.restDays} of ${paddock.restDaysRequired} days`}
+          />
+          <p className="flex flex-wrap gap-x-2 gap-y-0.5">
+            <span className="tabular-nums">
+              Rest {paddock.restDays}/{paddock.restDaysRequired} d
+            </span>
+            <span className={M}>
+              Parasites {paddock.parasiteBand} · {paddock.daysToClean} d to
+              clean
+            </span>
+            <span className={M}>
+              Residual{' '}
+              {paddock.residualCm === null
+                ? 'not published'
+                : `${paddock.residualCm} cm (${paddock.residualBand})`}
+            </span>
+            <span
+              className={paddock.fenceOk ? 'text-success' : 'text-destructive'}
+            >
+              Fence {paddock.fenceOk ? 'ok' : 'down'}
+            </span>
+            <span className={paddock.waterHeated ? 'text-success' : M}>
+              Water {paddock.waterHeated ? 'heated' : 'unheated'}
+            </span>
+          </p>
+          <PastureActionButtons
+            actions={actions}
+            paddockId={paddock.paddockId}
+            names={[
+              'check_rotation',
+              'rotate_pasture',
+              'graze_paddock',
+              ...(paddock.fenceOk ? [] : ['fence_check']),
+              ...(paddock.waterHeated ? [] : ['heat_paddock_water']),
+            ]}
+            onOpenAction={onOpenAction}
+          />
+        </div>
+      ))}
+    </section>
+  );
+}
+
+function StockingCard({
+  stocking,
+  pastureAcres,
+  acresPerAum,
+}: {
+  stocking: readonly PastureStockingView[];
+  pastureAcres: number;
+  acresPerAum: number;
+}) {
+  return (
+    <section aria-label="Stocking" className="space-y-2">
+      <h4 className={H}>Stocking</h4>
+      <p className={`text-xs ${M}`}>
+        {pastureAcres} pasture acre{pastureAcres === 1 ? '' : 's'} · 1 AUM ={' '}
+        {acresPerAum} acre{acresPerAum === 1 ? '' : 's'} at sustainable
+        stocking.
+      </p>
+      {stocking.length === 0 ? (
+        <p className={`text-xs ${M}`}>
+          No herd is grazing; stocking pressure starts once pasture acres are
+          assigned.
+        </p>
+      ) : (
+        stocking.map((row) => (
+          <div
+            key={row.herdId}
+            className="space-y-1 rounded border p-2 text-xs"
+          >
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="font-mono">{row.herdId}</span>
+              <Badge variant={row.overstocked ? 'destructive' : 'secondary'}>
+                {row.overstocked ? 'Over the band' : 'Within the band'}
+              </Badge>
+              <span className="ml-auto tabular-nums">
+                {row.animalUnits} AU over {row.pastureAcres} acres
+              </span>
+            </div>
+            <MetricGauge
+              label="Stocking density"
+              value={row.densityAuHa}
+              max={Math.max(row.sustainableAuHa * 2, row.densityAuHa)}
+              unit=" AU/ha"
+              tone={
+                row.overstocked
+                  ? row.densityAuHa > row.sustainableAuHa * 1.5
+                    ? 'danger'
+                    : 'warning'
+                  : 'success'
+              }
+            />
+            <p className={M}>
+              {row.densityAuHa} AU/ha against a sustainable{' '}
+              {row.sustainableAuHa} AU/ha.{' '}
+              {row.overstocked
+                ? `While over: condition -${row.conditionPenalty} pts/day and mortality +${(row.mortalityUplift * 100).toFixed(2)}%/day.`
+                : 'No overstock penalty applies.'}
+            </p>
+          </div>
+        ))
+      )}
+    </section>
+  );
+}
+
+function ReservesCard({ pasture }: { pasture: PastureDeskView }) {
+  const reserve = pasture.reserve;
+  if (reserve === undefined) return null;
+  const rows: HerdLine[] = [
+    { label: 'Pasture acres', value: String(reserve.pastureAcres) },
+    { label: 'Estimated hay', value: `${reserve.estimatedHayKg} kg` },
+    {
+      label: 'Silage quality',
+      value: `${reserve.silageQualityScore}/100`,
+      tone:
+        reserve.silageQualityScore >= 70
+          ? 'success'
+          : reserve.silageQualityScore >= 45
+            ? 'warning'
+            : 'danger',
+    },
+  ];
+  return (
+    <section aria-label="Reserves" className="space-y-2">
+      <h4 className={H}>Reserves</h4>
+      <LineTable label="Reserves" rows={rows} />
+      <p className={`text-[11px] ${M}`}>
+        Pasture intake is debited before stored feed is topped up, so grazed
+        forage and reserves are never counted twice. Basis: {reserve.basis}.
+      </p>
+    </section>
+  );
+}
+
+function LeaseSheet({
+  leases,
+  acresPerAum,
+  leaseAction,
+  onOpenAction,
+}: {
+  leases: readonly PastureLeaseView[];
+  acresPerAum: number;
+  leaseAction: GameActionView | undefined;
+  onOpenAction: DeskProps['onOpenAction'];
+}) {
+  return (
+    <section aria-label="Lease sheet" className="space-y-2">
+      <div className="flex flex-wrap items-center gap-1.5">
+        <h4 className={`${H} mb-0`}>Lease sheet</h4>
+        {leaseAction === undefined ? null : (
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={!leaseAction.available}
+            title={leaseAction.reason ?? leaseAction.description}
+            onClick={() => onOpenAction(leaseAction.id, {})}
+          >
+            Lease pasture
+          </Button>
+        )}
+      </div>
+      <p className={`text-xs ${M}`}>
+        Lease by acres or by AUM - exactly one basis per agreement. 1 AUM ={' '}
+        {acresPerAum} acre{acresPerAum === 1 ? '' : 's'} of pasture at
+        sustainable stocking.
+      </p>
+      {leases.length === 0 ? (
+        <p className={`text-xs ${M}`}>
+          No grazing lease yet. Sign one to add pasture acres the herd can
+          rotate through.
+        </p>
+      ) : (
+        leases.map((lease) => {
+          const rows: HerdLine[] = [
+            { label: 'Acres', value: String(lease.acres) },
+            ...(lease.pastureFieldId === undefined
+              ? []
+              : [{ label: 'Field', value: lease.pastureFieldId }]),
+            { label: 'Annual rent', value: money(lease.annualRentCents) },
+            {
+              label: 'Rent per acre',
+              value: money(lease.annualRentCentsPerAcre),
+            },
+            ...(lease.animalUnitMonths === undefined
+              ? []
+              : [
+                  {
+                    label: 'Animal-unit months',
+                    value: String(lease.animalUnitMonths),
+                  },
+                ]),
+            ...(lease.rateCentsPerAum === undefined
+              ? []
+              : [
+                  {
+                    label: 'Rate per AUM',
+                    value: money(lease.rateCentsPerAum),
+                  },
+                ]),
+            {
+              label: 'Rent schedule',
+              value: lease.installments.map((day) => `day ${day}`).join(' + '),
+            },
+            {
+              label: 'Notice / renewal',
+              value: `day ${lease.noticeDay} / day ${lease.renewalDay}`,
+            },
+          ];
+          return (
+            <div key={lease.leaseId} className="space-y-1 rounded border p-2">
+              <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                <span className="font-mono">{lease.leaseId}</span>
+                <Badge variant="outline">
+                  {titleCase(lease.structure ?? 'lease')}
+                </Badge>
+                <Badge variant="secondary">
+                  {lease.basis === 'per_aum' ? 'Per AUM' : 'Per acre'}
+                </Badge>
+                {lease.terminated ? (
+                  <Badge variant="destructive">Terminated</Badge>
+                ) : null}
+              </div>
+              <LineTable label={`Lease ${lease.leaseId}`} rows={rows} />
+            </div>
+          );
+        })
+      )}
+    </section>
+  );
+}
+
+function PastureCard({
+  pasture,
+  actions,
+  onOpenAction,
+}: {
+  pasture: PastureDeskView | undefined;
+  actions: readonly GameActionView[];
+  onOpenAction: DeskProps['onOpenAction'];
+}) {
+  const leaseAction = actions.find(
+    (entry) => entry.toolName === 'lease_pasture',
+  );
+  const assignAction =
+    actions.find((entry) => entry.toolName === 'manage_pasture') ??
+    actions.find((entry) => entry.toolName === 'assign_pasture');
+  if (pasture === undefined) {
+    return (
+      <Card>
+        <CardContent className="space-y-2">
+          <CardTitle>Pasture</CardTitle>
+          <p className={`text-sm ${M}`}>
+            No pasture on the farm yet. Lease grazing acres, then assign them to
+            a field so the herd has something to rotate through.
+          </p>
+          <div className="flex flex-wrap gap-1">
+            {leaseAction === undefined ? null : (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={!leaseAction.available}
+                title={leaseAction.reason ?? leaseAction.description}
+                onClick={() => onOpenAction(leaseAction.id, {})}
+              >
+                Lease pasture
+              </Button>
+            )}
+            {assignAction === undefined ? null : (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={!assignAction.available}
+                title={assignAction.reason ?? assignAction.description}
+                onClick={() => onOpenAction(assignAction.id, {})}
+              >
+                {assignAction.label}
+              </Button>
+            )}
+          </div>
+        </CardContent>
+      </Card>
+    );
+  }
+  return (
+    <Card>
+      <CardContent className="space-y-3">
+        <div className="flex flex-wrap items-baseline gap-2">
+          <CardTitle>Pasture</CardTitle>
+          <Badge variant="secondary">
+            {pasture.paddocks.length} paddock
+            {pasture.paddocks.length === 1 ? '' : 's'}
+          </Badge>
+          <Badge variant="outline">{pasture.pastureAcres} acres</Badge>
+        </div>
+        <RotationBoard
+          paddocks={pasture.paddocks}
+          actions={actions}
+          onOpenAction={onOpenAction}
+        />
+        {pasture.truncated === true ? (
+          <p className={`text-[11px] ${M}`}>
+            Showing the first {pasture.paddocks.length} paddocks; the projection
+            is capped and repeats on the next turn.
+          </p>
+        ) : null}
+        <div className="grid gap-3 md:grid-cols-2">
+          <StockingCard
+            stocking={pasture.stocking}
+            pastureAcres={pasture.pastureAcres}
+            acresPerAum={pasture.acresPerAum}
+          />
+          <ReservesCard pasture={pasture} />
+        </div>
+        <LeaseSheet
+          leases={pasture.leases}
+          acresPerAum={pasture.acresPerAum}
+          leaseAction={leaseAction}
+          onOpenAction={onOpenAction}
+        />
+      </CardContent>
+    </Card>
+  );
+}
+
 export function AnimalsDesk({ context, actions, onOpenAction }: DeskProps) {
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<EntityRecordView | undefined>();
@@ -852,6 +2585,8 @@ export function AnimalsDesk({ context, actions, onOpenAction }: DeskProps) {
   const [herdPageId, setHerdPageId] = useState<string | undefined>();
   const tools = toolsOf(actions);
   const herds = herdsOf(context, tools);
+  const ponds = context.desks?.ponds ?? [];
+  const speciesChores = context.desks?.speciesChores;
   const herdList = herdChoices(context);
   const housingList = housingChoices(context);
   const herdProfiles: HerdSnapshot[] = context.herds.map((raw, index) => {
@@ -863,6 +2598,9 @@ export function AnimalsDesk({ context, actions, onOpenAction }: DeskProps) {
     return { ...(base ?? { id, flags: [] }), ...row, id };
   });
   const openHerd = herdProfiles.find((herd) => herd.id === herdPageId);
+  const welfareByHerd = new Map(
+    herdProfiles.map((profile) => [profile.id, welfareReadout(profile)]),
+  );
   const head = herds.reduce((sum, h) => sum + h.head, 0);
   const species = new Set(herds.map((h) => h.species)).size;
   const capacity = context.housings.map(asRecord).reduce((sum, row) => {
@@ -870,6 +2608,9 @@ export function AnimalsDesk({ context, actions, onOpenAction }: DeskProps) {
     return sum + (typeof v === 'number' ? v : 0);
   }, 0);
   const care = herds.filter((h) => h.care).length;
+  const careByHerd = new Map(
+    herdCareRows(context.desks?.readiness).map((row) => [row.herdId, row]),
+  );
   const chips = [
     ['Herds', herds.length],
     ['Total head', head],
@@ -927,6 +2668,14 @@ export function AnimalsDesk({ context, actions, onOpenAction }: DeskProps) {
         </div>
       )}
 
+      {context.desks?.herdWork === undefined ? null : (
+        <HerdWorkCard
+          work={context.desks.herdWork}
+          actions={tools}
+          onOpenAction={onOpenAction}
+        />
+      )}
+
       <div className="grid gap-4 lg:grid-cols-2">
         <Card>
           <CardContent className="space-y-3">
@@ -946,11 +2695,71 @@ export function AnimalsDesk({ context, actions, onOpenAction }: DeskProps) {
                       <span className="font-mono">{herd.id}</span>
                       <Badge variant="outline">{titleCase(herd.species)}</Badge>
                       <Badge variant="secondary">{herd.head} head</Badge>
+                      {(() => {
+                        const welfare = welfareByHerd.get(herd.id);
+                        if (welfare?.band === undefined) return null;
+                        return (
+                          <Badge
+                            variant={
+                              welfare.band === 'poor' ||
+                              welfare.band === 'cruel'
+                                ? 'destructive'
+                                : 'outline'
+                            }
+                          >
+                            Welfare {welfare.band}
+                            {welfare.score === undefined
+                              ? ''
+                              : ` ${welfare.score}`}
+                            {welfare.premiumMultiplier === undefined
+                              ? ''
+                              : ` · ×${welfare.premiumMultiplier.toFixed(2)}`}
+                          </Badge>
+                        );
+                      })()}
                       {herd.care ? (
                         <Badge variant="destructive">Care</Badge>
                       ) : null}
+                      {herd.ration === undefined ||
+                      herd.ration.complete ? null : (
+                        <Badge variant="destructive">
+                          Ration incomplete
+                          {herd.ration.missing.length === 0
+                            ? ''
+                            : `: ${herd.ration.missing.join(', ')}`}
+                        </Badge>
+                      )}
                     </div>
                     <p className={`text-xs ${M}`}>Housing: {herd.housing}</p>
+                    {(() => {
+                      const careRow = careByHerd.get(herd.id);
+                      return careRow === undefined ? null : (
+                        <CareDueCard row={careRow} />
+                      );
+                    })()}
+                    {(() => {
+                      const welfare = welfareByHerd.get(herd.id);
+                      if (welfare === undefined) return null;
+                      return (
+                        <>
+                          {welfare.components.length === 0 ? null : (
+                            <p className={`text-[11px] ${M}`}>
+                              Welfare parts:{' '}
+                              {welfare.components
+                                .map(
+                                  (part) => `${part.label} ${part.value}`,
+                                )
+                                .join(' · ')}
+                            </p>
+                          )}
+                          {welfare.issues.length === 0 ? null : (
+                            <p className="text-[11px] text-warning">
+                              Welfare concerns: {welfare.issues.join(', ')}
+                            </p>
+                          )}
+                        </>
+                      );
+                    })()}
                     {herd.saleBlock === undefined ? null : (
                       <p className="flex flex-wrap items-center gap-1.5 text-xs text-destructive">
                         <Badge variant="destructive">Sale blocked</Badge>
@@ -1034,6 +2843,28 @@ export function AnimalsDesk({ context, actions, onOpenAction }: DeskProps) {
         </Card>
       </div>
 
+      <PastureCard
+        pasture={context.desks?.pasture}
+        actions={actions}
+        onOpenAction={onOpenAction}
+      />
+
+      {speciesChores === undefined ? null : (
+        <SpeciesChores
+          chores={speciesChores}
+          actions={actions}
+          onOpenAction={onOpenAction}
+        />
+      )}
+
+      {ponds.length === 0 ? null : (
+        <PondCard
+          ponds={ponds}
+          actions={actions}
+          onOpenAction={onOpenAction}
+        />
+      )}
+
       {openHerd === undefined ? null : (
         <HerdPage
           key={openHerd.id}
@@ -1042,6 +2873,12 @@ export function AnimalsDesk({ context, actions, onOpenAction }: DeskProps) {
           records={context.records}
           alerts={context.alerts}
           currentDay={context.session.day}
+          currentYearIndex={context.calendar?.yearIndex}
+          parlour={context.parlourCrew?.find(
+            (row) => row.herdId === openHerd.id,
+          )}
+          actions={actions}
+          onOpenAction={onOpenAction}
           onClose={() => setHerdPageId(undefined)}
         />
       )}

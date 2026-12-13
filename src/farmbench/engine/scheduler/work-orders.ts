@@ -1677,7 +1677,7 @@ export function longestWaitingQueued(
   return longest;
 }
 
-const STARVATION_WAIT_TICKS = 40;
+export const STARVATION_WAIT_TICKS = 40;
 
 /**
  * Selects the next queued order for live dispatch.

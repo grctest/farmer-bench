@@ -2,6 +2,7 @@ import type { BatchCall, ToolView, TurnContext } from '@/api/types.ts';
 
 export type GameVerb =
   | 'crops'
+  | 'forage'
   | 'animals'
   | 'people'
   | 'market'
@@ -62,6 +63,8 @@ export interface GameActionView extends GameActionDefinition {
   readonly reason?: string;
   readonly targets: readonly GameTarget[];
   readonly inputs: readonly GameInput[];
+  /** False when the tool refuses a dry run, so Review cannot promise a preview. */
+  readonly acceptsDryRun?: boolean;
 }
 
 export interface GameChoice {

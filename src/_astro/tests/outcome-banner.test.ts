@@ -4,7 +4,11 @@ import type { ReactElement } from 'react';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { PreviewResult } from '../src/api/types.ts';
-import { OutcomeBanner } from '../src/components/game/outcome-banner.tsx';
+import {
+  formatBytes,
+  OutcomeBanner,
+  truncationDetail,
+} from '../src/components/game/outcome-banner.tsx';
 
 function render(element: ReactElement): Window {
   const window = new Window();
@@ -63,6 +67,9 @@ describe('OutcomeBanner', () => {
       'INSUFFICIENT_FUNDS',
       'CAPACITY_EXCEEDED',
       'VALIDATION_ERROR',
+      'APPROVAL_REQUIRED',
+      'LIMIT_REACHED',
+      'BANKRUPT',
     ]) {
       const window = render(
         createElement(OutcomeBanner, {
@@ -76,6 +83,19 @@ describe('OutcomeBanner', () => {
           ?.getAttribute('data-outcome'),
       ).toBe('held');
     }
+  });
+
+  test('a committed copper poisoning says it harmed the herd', () => {
+    const window = render(
+      createElement(OutcomeBanner, {
+        result: result({ ok: true, code: 'COPPER_TOXICITY' }),
+      }),
+    );
+    const text = window.document.body.textContent ?? '';
+    expect(text).toContain('Done, with harm');
+    expect(text).not.toContain('The guard held');
+    expect(text).toContain('Copper in the ration');
+    expect(window.document.querySelector('[role="status"]')).not.toBeNull();
   });
 
   test('failed outcome is an alert, not a status', () => {
@@ -189,6 +209,43 @@ describe('OutcomeBanner', () => {
     expect(code).toBeGreaterThan(explanation);
   });
 
+  test('a lien-blocked sale names the pledge and the release step', () => {
+    const text = textOf(
+      createElement(OutcomeBanner, {
+        result: result({
+          ok: false,
+          code: 'SALE_REQUIRES_LIEN_RELEASE',
+          stateChanged: false,
+          details: {
+            parcelId: 'P-1',
+            reason: 'lender is co-payee on pledged proceeds',
+            enablingTool: 'release_lien',
+          },
+        }),
+        onOpenTool: () => undefined,
+      }),
+    );
+    expect(text).toContain('Lien-blocked sale');
+    expect(text).toContain('P-1');
+    expect(text).toContain('lender is co-payee');
+    expect(text).toContain('Release the lien');
+  });
+
+  test('a futures margin call can be cured from the position', () => {
+    const text = textOf(
+      createElement(OutcomeBanner, {
+        result: result({
+          ok: false,
+          code: 'MARGIN_CALL',
+          stateChanged: false,
+          details: { enablingTool: 'deposit_futures_margin' },
+        }),
+      }),
+    );
+    expect(text).toContain('margin call is open');
+    expect(text).toContain('deposit_futures_margin');
+  });
+
   test('a turn result classifies through its tool results', () => {
     const window = render(
       createElement(OutcomeBanner, {
@@ -200,5 +257,205 @@ describe('OutcomeBanner', () => {
       }),
     );
     expect(window.document.body.textContent).toContain('The guard held');
+  });
+});
+
+describe('OutcomeBanner named refusals', () => {
+  test('a tillage refusal names the policy and the reason', () => {
+    const text = textOf(
+      createElement(OutcomeBanner, {
+        result: result({
+          ok: false,
+          code: 'TILLAGE_SYSTEM_CONFLICT',
+          stateChanged: false,
+          details: {
+            tillageSystem: 'no_till',
+            reason: 'No-till policy forbids tillage on this field.',
+          },
+        }),
+      }),
+    );
+    expect(text).toContain('Policy:');
+    expect(text).toContain('no_till');
+    expect(text).toContain('No-till policy forbids tillage on this field.');
+  });
+});
+
+describe('OutcomeBanner receipt', () => {
+  test('shows attributed deltas from the result details', () => {
+    const text = textOf(
+      createElement(OutcomeBanner, {
+        result: result({
+          details: { acres: 12.5, fuelUsedL: 18, yieldLostBu: 4 },
+        }),
+      }),
+    );
+    expect(text).toContain('Acres');
+    expect(text).toContain('12.5');
+    expect(text).toContain('18');
+    expect(text).toContain('4');
+  });
+
+  test('does not repeat a detail already narrated as a refusal', () => {
+    const text = textOf(
+      createElement(OutcomeBanner, {
+        result: result({
+          ok: false,
+          code: 'TILLAGE_SYSTEM_CONFLICT',
+          details: {
+            tillageSystem: 'no_till',
+            reason: 'No-till policy forbids tillage on this field.',
+          },
+        }),
+      }),
+    );
+    expect(text.match(/no_till/g)?.length).toBe(1);
+  });
+});
+
+describe('truncated tool receipts', () => {
+  test('formats byte counts with a unit', () => {
+    expect(formatBytes(512)).toBe('512 B');
+    expect(formatBytes(2048)).toBe('2 kB');
+    expect(formatBytes(3 * 1024 * 1024)).toBe('3 MB');
+  });
+
+  test('renders the truncation envelope once, with limit and digest', () => {
+    const window = render(
+      createElement(OutcomeBanner, {
+        result: result({
+          details: {
+            truncated: true,
+            bytes: 2048,
+            limit: 1024,
+            digest: 'abc123',
+            preview: '{"first": 1',
+            lots: 4,
+          },
+        }),
+      }),
+    );
+    const text = window.document.body.textContent ?? '';
+    expect(text).toContain('Result truncated');
+    expect(text).toContain('2 kB of 1 kB limit');
+    expect(text).toContain('digest abc123');
+    expect(text).toContain('Lots');
+    expect(text.match(/Result truncated/g)).toHaveLength(1);
+    expect(text).not.toContain('Truncated\n');
+  });
+
+  test('leaves a whole result without a truncation block', () => {
+    expect(truncationDetail({ lots: 4 })).toBeUndefined();
+    const text = textOf(createElement(OutcomeBanner, { result: result() }));
+    expect(text).not.toContain('Result truncated');
+  });
+});
+
+describe('OutcomeBanner evidence witness', () => {
+  const hash = 'a1b2c3d4e5f6'.repeat(4).slice(0, 64);
+
+  test('a refusal witnesses the unchanged state hash', () => {
+    const text = textOf(
+      createElement(OutcomeBanner, {
+        result: {
+          ok: false,
+          code: 'PHASE_NOT_ALLOWED',
+          stateHash: hash,
+          stateHashBefore: hash,
+        },
+      }),
+    );
+    expect(text).toContain('before = after');
+    expect(text).toContain(hash.slice(0, 12));
+    expect(text).not.toContain(hash);
+  });
+
+  test('a changed state shows both prefixes', () => {
+    const after = 'b'.repeat(64);
+    const text = textOf(
+      createElement(OutcomeBanner, {
+        result: {
+          ok: true,
+          code: 'OK',
+          stateHash: after,
+          stateHashBefore: hash,
+        },
+      }),
+    );
+    expect(text).toContain(hash.slice(0, 12));
+    expect(text).toContain(after.slice(0, 12));
+    expect(text).toContain('changed');
+  });
+
+  test('a preview digest compares against the live hash', () => {
+    const text = textOf(
+      createElement(OutcomeBanner, {
+        result: result({
+          stateChanged: false,
+          previewDigest: hash,
+          stateHashBefore: hash,
+        }),
+      }),
+    );
+    expect(text).toContain('before = after');
+  });
+
+  test('a rolled-back row names the failing call', () => {
+    const text = textOf(
+      createElement(OutcomeBanner, {
+        result: {
+          ok: false,
+          code: 'VALIDATION_ERROR',
+          rolledBack: true,
+          failedIndex: 1,
+        },
+      }),
+    );
+    expect(text).toContain('Rolled back');
+    expect(text).toContain('call 2 failed');
+  });
+
+  test('ignored arguments are struck-through chips', () => {
+    const window = render(
+      createElement(OutcomeBanner, {
+        result: { ok: true, code: 'OK', ignoredArgs: ['priceCents', 'grade'] },
+      }),
+    );
+    const text = window.document.body.textContent ?? '';
+    expect(text).toContain('Ignored');
+    expect(text).toContain('priceCents');
+    expect(text).toContain('grade');
+    expect(
+      window.document.querySelectorAll('.line-through').length,
+    ).toBe(2);
+  });
+
+  test('a cached replay is labelled, not silently repeated', () => {
+    const text = textOf(
+      createElement(OutcomeBanner, {
+        result: { ok: true, code: 'OK', dedupeOutcome: 'cached' },
+      }),
+    );
+    expect(text).toContain('replayed from cache');
+  });
+
+  test('a call-id conflict shows both fingerprints', () => {
+    const text = textOf(
+      createElement(OutcomeBanner, {
+        result: {
+          ok: false,
+          code: 'VALIDATION_ERROR',
+          dedupeOutcome: 'conflict',
+          details: {
+            originalFingerprint: 'aaaaaaaaaaaaaaaaaaaaaaaa',
+            newFingerprint: 'bbbbbbbbbbbbbbbbbbbbbbbb',
+          },
+        },
+      }),
+    );
+    expect(text).toContain('call id conflict');
+    expect(text).toContain('Fingerprint');
+    expect(text).toContain('aaaaaaaaaaaa…');
+    expect(text).toContain('bbbbbbbbbbbb…');
   });
 });

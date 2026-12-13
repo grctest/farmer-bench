@@ -142,7 +142,7 @@ import {
 import { hasValidArgShape, validateToolArgs } from './tool-validation.ts';
 
 /** Session phase. */
-function sessionPhase(session: ToolSession): SessionPhase {
+export function sessionPhase(session: ToolSession): SessionPhase {
   return session.reflectionPhase ? 'reflection' : session.run.state.clock.phase;
 }
 
@@ -293,6 +293,8 @@ export interface ToolSession {
   idempotency: Map<string, ToolEnvelope>;
   failureCounts: Map<string, number>;
   lockedCalls: Set<string>;
+  /** Argument fingerprint per caller-supplied call id, for conflict detection. */
+  callIdFingerprints: Map<string, string>;
   /** Current-day agent interactions; never persisted and never future-dated. */
   transcript: TranscriptObservation[];
   /** Unexpected handler faults recorded for attempt-level failure classification. */
@@ -323,6 +325,12 @@ interface ToolEnvelopeBase {
   readonly code: ToolResultCode;
   readonly stateHash: string;
   readonly navCents: number;
+  /** State hash before the call, present only when the call left it unchanged. */
+  readonly stateHashBefore?: string;
+  /** NAV before the call, present only when the call left the state unchanged. */
+  readonly navCentsBefore?: number;
+  /** Batch dedupe outcome: fresh execution, cached replay or call-id conflict. */
+  readonly dedupe?: 'fresh' | 'cached' | 'conflict';
   readonly roundsUsed: number;
   readonly roundsLeft: number;
   readonly phaseClosing: boolean;
@@ -468,6 +476,7 @@ export function createSession(
     idempotency: new Map(),
     failureCounts: new Map(),
     lockedCalls: new Set(),
+    callIdFingerprints: new Map(),
     transcript: [],
     harnessErrors: [],
     persistedTranscriptLength: 0,
@@ -804,6 +813,7 @@ function closePhaseAtRoundLimit(
   session.failureCounts.clear();
   session.lockedCalls.clear();
   session.idempotency.clear();
+  session.callIdFingerprints.clear();
 
   const workOrders = workOrderDiagnostics(transitionedRun.state);
   return {
@@ -945,8 +955,36 @@ export function invokeTool(
   );
 }
 
-/** Invoke tool internal. */
+/**
+ * Invokes one call and witnesses the pre-call hash when the call left the
+ * state untouched, so a refusal can prove "state before = after" on the wire.
+ * A changed (or replayed-against-a-newer-state) result keeps only its hash.
+ */
 async function invokeToolInternal(
+  session: ToolSession,
+  name: string,
+  args: unknown,
+  callId: string | undefined,
+  countRound: boolean,
+): Promise<ToolEnvelope> {
+  const before = snapshotCached(session);
+  const result = await invokeToolDispatch(
+    session,
+    name,
+    args,
+    callId,
+    countRound,
+  );
+  if (result.stateHash !== before.stateHash) return result;
+  return {
+    ...result,
+    stateHashBefore: before.stateHash,
+    navCentsBefore: before.navCents,
+  };
+}
+
+/** Invoke tool internal. */
+async function invokeToolDispatch(
   session: ToolSession,
   name: string,
   args: unknown,
@@ -960,6 +998,33 @@ async function invokeToolInternal(
       { reason: `callId exceeds ${MAX_CALL_ID_CHARS} characters` },
       { chargeRound: countRound },
     );
+  }
+  if (callId !== undefined) {
+    const fingerprint = canonicalHash({
+      name,
+      args: stripUndefinedValues(args ?? null),
+    });
+    const original = session.callIdFingerprints.get(callId);
+    if (original !== undefined && original !== fingerprint) {
+      return {
+        ...rejectedToolEnvelope(
+          session,
+          'VALIDATION_ERROR',
+          {
+            reason: 'CALL_ID_CONFLICT',
+            message:
+              'This call id was already used with different arguments; nothing ran.',
+            originalFingerprint: original,
+            newFingerprint: fingerprint,
+          },
+          { chargeRound: false },
+        ),
+        dedupe: 'conflict',
+      };
+    }
+    if (original === undefined) {
+      session.callIdFingerprints.set(callId, fingerprint);
+    }
   }
   const cacheKey = idempotencyKey(session, name, args, callId);
   const cached = session.idempotency.get(cacheKey);
@@ -1426,6 +1491,7 @@ export function invokeToolCore(
     session.failureCounts.clear();
     session.lockedCalls.clear();
     session.idempotency.clear();
+    session.callIdFingerprints.clear();
     const result = envelope(session, true, 'OK', {
       phase: session.run.state.clock.phase,
       day: session.run.state.clock.day,
@@ -1575,6 +1641,7 @@ export function invokeToolCore(
       session.failureCounts.clear();
       session.lockedCalls.clear();
       session.idempotency.clear();
+      session.callIdFingerprints.clear();
       const toolData = asRecord(result.data);
       data = {
         ...toolData,
@@ -1601,6 +1668,7 @@ export function invokeToolCore(
       session.failureCounts.clear();
       session.lockedCalls.clear();
       session.idempotency.clear();
+      session.callIdFingerprints.clear();
     }
   } else if (countRound && !(rejectionRead && phase === 'reflection')) {
     chargeSessionRound(session);
@@ -1773,24 +1841,29 @@ export async function invokeBatch(
       !result.ok && !(calls.length === 1 && result.code === 'CERT_EXAM_FAILED'),
   );
   const restored = failedIndex === -1 ? undefined : snapshotCached(session);
+  const seenKeys = new Set<string>();
   return results.map((result, index) => {
     const call = calls[index];
     if (call === undefined) return result;
-    if (preCached[index] === true) return result;
     const cacheKey = idempotencyKey(
       snapshot,
       call.name,
       call.args,
       call.callId,
     );
+    const replayed = preCached[index] === true || seenKeys.has(cacheKey);
+    seenKeys.add(cacheKey);
+    if (replayed) return { ...result, dedupe: 'cached' };
     const updated =
       phaseClosed === undefined
         ? withCurrentRoundMetadata(result, session)
         : envelopeAfterBudgetClosure(session, result, phaseClosed);
     if (failedIndex === -1) {
       session.idempotency.set(cacheKey, updated);
-      return updated;
+      return { ...updated, dedupe: updated.dedupe ?? 'fresh' };
     }
+    // Every row of a failed batch is witnessed against the restored state, so
+    // the ticket can prove the batch left no net change.
     const corrected =
       restored === undefined
         ? updated
@@ -1798,13 +1871,18 @@ export async function invokeBatch(
             ...updated,
             stateHash: restored.stateHash,
             navCents: restored.navCents,
+            stateHashBefore: restored.stateHash,
+            navCentsBefore: restored.navCents,
           };
-    if (index >= failedIndex) return corrected;
+    if (index >= failedIndex) {
+      return { ...corrected, dedupe: corrected.dedupe ?? 'fresh' };
+    }
     return {
       ...corrected,
       ok: false,
       status: 'rejected' as const,
       code: 'VALIDATION_ERROR' as const,
+      dedupe: 'fresh' as const,
       data: {
         ...asRecord(corrected.data),
         reason: 'ROLLED_BACK',

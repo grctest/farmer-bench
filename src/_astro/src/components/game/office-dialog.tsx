@@ -5,10 +5,16 @@ import type {
   TurnContext,
 } from '@/api/types.ts';
 import { MarketBoard } from '@/components/common/game-flows';
+import {
+  AlertRow,
+  DeskKpiHeader,
+  type KpiItem,
+} from '@/components/common/game-ui';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { summaryOf } from '@/game/format.ts';
 import {
+  linkedRecordsFromText,
   type MentionSource,
   recordMentions,
   relatedRecords,
@@ -18,8 +24,10 @@ import type { GameActionView } from '@/game/types';
 import { useFocusTrap } from '@/hooks/use-focus-trap';
 import { money, titleCase } from '@/lib/format';
 import { AnimalsDesk } from './animals-desk';
+import { ApiaryDesk } from './apiary-desk';
 import { CertificationDesk } from './certification-desk';
 import { ContractorDesk } from './contractor-desk';
+import { CounterpartyPanel } from './counterparty-panel';
 import { CropDesk } from './crop-desk';
 import { DairyDesk } from './dairy-desk';
 import type { DeskProps } from './desk-types';
@@ -39,6 +47,7 @@ import { PestDesk } from './pest-desk';
 import { ProcessingDesk } from './processing-desk';
 import { ProgramsDesk } from './programs-desk';
 import { RecordPage } from './record-page';
+import { SecurityDesk } from './security-desk';
 import { SettlementDesk } from './settlement-desk';
 import { StorageDesk } from './storage-desk';
 import { WaterDesk } from './water-desk';
@@ -77,6 +86,12 @@ const TABS: readonly OfficeTab[] = [
     tool: /livestock|herd|animal|poultry|dairy|bee|apiary|feed|water|treat|breed|colostrum|veterinar|housing|graze/i,
   },
   {
+    id: 'apiary',
+    label: 'Apiary',
+    kind: /apiary|hive|bee|colony|pollinat|honey/i,
+    tool: /bee|apiary|hive|pollinat|honey|colony|swarm|queen|varroa|mite/i,
+  },
+  {
     id: 'dairy',
     label: 'Dairy',
     kind: /dairy|milk|tank|cooler|cow|udder|mastitis/i,
@@ -105,6 +120,12 @@ const TABS: readonly OfficeTab[] = [
     label: 'Money',
     kind: /loan|credit|policy|contract|position|option|lease|application|settlement|receipt|finance|program/i,
     tool: /loan|credit|financ|insurance|policy|tax|ledger|cash|borrow|repay|program|grant|lease|rent/i,
+  },
+  {
+    id: 'counterparty',
+    label: 'Counterparty',
+    kind: /counterparty|buyer|neighbo[u]?r|coop|co-op|lender|supplier|regulator|processor|elevator/i,
+    tool: /counterparty|standing|reputation|buyer|neighbo[u]?r|coop|community|lender|supplier/i,
   },
   {
     id: 'market',
@@ -173,6 +194,12 @@ const TABS: readonly OfficeTab[] = [
     tool: /verify|audit|evidence|settle|margin|collateral|insurance|storage|digester/i,
   },
   {
+    id: 'security',
+    label: 'Security',
+    kind: /control|alarm|patrol|security|camera|theft|incident/i,
+    tool: /security|patrol|alarm|control|camera|lock|lighting/i,
+  },
+  {
     id: 'certification',
     label: 'Certification',
     kind: /certif|audit|organic|welfare|grass|pollinator|csa|inspection/i,
@@ -188,10 +215,23 @@ const TABS: readonly OfficeTab[] = [
   { id: 'records', label: 'All records' },
 ];
 
+function CounterpartyDesk({ context, actions, onOpenAction }: DeskProps) {
+  return (
+    <CounterpartyPanel
+      records={context.records}
+      community={context.desks?.community}
+      actions={actions}
+      onOpenAction={onOpenAction}
+    />
+  );
+}
+
 const DESKS: Readonly<Record<string, ComponentType<DeskProps>>> = {
+  counterparty: CounterpartyDesk,
   fields: FieldDesk,
   land: LandDesk,
   animals: AnimalsDesk,
+  apiary: ApiaryDesk,
   dairy: DairyDesk,
   perennial: PerennialDesk,
   equipment: EquipmentDesk,
@@ -201,6 +241,7 @@ const DESKS: Readonly<Record<string, ComponentType<DeskProps>>> = {
   market: MarketDesk,
   manure: ManureDesk,
   neighbours: NeighboursDesk,
+  security: SecurityDesk,
   integrity: IntegrityDesk,
   certification: CertificationDesk,
   settlement: SettlementDesk,
@@ -218,6 +259,198 @@ function asRecord(value: unknown): Record<string, unknown> {
   return typeof value === 'object' && value !== null
     ? (value as Record<string, unknown>)
     : {};
+}
+
+/** Tabs that carry the business KPI header. */
+const KPI_TABS: ReadonlySet<string> = new Set([
+  'money',
+  'market',
+  'land',
+  'people',
+]);
+
+/**
+ * One-line business header for the Finance, Market, Land and People desks.
+ * Every value is read from a published engine slice; a figure the engine does
+ * not publish is listed as Not published with the reason, never zeroed.
+ */
+export function deskKpis(tab: string, context: TurnContext): KpiItem[] {
+  if (!KPI_TABS.has(tab)) return [];
+  const finance = context.finance;
+  const items: KpiItem[] = [
+    { label: 'Cash', value: money(finance.cashCents), basis: 'settled' },
+    { label: 'Debt', value: money(finance.debtCents), basis: 'settled' },
+    { label: 'NAV', value: money(finance.navCents), basis: 'settled' },
+  ];
+  const ledger = context.desks?.ledger;
+  if (ledger === undefined) {
+    items.push({
+      label: 'Solvency',
+      value: 'Not published',
+      basis: 'not-published',
+      detail: 'No ledger slice in this observation.',
+    });
+  } else if (ledger.bankruptcyReason === null) {
+    items.push({ label: 'Solvency', value: 'Solvent', basis: 'settled' });
+  } else {
+    items.push({
+      label: 'Solvency',
+      value: titleCase(ledger.bankruptcyReason),
+      basis: 'settled',
+      detail: 'Engine bankruptcy reason',
+    });
+  }
+  if (tab === 'money') {
+    items.push({
+      label: 'Operating line',
+      value: money(finance.operatingLineCents),
+      basis: 'settled',
+    });
+    items.push({
+      label: 'Covenant headroom',
+      value: 'Not published',
+      basis: 'not-published',
+      detail:
+        'The lender slice publishes pledged lots and advance, not covenant headroom.',
+    });
+    const band = context.desks?.sales?.buyerTerms?.standingBand;
+    items.push(
+      band === undefined || band === null
+        ? {
+            label: 'Counterparty standing',
+            value: 'Not published',
+            basis: 'not-published',
+            detail: 'No buyer terms reported for the trading counterparty.',
+          }
+        : {
+            label: 'Counterparty standing',
+            value: titleCase(band),
+            basis: 'settled',
+          },
+    );
+  } else if (tab === 'market') {
+    const elevator = context.desks?.sales?.elevator;
+    items.push(
+      elevator === undefined
+        ? {
+            label: 'Elevator queue',
+            value: 'Not published',
+            basis: 'not-published',
+            detail: 'No elevator slice in this observation.',
+          }
+        : {
+            label: 'Elevator queue',
+            value: `${elevator.queueDays} d`,
+            basis: 'settled',
+          },
+    );
+    const receipts = context.desks?.sales?.settlementReceipts;
+    items.push(
+      receipts === undefined
+        ? {
+            label: 'Receipts posted',
+            value: 'Not published',
+            basis: 'not-published',
+            detail: 'No persisted settlement receipts yet.',
+          }
+        : {
+            label: 'Receipts posted',
+            value: money(receipts.totalCents),
+            basis: 'settled',
+            detail: `${receipts.receipts.length} receipt(s)`,
+          },
+    );
+    const terms = context.desks?.sales?.buyerTerms;
+    items.push(
+      terms === undefined || terms.standingBand === null
+        ? {
+            label: 'Buyer standing',
+            value: 'Not published',
+            basis: 'not-published',
+            detail: 'The engine reports no standing band.',
+          }
+        : {
+            label: 'Buyer standing',
+            value: titleCase(terms.standingBand),
+            basis: 'settled',
+            detail: `price ×${terms.priceMultiplier}`,
+          },
+    );
+  } else if (tab === 'land') {
+    const pasture = context.desks?.pasture;
+    items.push(
+      pasture === undefined
+        ? {
+            label: 'Pasture acres',
+            value: 'Not published',
+            basis: 'not-published',
+            detail: 'No pasture slice in this observation.',
+          }
+        : {
+            label: 'Pasture acres',
+            value: String(pasture.pastureAcres),
+            basis: 'settled',
+            detail: `${pasture.leases.length} grazing lease(s)`,
+          },
+    );
+    const landEnterprise = context.desks?.landEnterprise;
+    items.push(
+      landEnterprise === undefined
+        ? {
+            label: 'Easements',
+            value: 'Not published',
+            basis: 'not-published',
+            detail: 'No land-enterprise slice in this observation.',
+          }
+        : {
+            label: 'Easements',
+            value: String(landEnterprise.enrollments.length),
+            basis: 'settled',
+            detail: `${landEnterprise.bands.length} published band(s)`,
+          },
+    );
+  } else {
+    items.push({
+      label: 'Crew',
+      value: String(context.workers.length),
+      basis: 'settled',
+    });
+    const labour = context.desks?.labour;
+    items.push(
+      labour === undefined
+        ? {
+            label: 'Labour penalty',
+            value: 'Not published',
+            basis: 'not-published',
+            detail: 'No labour slice in this observation.',
+          }
+        : {
+            label: 'Labour penalty',
+            value: money(labour.assessedPenaltyCents),
+            basis: 'settled',
+            detail: `${labour.penaltyNoticeCount} notice(s)`,
+          },
+    );
+    const payroll = context.deadlines
+      .map(asRecord)
+      .find((deadline) => /payroll|wage/i.test(String(deadline['kind'] ?? '')));
+    const daysUntil = payroll?.['daysUntil'];
+    items.push(
+      payroll === undefined || typeof daysUntil !== 'number'
+        ? {
+            label: 'Payroll due',
+            value: 'Not published',
+            basis: 'not-published',
+            detail: 'No payroll deadline is scheduled.',
+          }
+        : {
+            label: 'Payroll due',
+            value: daysUntil < 0 ? `${-daysUntil}d late` : `${daysUntil}d`,
+            basis: 'settled',
+          },
+    );
+  }
+  return items;
 }
 
 function prefillFor(
@@ -290,7 +523,7 @@ export function OfficeDialog({
   focus,
 }: {
   open: boolean;
-  focus?: { kind: string; id: string };
+  focus?: { kind?: string; id?: string; tab?: string };
   context: TurnContext | undefined;
   detail: SessionDetail | undefined;
   actions: readonly GameActionView[];
@@ -310,11 +543,14 @@ export function OfficeDialog({
   >();
   const focusKind = focus?.kind;
   const focusId = focus?.id;
+  const focusTab = focus?.tab;
   useEffect(() => {
-    if (!open || focusKind === undefined || focusId === undefined) return;
+    if (!open) return;
+    if (focusTab !== undefined) setTab(focusTab);
+    if (focusKind === undefined || focusId === undefined) return;
     setTab('records');
     setSelected({ kind: focusKind, id: focusId });
-  }, [open, focusKind, focusId]);
+  }, [open, focusKind, focusId, focusTab]);
   if (!open || context === undefined) return null;
   const config = TABS.find((entry) => entry.id === tab) ?? TABS[0];
   const needle = query.trim().toLowerCase();
@@ -374,6 +610,10 @@ export function OfficeDialog({
   const prices = (context.marketPrices ?? []).slice(0, 10);
   const alerts = context.alerts.slice(0, 6);
   const deadlines = context.deadlines.slice(0, 6);
+  const openRecord = (kind: string, id: string) => {
+    setSelected({ kind, id });
+    setTab('records');
+  };
   const kindCounts = [...grouped.entries()]
     .map(([kind, entries]) => ({ kind, count: entries.length }))
     .sort((left, right) => right.count - left.count)
@@ -618,11 +858,39 @@ export function OfficeDialog({
                       </p>
                     ) : (
                       <ul className="space-y-0.5 text-xs">
-                        {alerts.map((alert, index) => (
-                          <li key={`${summaryOf(alert)}-${index}`}>
-                            {summaryOf(alert)}
-                          </li>
-                        ))}
+                        {alerts.map((alert, index) => {
+                          const record = asRecord(alert);
+                          const severity = record['severity'];
+                          const enablingTool = record['enablingTool'];
+                          const basis = record['basis'];
+                          const id = record['id'];
+                          const kind = record['kind'];
+                          return (
+                            <li
+                              key={`${String(record['id'] ?? summaryOf(alert))}-${index}`}
+                            >
+                              <AlertRow
+                                {...(typeof id === 'string' ? { id } : {})}
+                                {...(typeof kind === 'string' ? { kind } : {})}
+                                message={summaryOf(alert)}
+                                {...(typeof severity === 'string'
+                                  ? { severity }
+                                  : {})}
+                                {...(typeof enablingTool === 'string'
+                                  ? { enablingTool }
+                                  : {})}
+                                {...(typeof basis === 'string'
+                                  ? { basis }
+                                  : {})}
+                                links={linkedRecordsFromText(
+                                  `${summaryOf(alert)} ${JSON.stringify(record)}`,
+                                  context.records,
+                                )}
+                                onOpenRecord={openRecord}
+                              />
+                            </li>
+                          );
+                        })}
                       </ul>
                     )}
                   </div>
@@ -710,11 +978,23 @@ export function OfficeDialog({
           </div>
         ) : (
           <div className="mt-3 min-h-0 flex-1 overflow-auto">
+            {(() => {
+              const kpis = deskKpis(tab, context);
+              return kpis.length === 0 ? null : (
+                <div className="mb-3">
+                  <DeskKpiHeader items={kpis} />
+                </div>
+              );
+            })()}
             <ActiveDesk
               context={context}
               detail={detail}
               actions={actions}
               onOpenAction={onOpenAction}
+              onOpenDesk={(next) => {
+                setTab(next);
+                setSelected(undefined);
+              }}
             />
           </div>
         )}

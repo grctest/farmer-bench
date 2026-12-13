@@ -303,6 +303,11 @@ export function ContractorDesk({ context, actions, onOpenAction }: DeskProps) {
                   {name} {count > 0 && <span className={MUTED}>({count})</span>}
                 </p>
                 <p className={`text-[11px] ${MUTED}`}>{blurb}</p>
+                {/recorded[- ]only/i.test(hire?.description ?? '') ? (
+                  <p className="text-[11px] text-warning">
+                    Records the hire - move the grain yourself after booking.
+                  </p>
+                ) : null}
               </div>
               <Button
                 size="xs"
@@ -405,7 +410,13 @@ export function ContractorDesk({ context, actions, onOpenAction }: DeskProps) {
                         Starts
                       </th>
                       <th scope="col" className="py-1 text-right font-medium">
+                        Base rate
+                      </th>
+                      <th scope="col" className="py-1 text-right font-medium">
                         Rate / acre
+                      </th>
+                      <th scope="col" className="py-1 text-right font-medium">
+                        Booked
                       </th>
                       <th scope="col" className="py-1 text-right font-medium">
                         Capacity left
@@ -419,6 +430,7 @@ export function ContractorDesk({ context, actions, onOpenAction }: DeskProps) {
                     {quoteRows.flatMap((row) =>
                       row.weeks.slice(0, 8).map((week) => {
                         const cheapest = row.cheapestWeek === week.weekIndex;
+                        const peak = row.peakWeek === week.weekIndex;
                         return (
                           <tr
                             key={`${row.service}:${week.weekIndex}`}
@@ -438,12 +450,27 @@ export function ContractorDesk({ context, actions, onOpenAction }: DeskProps) {
                                   cheapest
                                 </Badge>
                               ) : null}
+                              {peak ? (
+                                <Badge variant="outline" className="ml-1">
+                                  peak
+                                </Badge>
+                              ) : null}
                             </th>
                             <td className="py-1 text-right">
                               day {week.startDay}
                             </td>
                             <td className="py-1 text-right">
+                              {week.baseRateCents === undefined
+                                ? '—'
+                                : money(week.baseRateCents)}
+                            </td>
+                            <td className="py-1 text-right">
                               {money(week.rateCentsPerAcre)}
+                            </td>
+                            <td className="py-1 text-right">
+                              {week.bookedSharePct === undefined
+                                ? '—'
+                                : `${week.bookedSharePct}%`}
                             </td>
                             <td className="py-1 text-right">
                               {week.remainingCapacityPct}%
@@ -466,6 +493,43 @@ export function ContractorDesk({ context, actions, onOpenAction }: DeskProps) {
                     week with capacity {row.nextWeekWithCapacity}
                   </p>
                 ))}
+            </>
+          )}
+        </Panel>
+
+        <Panel title="Standing">
+          {contractor?.contractorScore === undefined ? (
+            <p className={`text-xs ${MUTED}`}>
+              Contractor standing is not published.
+            </p>
+          ) : (
+            <>
+              <div className="flex flex-wrap items-baseline gap-2 text-xs">
+                <Badge variant="outline">
+                  {contractor.contractorBand === undefined
+                    ? 'band not published'
+                    : titleCase(contractor.contractorBand)}
+                </Badge>
+                <span className="tabular-nums">
+                  {contractor.contractorScore}/100
+                </span>
+                {contractor.contractorAllocationFactor === undefined ? null : (
+                  <span className="tabular-nums">
+                    ×{contractor.contractorAllocationFactor.toFixed(2)} pool
+                    allocation
+                  </span>
+                )}
+              </div>
+              <p className={`mt-1 text-[11px] ${MUTED}`}>
+                Standing changes how much of the regional pool you are offered
+                (0.8× at 0, 1.0× at 50, 1.2× at 100). It never adds crew-days: a
+                full pool still refuses the booking.
+              </p>
+              <p className={`mt-1 text-[11px] ${MUTED}`}>
+                Standing delta per booking: not published. Only a cancelled or
+                expired booking reports its forfeited penalty and standing loss
+                in the notices feed.
+              </p>
             </>
           )}
         </Panel>

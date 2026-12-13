@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { fieldChoices, herdChoices } from '@/game/entity-choices';
 import { asRecord } from '@/game/format';
 import {
+  carryPreviewedArgs,
   manurePlan,
   mmpStatus,
   nutrientPreview,
@@ -52,6 +53,9 @@ export function ManureSpreadWizard({
     storages[0]?.id,
   );
   const [tonnes, setTonnes] = useState(10);
+  const [applyAnyway, setApplyAnyway] = useState(false);
+  const [waterSetbackM, setWaterSetbackM] = useState('');
+  const [houseSetbackM, setHouseSetbackM] = useState('');
   const field = fields.find((entry) => entry.id === fieldId);
   const herd = herds.find((entry) => entry.id === herdId);
   const storage = storages.find((entry) => entry.id === storageId);
@@ -74,6 +78,25 @@ export function ManureSpreadWizard({
           k: numericField(storageRecord.fields ?? {}, /^k|potassium/i),
         }),
   });
+  // Setback distances are not published on the field record: take them from
+  // the player's map read, in metres, and keep them labelled as entered.
+  const waterM = Number(waterSetbackM);
+  const houseM = Number(houseSetbackM);
+  const setbackFields = {
+    ...fieldRecord,
+    ...(waterSetbackM.trim() !== '' && Number.isFinite(waterM)
+      ? { waterSetbackM: waterM }
+      : {}),
+    ...(houseSetbackM.trim() !== '' && Number.isFinite(houseM)
+      ? { houseSetbackM: houseM }
+      : {}),
+  };
+  const setbacks = setbackChecks(setbackFields);
+  const winter = spreadWindow(fieldRecord);
+  const agronomicCap = numericField(
+    fieldRecord,
+    /agronomic|rate.?cap|nitrogen.?limit/i,
+  );
   const plan = manurePlan({
     ...(fieldId === undefined ? {} : { fieldId }),
     ...(field === undefined ? {} : { acres: field.acres }),
@@ -82,17 +105,23 @@ export function ManureSpreadWizard({
     ...(mmp === undefined ? {} : { mmp }),
     currentDay: context.session.day,
     ...(action === undefined ? {} : { action }),
-    setbacks: setbackChecks(fieldRecord),
+    setbacks,
     nutrients,
-    windowWarnings: spreadWindow(fieldRecord),
+    windowWarnings: winter,
   });
+  const blocked = plan.blockedReason !== undefined && !applyAnyway;
   const canNext =
     state.step === 0
       ? field !== undefined
-      : tonnes > 0 && action !== undefined && herd !== undefined;
+      : tonnes > 0 && action !== undefined && herd !== undefined && !blocked;
 
   const confirm = (): void => {
-    if (action === undefined || field === undefined || herd === undefined) {
+    if (
+      action === undefined ||
+      field === undefined ||
+      herd === undefined ||
+      (plan.blockedReason !== undefined && !applyAnyway)
+    ) {
       return;
     }
     const prefill: Record<string, unknown> = {};
@@ -106,6 +135,12 @@ export function ManureSpreadWizard({
     pick(
       /^(application_method|applicationMethod|method)$/,
       'incorporated_within_1_to_4_days',
+    );
+    // Keep the checks the preview read: snow cover and frozen ground carry
+    // into the form under the tool's own names.
+    Object.assign(
+      prefill,
+      carryPreviewedArgs(action.propertyKeys, setbackFields),
     );
     onOpenAction(action.id, prefill, field.id);
     onClose();
@@ -135,7 +170,7 @@ export function ManureSpreadWizard({
             value: line.value,
             ...(line.tone === undefined ? {} : { tone: line.tone }),
           }))}
-          note="The form opens with this field and herd selected. Nutrient totals are estimates; the engine records the application."
+          note="The form opens with this field and herd selected, and carries the snow cover and frozen-ground values the preview read. Nutrient totals are estimates; the engine records the application."
           footer={
             plan.warnings.length === 0 ? null : (
               <ul className="space-y-0.5 text-[11px] text-destructive">
@@ -245,6 +280,94 @@ export function ManureSpreadWizard({
           <p className="text-[11px] text-muted-foreground">
             The form submits kilograms: 1 t = 1,000 kg.
           </p>
+          <div className="space-y-1 rounded border p-2 text-[11px]">
+            <p className="font-medium uppercase tracking-wide text-muted-foreground">
+              Pre-commit gates
+            </p>
+            <p className="font-medium">Setbacks</p>
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="flex items-center gap-1">
+                Water / well (m)
+                <input
+                  type="number"
+                  min={0}
+                  aria-label="Distance to water or well in metres"
+                  className="w-20 rounded border bg-background px-1 py-0.5"
+                  value={waterSetbackM}
+                  onChange={(event) => setWaterSetbackM(event.target.value)}
+                />
+              </label>
+              <label className="flex items-center gap-1">
+                House (m)
+                <input
+                  type="number"
+                  min={0}
+                  aria-label="Distance to the nearest house in metres"
+                  className="w-20 rounded border bg-background px-1 py-0.5"
+                  value={houseSetbackM}
+                  onChange={(event) => setHouseSetbackM(event.target.value)}
+                />
+              </label>
+            </div>
+            {setbacks.length === 0 ? (
+              <p className="text-muted-foreground">
+                Enter a distance to check it; the field record does not publish
+                setbacks. The engine still checks them when the application
+                runs.
+              </p>
+            ) : (
+              <ul className="space-y-0.5">
+                {setbacks.map((row, index) => (
+                  <li
+                    key={`${row.label}-${index}`}
+                    className={
+                      row.status === 'warn'
+                        ? 'text-destructive'
+                        : row.status === 'unknown'
+                          ? 'text-muted-foreground'
+                          : ''
+                    }
+                  >
+                    {row.label} - {row.distanceM ?? '?'} m -{' '}
+                    {row.status === 'ok'
+                      ? 'pass'
+                      : row.status === 'warn'
+                        ? `fail, needs ${row.minM ?? '?'} m`
+                        : 'unknown rule'}
+                  </li>
+                ))}
+              </ul>
+            )}
+            <p>
+              <span className="font-medium">Winter status:</span>{' '}
+              {winter.length === 0
+                ? 'no winter restriction reported for this field.'
+                : winter.join(' ')}
+            </p>
+            <p>
+              <span className="font-medium">Agronomic rate cap:</span>{' '}
+              {agronomicCap === undefined
+                ? 'not published for this field.'
+                : `${agronomicCap}`}
+            </p>
+          </div>
+          {plan.blockedReason === undefined ? null : (
+            <div className="space-y-1 text-[11px]">
+              <p role="alert" className="text-destructive">
+                Cannot apply: {plan.blockedReason} Pick another field or widen
+                the buffer.
+              </p>
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={applyAnyway}
+                  onChange={(event) => setApplyAnyway(event.target.checked)}
+                />
+                Apply anyway - the engine reduces efficacy and records a
+                violation.
+              </label>
+            </div>
+          )}
         </div>
       ) : null}
     </ActionWizard>

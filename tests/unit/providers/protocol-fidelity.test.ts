@@ -21,7 +21,7 @@ import {
   type ProviderAdapter,
   type ProviderRequest,
   type ProviderResponse,
-  promptFingerprint,
+  requestFingerprint,
 } from '../../../src/farmbench/providers/types.ts';
 import { createSession } from '../../../src/farmbench/runner/dispatcher.ts';
 import { seasonFailureClass } from '../../../src/farmbench/season/orchestration.ts';
@@ -39,7 +39,7 @@ function okResponse(
     latencyMs: 0,
     finishReason: 'stop',
     toolCalls,
-    promptFingerprint: promptFingerprint(request.prompt),
+    promptFingerprint: requestFingerprint(request),
   };
 }
 
@@ -315,6 +315,6 @@ expectTypeOf(createRun).not.toBeAny();
 expectTypeOf(createSession).not.toBeAny();
 expectTypeOf(discoverObservationChars).not.toBeAny();
 expectTypeOf(preflightProvider).not.toBeAny();
-expectTypeOf(promptFingerprint).not.toBeAny();
+expectTypeOf(requestFingerprint).not.toBeAny();
 expectTypeOf(runProviderDay).not.toBeAny();
 expectTypeOf(seasonFailureClass).not.toBeAny();

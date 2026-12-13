@@ -1,13 +1,22 @@
 import { useState } from 'react';
 import type { EntityRecordView } from '@/api/types.ts';
+import { MetricGauge } from '@/components/common/game-ui';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { postharvestDesk, valueAddedDesk } from '@/game/desk-views';
 import { asRecord } from '@/game/format.ts';
+import {
+  agingLadder,
+  compareStrip,
+  lineAccepts,
+  processingInputs,
+} from '@/game/processing-plan';
 import { liveMetricsFor } from '@/game/record-context';
 import { money, titleCase } from '@/lib/format';
 import type { DeskProps } from './desk-types';
+import { FloristBench } from './florist-bench';
 import { ProcessingBatchWizard } from './processing-batch-wizard';
 
 const PROCESSING_KIND =
@@ -131,6 +140,414 @@ function ProcessingHints({ facts }: { facts: FactMap }) {
   );
 }
 
+type ValueAddedView = NonNullable<ReturnType<typeof valueAddedDesk>>;
+type LineView = ValueAddedView['lines'][number];
+type BatchView = ValueAddedView['batches'][number];
+
+const TONE_TEXT: Readonly<Record<string, string>> = {
+  danger: 'text-destructive',
+  warning: 'text-warning',
+  success: 'text-success',
+  muted: MUTED,
+  info: '',
+};
+
+function AgingClock({ batch, label }: { batch: BatchView; label: string }) {
+  const rung = agingLadder({
+    kind: batch.kind,
+    label,
+    daysLeft: batch.daysToExpiry,
+    ...(batch.outputQuantity === undefined
+      ? {}
+      : { kgAtRisk: batch.outputQuantity }),
+  });
+  const pct =
+    batch.daysToExpiry === undefined || batch.shelfLifeDays <= 0
+      ? 0
+      : Math.max(
+          0,
+          Math.min(
+            100,
+            Math.round((batch.daysToExpiry / batch.shelfLifeDays) * 100),
+          ),
+        );
+  return (
+    <div className="space-y-0.5">
+      <MetricGauge
+        label={`${label} shelf`}
+        value={pct}
+        tone={
+          rung.tone === 'danger'
+            ? 'danger'
+            : rung.tone === 'warning'
+              ? 'warning'
+              : 'success'
+        }
+      />
+      <p className={`text-[11px] ${TONE_TEXT[rung.tone] ?? ''}`}>
+        {rung.sentence}
+      </p>
+    </div>
+  );
+}
+
+function SalePanel({
+  line,
+  batch,
+  finished,
+  context,
+  actions,
+  onOpenAction,
+}: {
+  line: LineView;
+  batch: BatchView | undefined;
+  finished: ValueAddedView['finishedLots'];
+  context: DeskProps['context'];
+  actions: DeskProps['actions'];
+  onOpenAction: DeskProps['onOpenAction'];
+}) {
+  const lot = finished.find((entry) => entry.lotId === batch?.outputLotId);
+  const record = context.records.find(
+    (entry) => entry.id === batch?.outputLotId,
+  );
+  const fields = record?.fields ?? {};
+  const gate = Object.entries(fields).find(
+    ([key, value]) =>
+      /lien|hold|withdraw|quarantin/i.test(key) &&
+      value !== false &&
+      value !== 0 &&
+      value !== '' &&
+      value !== 'none' &&
+      value !== 'released' &&
+      value !== 'clear',
+  );
+  const releaseAction =
+    gate === undefined || !/lien/i.test(gate[0])
+      ? undefined
+      : actions.find((action) => action.toolName === 'release_lien');
+  const saleAction = actions.find(
+    (action) =>
+      /sell/i.test(action.toolName) &&
+      action.propertyKeys.some((key) => /lot/i.test(key)),
+  );
+  const price = lot?.registerPriceCentsPerKg ?? line.salePriceCentsPerKg;
+  return (
+    <div className="space-y-0.5 rounded border border-border/60 p-1.5">
+      <p className="font-medium">Sale (read-only)</p>
+      <p className="tabular-nums">
+        {money(price)}/kg
+        {lot === undefined
+          ? ' · no finished lot on hand'
+          : ` · ${lot.quantity} ${lot.unit} · est. ${money(lot.estimatedRevenueCents ?? 0)}`}
+      </p>
+      {lot?.spoiled !== true ? null : (
+        <p className="text-destructive">
+          Spoiled past its shelf life - the sale keeps a salvage value of{' '}
+          {money(lot.salvageValueCents ?? 0)}.
+        </p>
+      )}
+      {gate === undefined ? (
+        <p className={MUTED}>No hold or lien reported on this lot.</p>
+      ) : (
+        <div className="space-y-1">
+          <p className="text-destructive">
+            Blocked: {titleCase(gate[0])} = {String(gate[1])}. Release it before
+            sale.
+          </p>
+          {releaseAction === undefined ? null : (
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={!releaseAction.available}
+              title={releaseAction.reason ?? releaseAction.description}
+              onClick={() => {
+                const key =
+                  releaseAction.propertyKeys.find((entry) =>
+                    /lot|collateral/i.test(entry),
+                  ) ?? 'lot_id';
+                onOpenAction(releaseAction.id, {
+                  [key]: lot?.lotId ?? batch?.outputLotId,
+                });
+              }}
+            >
+              Release the lien
+            </Button>
+          )}
+        </div>
+      )}
+      {saleAction === undefined || saleAction.available ? null : (
+        <p className="text-destructive">
+          Sale unavailable now: {saleAction.reason ?? saleAction.description}
+        </p>
+      )}
+      {lot?.estimatedRevenueCents === undefined ? null : (
+        <p className={MUTED}>
+          Quote is the engine register, read-only. The settlement ticket is the
+          final word.
+        </p>
+      )}
+    </div>
+  );
+}
+
+function LineCard({
+  line,
+  view,
+  context,
+  actions,
+  onOpenAction,
+}: {
+  line: LineView;
+  view: ValueAddedView;
+  context: DeskProps['context'];
+  actions: DeskProps['actions'];
+  onOpenAction: DeskProps['onOpenAction'];
+}) {
+  const batches = view.batches.filter((batch) => batch.lineId === line.id);
+  const oldest = [...batches]
+    .filter((batch) => !batch.spoiled)
+    .sort(
+      (left, right) =>
+        (left.daysToExpiry ?? Number.POSITIVE_INFINITY) -
+        (right.daysToExpiry ?? Number.POSITIVE_INFINITY),
+    )[0];
+  const usedPct =
+    line.capacityKgPerDay > 0
+      ? Math.min(
+          100,
+          Math.round((line.usedTodayKg / line.capacityKgPerDay) * 100),
+        )
+      : 0;
+  const rawLots = processingInputs(context.records).filter((lot) =>
+    lineAccepts(line, lot.productId),
+  );
+  const nextAction =
+    line.remainingKg <= 0
+      ? 'Capacity used today - the next batch runs tomorrow'
+      : rawLots.length === 0
+        ? `No raw ${line.inputProductId} lot - harvest or buy first`
+        : `Run a batch on ${rawLots[0]?.id} - ${line.remainingKg} kg capacity left today`;
+  return (
+    <div className="space-y-1 rounded border p-2 text-xs">
+      <div className="flex flex-wrap items-baseline gap-2">
+        <span className="font-medium">{line.label}</span>
+        <Badge variant="outline">{line.kind}</Badge>
+        <span className="ml-auto tabular-nums">
+          {line.usedTodayKg} / {line.capacityKgPerDay} kg today
+        </span>
+      </div>
+      <MetricGauge
+        label={`${line.label} used`}
+        value={Math.round(usedPct)}
+        tone={usedPct >= 90 ? 'warning' : 'default'}
+      />
+      <p className={usedPct < 100 ? 'text-warning' : MUTED}>
+        Line used {usedPct}% today
+        {usedPct < 100 ? ' - idle capacity costs you' : ''}.
+      </p>
+      <p className={MUTED}>
+        {batches.length} batch{batches.length === 1 ? '' : 'es'} · oldest{' '}
+        {oldest?.ageDays ?? 'n/a'} d ·{' '}
+        {oldest?.daysToExpiry === undefined
+          ? 'shelf not published'
+          : `${oldest.daysToExpiry} d to expiry`}
+      </p>
+      {batches.filter((batch) => batch.spoiled).length === 0 ? null : (
+        <p className="text-destructive">
+          {batches.filter((batch) => batch.spoiled).length} spoiled batch
+          {batches.filter((batch) => batch.spoiled).length === 1 ? '' : 'es'} -
+          salvage value is shown before the sale.
+        </p>
+      )}
+      {oldest === undefined ? null : (
+        <AgingClock batch={oldest} label={line.label} />
+      )}
+      <p>
+        <span className="font-medium">Next best action:</span> {nextAction}
+      </p>
+      {oldest === undefined ? null : (
+        <div className="rounded border border-border/60 p-1.5">
+          <p className="font-medium">Lot inspector</p>
+          <p className={MUTED}>
+            source {oldest.sourceLotId ?? 'not published'} · made on day{' '}
+            {oldest.producedDay}, year {oldest.producedYearIndex} · age{' '}
+            {oldest.ageDays ?? '?'} d · shelf {oldest.shelfLifeDays} d
+          </p>
+          <p className="tabular-nums">
+            {oldest.outputQuantity ?? oldest.processedKg ?? '?'}{' '}
+            {oldest.outputUnit ?? 'kg'} · grade {oldest.outputGrade ?? 'n/a'} ·
+            booked {money(oldest.outputValueCents)}
+          </p>
+        </div>
+      )}
+      <SalePanel
+        line={line}
+        batch={oldest}
+        finished={view.finishedLots}
+        context={context}
+        actions={actions}
+        onOpenAction={onOpenAction}
+      />
+    </div>
+  );
+}
+
+function PackhouseCard({
+  context,
+  valueAdded,
+  actions,
+  onOpenAction,
+}: {
+  context: DeskProps['context'];
+  valueAdded: ValueAddedView | undefined;
+  actions: DeskProps['actions'];
+  onOpenAction: DeskProps['onOpenAction'];
+}) {
+  const packhouse = postharvestDesk(context);
+  if (packhouse === undefined) {
+    return (
+      <Card>
+        <CardContent className="space-y-1">
+          <CardTitle>Packhouse</CardTitle>
+          <p className={`text-sm ${MUTED}`}>
+            No packhouse lines are installed - build a wash/pack, cooler or
+            grader line to grade harvest lots.
+          </p>
+        </CardContent>
+      </Card>
+    );
+  }
+  const bottleneck = packhouse.lines.find((line) => line.remainingKg <= 0);
+  return (
+    <Card>
+      <CardContent className="space-y-2">
+        <CardTitle>Packhouse</CardTitle>
+        <div className="flex flex-wrap gap-1.5">
+          <Badge variant="secondary">
+            Packhouse lines: {packhouse.lineCount} of {packhouse.maxLines}
+          </Badge>
+          <Badge variant="secondary">
+            Processing lines: {valueAdded?.lineCount ?? 0} of{' '}
+            {valueAdded?.maxLines ?? 0}
+          </Badge>
+          <Badge variant="secondary">
+            Processed today: {packhouse.processedKgToday} kg
+          </Badge>
+        </div>
+        <p className={`text-xs ${MUTED}`}>
+          Harvest -&gt; Wash/Pack -&gt; Cool -&gt; Grade -&gt; Sell
+        </p>
+        <ul className="space-y-0.5 text-xs">
+          {packhouse.lines.map((line) => (
+            <li key={line.id} className="flex flex-wrap items-baseline gap-2">
+              <span className="font-mono">{line.id}</span>
+              <span>{titleCase(line.kind)}</span>
+              <span className="tabular-nums">
+                {line.capacityKgPerDay - line.remainingKg} /{' '}
+                {line.capacityKgPerDay} kg today
+              </span>
+              {line.remainingKg <= 0 ? (
+                <Badge variant="destructive">full today</Badge>
+              ) : (
+                <span className={MUTED}>{line.remainingKg} kg left</span>
+              )}
+            </li>
+          ))}
+        </ul>
+        {bottleneck === undefined ? null : (
+          <p className="text-xs text-warning">
+            Bottleneck today: {titleCase(bottleneck.kind)} at 100% - queue,
+            build another, or retire a line.
+          </p>
+        )}
+        <p className="text-xs">
+          <span className="font-medium">Cooling preserves grade</span> - it does
+          not upgrade it.
+        </p>
+        {packhouse.gradedLots.length === 0 ? (
+          <p className={`text-sm ${MUTED}`}>
+            No graded lots in the cooler. Run a harvest lot through the
+            packhouse to stamp a grade and a dated shelf life.
+          </p>
+        ) : (
+          <ul className="space-y-1">
+            {packhouse.gradedLots.map((lot) => {
+              const daysLeft = lot.shelfLifeDays - lot.ageDays;
+              const expired = lot.spoiled || daysLeft <= 0;
+              return (
+                <li
+                  key={lot.lotId}
+                  className={`rounded border p-1.5 text-xs ${
+                    expired ? 'border-destructive/50' : ''
+                  }`}
+                >
+                  <div className="flex flex-wrap items-baseline gap-2">
+                    <span className="font-mono">{lot.lotId}</span>
+                    <Badge variant="outline">{lot.grade ?? 'ungraded'}</Badge>
+                    <span className="tabular-nums">
+                      {Math.max(0, daysLeft)} of {lot.shelfLifeDays} days left
+                    </span>
+                    {lot.quantity === undefined ? null : (
+                      <span className="ml-auto tabular-nums">
+                        {lot.quantity} {lot.unit ?? ''} ·{' '}
+                        {money(lot.valueCents)}
+                      </span>
+                    )}
+                  </div>
+                  <p className={`text-[11px] ${MUTED}`}>
+                    This is the graded shelf life, not a processing window.
+                  </p>
+                  {expired ? (
+                    <div className="mt-1 space-y-1">
+                      <p className="text-destructive">
+                        The {lot.shelfLifeDays}-day postharvest window closed -
+                        the lot can no longer be cooled or graded.
+                      </p>
+                      {(() => {
+                        const action = actions.find(
+                          (entry) => entry.toolName === lot.enablingTool,
+                        );
+                        if (action === undefined) {
+                          return (
+                            <p className={MUTED}>
+                              {titleCase(lot.enablingTool)} is not offered in
+                              this session.
+                            </p>
+                          );
+                        }
+                        const key =
+                          action.propertyKeys.find((entry) =>
+                            /lot(_id|Id)?$/.test(entry),
+                          ) ?? 'lot_id';
+                        return (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={!action.available}
+                            title={action.reason ?? action.description}
+                            onClick={() =>
+                              onOpenAction(action.id, { [key]: lot.lotId })
+                            }
+                          >
+                            {lot.spoiled ? 'Dispose' : 'Sell for salvage'}
+                          </Button>
+                        );
+                      })()}
+                    </div>
+                  ) : null}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        <p className={`text-[11px] ${MUTED}`}>
+          Grade ladder: cull - C - B - A - premium.
+        </p>
+      </CardContent>
+    </Card>
+  );
+}
+
 export function ProcessingDesk(props: DeskProps) {
   const { context, actions, onOpenAction: open } = props;
   const [query, setQuery] = useState('');
@@ -165,6 +582,19 @@ export function ProcessingDesk(props: DeskProps) {
         left.label.localeCompare(right.label),
     )
     .slice(0, 14);
+  const valueAdded = valueAddedDesk(context);
+  const rawLots = processingInputs(context.records);
+  const compareLot = [...rawLots]
+    .filter((lot) => lot.quantity !== undefined && lot.quantity > 0)
+    .sort((left, right) => (right.quantity ?? 0) - (left.quantity ?? 0))[0];
+  const compare =
+    compareLot === undefined
+      ? []
+      : compareStrip(
+          compareLot.quantity,
+          compareLot.productId,
+          valueAdded?.lineCatalog ?? [],
+        );
 
   return (
     <div className="space-y-4">
@@ -182,6 +612,66 @@ export function ProcessingDesk(props: DeskProps) {
           </Button>
         </div>
       )}
+
+      <Card>
+        <CardContent className="space-y-2">
+          <CardTitle>Processing lines</CardTitle>
+          {valueAdded === undefined ? (
+            <p className={`text-sm ${MUTED}`}>
+              Line cards are awaiting the value-added projection from the
+              server. The records below are still readable.
+            </p>
+          ) : valueAdded.lines.length === 0 ? (
+            <p className={`text-sm ${MUTED}`}>
+              No processing lines built - build one from the quick actions
+              below, then batches can choose it here.
+            </p>
+          ) : (
+            <div className="grid gap-2 md:grid-cols-2">
+              {valueAdded.lines.map((line) => (
+                <LineCard
+                  key={line.id}
+                  line={line}
+                  view={valueAdded}
+                  context={context}
+                  actions={actions}
+                  onOpenAction={open}
+                />
+              ))}
+            </div>
+          )}
+          {compare.length <= 1 ? null : (
+            <div className="rounded border border-border/60 p-1.5 text-xs">
+              <p className="font-medium">
+                Which earns more for {compareLot?.id}?
+              </p>
+              <ul className="space-y-0.5">
+                {compare.map((row) => (
+                  <li key={row.kind} className="flex flex-wrap gap-2">
+                    <span>{row.label}</span>
+                    <span className="tabular-nums">
+                      {Math.round(row.outputKg * 100) / 100} kg ·{' '}
+                      {money(row.priceCentsPerKg)}/kg · {row.shelfLifeDays} d
+                    </span>
+                    <span className="ml-auto tabular-nums">
+                      {money(row.grossCents)} (estimate)
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      <PackhouseCard
+        context={context}
+        valueAdded={valueAdded}
+        actions={actions}
+        onOpenAction={open}
+      />
+
+      <FloristBench context={context} actions={actions} onOpenAction={open} />
 
       <div className="flex flex-wrap gap-1.5">
         <Badge variant="secondary">Processing records: {records.length}</Badge>
@@ -228,6 +718,9 @@ export function ProcessingDesk(props: DeskProps) {
                             {record.label === undefined ? null : (
                               <span className={MUTED}>{record.label}</span>
                             )}
+                            {record.fields?.['spoiled'] === true ? (
+                              <Badge variant="destructive">spoiled</Badge>
+                            ) : null}
                           </button>
                         </li>
                       ))}

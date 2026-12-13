@@ -42,6 +42,39 @@ describe('inbox entries for turn results', () => {
     expect(entry.details).toEqual({ lotId: 'LOT-1', daysRemaining: 5 });
   });
 
+  test('copies the envelope state hash, NAV and typed entity refs', () => {
+    const entry = inboxEntryForResult({
+      name: 'sell_spot',
+      code: 'OK',
+      ok: true,
+      data: {
+        stateHash: 'hash-after',
+        navCents: 1_250_000,
+        data: { lotId: 'LOT-1', netCents: 12_345 },
+      },
+      informational: false,
+      records: [
+        { kind: 'lot', id: 'LOT-1' },
+        { kind: 'herd', id: 'HERD-1' },
+      ],
+    });
+    expect(entry.stateHash).toBe('hash-after');
+    expect(entry.navCents).toBe(1_250_000);
+    expect(entry.entityRefs).toEqual([{ kind: 'lot', id: 'LOT-1' }]);
+  });
+
+  test('claims no entity refs when no record index is supplied', () => {
+    const entry = inboxEntryForResult({
+      name: 'get_field_status',
+      code: 'OK',
+      ok: true,
+      data: { fieldId: 'F-1' },
+      informational: true,
+    });
+    expect(entry.entityRefs).toBeUndefined();
+    expect(entry.stateHash).toBeUndefined();
+  });
+
   test('raw payload and details are bounded', () => {
     const entry = inboxEntryForResult({
       name: 'harvest_field',

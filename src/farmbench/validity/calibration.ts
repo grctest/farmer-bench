@@ -1402,6 +1402,11 @@ export function summarizeCalibrationBands(
   };
 }
 
+/** Current UTC date; the documented expiry fallback when no artifact date is supplied. */
+function calibrationReviewAsOf(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
 /**
  * Fail-closed band gate. Unit mismatches and missing observations block; an
  * out-of-band value is allowed only as an explicitly documented deviation.
@@ -1409,7 +1414,7 @@ export function summarizeCalibrationBands(
 export function calibrationAcceptanceGate(
   results: readonly CalibrationBandResult[],
   reviews: readonly CalibrationDeviationReview[] = CALIBRATION_DEVIATION_REVIEWS,
-  asOf: string = CALIBRATION_REVIEW_AS_OF,
+  asOf: string = calibrationReviewAsOf(),
 ): CalibrationAcceptanceGate {
   const blockers: string[] = [];
   for (const result of results) {
@@ -1563,7 +1568,11 @@ export const CALIBRATION_DEVIATION_REVIEWS: readonly CalibrationDeviationReview[
   ];
 
 /** Finds the recorded decision for a band, or null when none was needed. */
-/** Review baseline date used when callers do not pass an artifact date. */
+/**
+ * Deterministic review baseline for callers that need reproducible expiry
+ * checks. Live callers pass the artifact or run date; when no date is supplied,
+ * expiry is judged against the current UTC date.
+ */
 export const CALIBRATION_REVIEW_AS_OF = '2026-11-14';
 
 export const CALIBRATION_REVIEW_SOURCE_VERSION = 'packet-v1';
@@ -1571,38 +1580,34 @@ export const CALIBRATION_REVIEW_SOURCE_VERSION = 'packet-v1';
 /**
  * Finds the review that actually covers this observed deviation.
  *
- * A waiver is scoped: same band, observation inside the signed-off range, and
- * not past its expiry. An out-of-range or expired sign-off is not a waiver, so
- * the deviation fails closed instead of being auto-accepted forever.
+ * A waiver is scoped: same band and source, the review's source version, an
+ * observation inside the signed-off inclusive range, and an unexpired date.
+ * Missing scope metadata is never a waiver, so an unverifiable review fails
+ * closed instead of being auto-accepted. Expiry is judged against the
+ * caller-supplied artifact date, falling back to the current UTC date.
  */
 export function deviationReviewFor(
   result: Pick<CalibrationBandResult, 'id' | 'observed' | 'sourceId'>,
   reviews: readonly CalibrationDeviationReview[] = CALIBRATION_DEVIATION_REVIEWS,
-  asOf: string = CALIBRATION_REVIEW_AS_OF,
+  asOf: string = calibrationReviewAsOf(),
 ): CalibrationDeviationReview | null {
   return (
     reviews.find((review) => {
       if (review.bandId !== result.id) return false;
       if (review.sourceId !== result.sourceId) return false;
-      if (
-        review.sourceVersion !== undefined &&
-        review.sourceVersion !== CALIBRATION_REVIEW_SOURCE_VERSION
-      ) {
+      if (review.sourceVersion !== CALIBRATION_REVIEW_SOURCE_VERSION) {
         return false;
       }
       if (
-        review.observedMin !== undefined &&
-        (result.observed === null || result.observed < review.observedMin)
+        review.observedMin === undefined ||
+        review.observedMax === undefined ||
+        result.observed === null ||
+        result.observed < review.observedMin ||
+        result.observed > review.observedMax
       ) {
         return false;
       }
-      if (
-        review.observedMax !== undefined &&
-        (result.observed === null || result.observed > review.observedMax)
-      ) {
-        return false;
-      }
-      if (review.expiresOn !== undefined && review.expiresOn < asOf) {
+      if (review.expiresOn === undefined || review.expiresOn < asOf) {
         return false;
       }
       return true;
@@ -1641,6 +1646,7 @@ export function calibrationBlockerReconciliation(
 export function calibrationEvidence(
   results: readonly CalibrationBandResult[],
   reviews: readonly CalibrationDeviationReview[] = CALIBRATION_DEVIATION_REVIEWS,
+  asOf: string = calibrationReviewAsOf(),
 ): {
   readonly metrics: readonly {
     readonly id: string;
@@ -1657,7 +1663,7 @@ export function calibrationEvidence(
   const metrics = results.map((result) => {
     const review =
       result.disposition === 'documented'
-        ? deviationReviewFor(result, reviews)
+        ? deviationReviewFor(result, reviews, asOf)
         : null;
     const waived = review?.decision === 'accept';
     return {
@@ -1679,14 +1685,14 @@ export function calibrationEvidence(
       .filter(
         (result) =>
           result.disposition === 'documented' &&
-          deviationReviewFor(result, reviews)?.decision === 'accept',
+          deviationReviewFor(result, reviews, asOf)?.decision === 'accept',
       )
       .map((result) => result.id),
     rejected: results
       .filter(
         (result) =>
           result.disposition === 'documented' &&
-          deviationReviewFor(result, reviews)?.decision !== 'accept',
+          deviationReviewFor(result, reviews, asOf)?.decision !== 'accept',
       )
       .map((result) => result.id),
     blockerRegistry: CALIBRATION_ACCEPTANCE_BLOCKERS,

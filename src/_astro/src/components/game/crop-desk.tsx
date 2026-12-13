@@ -8,22 +8,38 @@ import { Input } from '@/components/ui/input';
 import {
   binStrip,
   cropGuide,
+  cropHandlingProfile,
+  type CropGuide,
   fieldHistoryRow,
+  fieldRisk,
+  type FieldSeasonRow,
   fieldStress,
   harvestReadiness,
   lossExplanations,
   rotationHint,
+  type RiskChip,
   type StressChip,
 } from '@/game/crop-plan';
 import { asRecord } from '@/game/format.ts';
 import { attributeLosses, harvestLots } from '@/game/harvest-attribution';
 import {
-  amendmentSlots,
+  type AmendmentProfileView,
+  amendmentProfileViews,
   labelChecks,
+  nutrientAdviceViews,
   nutrientGauges,
   phStatus,
   seedLots,
+  varietyCatalog,
 } from '@/game/input-plan';
+import {
+  PRODUCE_HOLDING_DAYS_MAX,
+  PRODUCE_HOLDING_DAYS_MIN,
+  PRODUCE_MAX_HUMIDITY_PCT,
+  PRODUCE_MAX_TEMPERATURE_C,
+  PRODUCE_MIN_HUMIDITY_PCT,
+  PRODUCE_MIN_TEMPERATURE_C,
+} from '@/game/lot-quality';
 import { liveMetricsFor } from '@/game/record-context';
 import type { GameActionView } from '@/game/types';
 import { money, titleCase } from '@/lib/format';
@@ -158,6 +174,43 @@ function StressChipView({ chip }: { chip: StressChip }) {
   );
 }
 
+const TONE_BAR: Record<StressChip['tone'], string> = {
+  info: 'bg-chart-2',
+  success: 'bg-success',
+  warning: 'bg-warning',
+  danger: 'bg-destructive',
+  muted: 'bg-muted-foreground',
+};
+
+function RiskChipView({ chip }: { chip: RiskChip }) {
+  const fill =
+    chip.ratio === undefined ? undefined : Math.min(100, chip.ratio * 50);
+  return (
+    <span
+      className={`rounded border px-1.5 py-0.5 text-[10px] ${TONE_CHIP[chip.tone]}`}
+      title={chip.detail === undefined ? undefined : chip.detail}
+    >
+      <span className="uppercase tracking-wide opacity-70">{chip.label}</span>{' '}
+      <span className="font-medium tabular-nums">{chip.value}</span>
+      {chip.authority === undefined ? null : (
+        <span className="opacity-60"> · {chip.authority}</span>
+      )}
+      {fill === undefined ? null : (
+        <span
+          aria-hidden="true"
+          className="relative mt-0.5 block h-0.5 w-16 overflow-hidden rounded bg-muted"
+        >
+          <span
+            className={`absolute inset-y-0 left-0 ${TONE_BAR[chip.tone]}`}
+            style={{ width: `${fill}%` }}
+          />
+          <span className="absolute inset-y-0 left-1/2 w-px bg-foreground" />
+        </span>
+      )}
+    </span>
+  );
+}
+
 function Facts({ entries }: { entries: readonly Fact[] }) {
   if (entries.length === 0) return null;
   return (
@@ -179,6 +232,147 @@ function Meta({ label, value }: { label: string; value: string }) {
     <div className="flex gap-1">
       <dt className={MUTED}>{label}</dt>
       <dd className="tabular-nums">{value}</dd>
+    </div>
+  );
+}
+
+const MONTHS = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
+
+function monthDay(value: unknown): string | undefined {
+  const record = asRecord(value);
+  const month = record['month'];
+  const day = record['day'];
+  if (typeof month !== 'number' || typeof day !== 'number') return undefined;
+  return `${MONTHS[month - 1] ?? month} ${day}`;
+}
+
+function dateWindow(value: unknown): string | undefined {
+  const record = asRecord(value);
+  const start = monthDay(record['start']);
+  const end = monthDay(record['end']);
+  if (start === undefined && end === undefined) return undefined;
+  return `${start ?? '?'} - ${end ?? '?'}`;
+}
+
+type StoredLot = NonNullable<
+  NonNullable<TurnContext['desks']>['storage']
+>['lots'][number];
+
+/**
+ * Produce specialty card: the catalog cool-holding profile, the harvest
+ * window, the marketing outlets and the holding clock of stored lots for one
+ * crop. Every number repeats a projection; the card derives none of its own.
+ */
+function ProduceGuideCard({
+  entry,
+  guide,
+  lots,
+}: {
+  entry: unknown;
+  guide: CropGuide;
+  lots: readonly StoredLot[];
+}) {
+  const record = asRecord(entry);
+  const cropId =
+    typeof record['cropId'] === 'string' ? record['cropId'] : undefined;
+  const handling = cropHandlingProfile(entry);
+  if (handling?.handlingClass !== 'produce') return null;
+  const harvest = asRecord(record['harvestWindow']);
+  const harvestWindow = dateWindow(harvest['window']);
+  const holdingHours = handling.shortTermHoldingHours;
+  const holdingWindow =
+    holdingHours === undefined
+      ? undefined
+      : `${Math.round(holdingHours.min / 24)}-${Math.round(holdingHours.max / 24)} days`;
+  const outlets = Array.isArray(record['marketOutlets'])
+    ? record['marketOutlets']
+    : [];
+  const outletRows = outlets.map((outlet) => asRecord(outlet));
+  const outletNames = outletRows.flatMap((outlet) =>
+    typeof outlet['name'] === 'string' ? [outlet['name']] : [],
+  );
+  const elevatorOutlet = outletRows.some(
+    (outlet) => outlet['channelType'] === 'elevator',
+  );
+  const storedLots =
+    cropId === undefined ? [] : lots.filter((lot) => lot.productId === cropId);
+  const pollination =
+    guide.flags?.includes('pollination_dependent') === true
+      ? `Pollination-dependent${guide.pollinationEffect === undefined ? '' : ` (${guide.pollinationEffect} effect)`}`
+      : guide.pollinationEffect === undefined
+        ? undefined
+        : `Pollination ${guide.pollinationEffect}`;
+  return (
+    <div className="mt-1.5 space-y-1 rounded border border-amber-500/40 bg-amber-500/5 p-1.5 text-[10px]">
+      <div className="flex flex-wrap items-center gap-1">
+        <Badge variant="outline">Produce holding</Badge>
+        {pollination === undefined ? null : (
+          <Badge variant="outline">{pollination}</Badge>
+        )}
+      </div>
+      <p>
+        <span className="font-medium">
+          Cool holding{' '}
+          {holdingWindow ??
+            `${PRODUCE_HOLDING_DAYS_MIN}-${PRODUCE_HOLDING_DAYS_MAX} days`}
+          :{' '}
+        </span>
+        {PRODUCE_MIN_TEMPERATURE_C}-{PRODUCE_MAX_TEMPERATURE_C} °C ·{' '}
+        {PRODUCE_MIN_HUMIDITY_PCT}-{PRODUCE_MAX_HUMIDITY_PCT}% RH · below{' '}
+        {PRODUCE_MIN_TEMPERATURE_C} °C chills the fruit · no grain drying
+      </p>
+      {harvestWindow === undefined ? null : (
+        <p>
+          <span className="font-medium">Harvest window: </span>
+          {harvestWindow}
+        </p>
+      )}
+      <p>
+        <span className="font-medium">Outlets: </span>
+        {outletNames.length === 0 ? 'none published' : outletNames.join(', ')}
+        {elevatorOutlet
+          ? ''
+          : ' · no spot elevator outlet; sell direct or on contract'}
+      </p>
+      {storedLots.length === 0 ? null : (
+        <ul className="space-y-0.5">
+          {storedLots.map((lot) => (
+            <li
+              key={lot.lotId}
+              className={
+                lot.holdingWindowExceeded === true
+                  ? 'text-destructive'
+                  : undefined
+              }
+            >
+              <span className="font-mono">{lot.lotId}</span> held{' '}
+              {lot.elapsedHoldingDays ?? 0}
+              {lot.holdingWindowDays === undefined
+                ? ' d'
+                : ` / ${lot.holdingWindowDays} d`}
+              {lot.holdingTempC === undefined
+                ? ''
+                : ` · ${lot.holdingTempC} °C`}
+              {lot.holdingWindowExceeded === true
+                ? ' · past the holding window'
+                : ''}
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }
@@ -259,23 +453,288 @@ type SeedRateRow = {
   readonly population?: number;
 };
 
+function amendmentProfileLine(
+  record: AmendmentProfileView['records'][number],
+): string {
+  const parts = [
+    record.uptakeFactor === undefined
+      ? undefined
+      : `+${Math.round((record.uptakeFactor - 1) * 100)}% uptake`,
+    record.waterHoldingUplift === undefined || record.waterHoldingUplift <= 0
+      ? undefined
+      : `+${Math.round(record.waterHoldingUplift * 100)}% water`,
+    record.nitrogenCreditKgHa === undefined || record.nitrogenCreditKgHa <= 0
+      ? undefined
+      : `${record.nitrogenCreditKgHa} kg/ha N`,
+  ].filter((part): part is string => part !== undefined);
+  return parts.length === 0 ? 'Profile not published' : parts.join(' · ');
+}
+
+function AmendmentDrawer({
+  views,
+  amendAction,
+  onOpenAction,
+}: {
+  views: readonly AmendmentProfileView[];
+  amendAction: GameActionView | undefined;
+  onOpenAction: (
+    id: string,
+    prefill?: Record<string, unknown>,
+    targetId?: string,
+  ) => void;
+}) {
+  if (views.length === 0) {
+    return (
+      <section>
+        <h4 className={HEAD}>Amendments</h4>
+        <p className={`text-xs ${MUTED}`}>
+          Not published - no field reports an amendment profile.
+        </p>
+      </section>
+    );
+  }
+  const open = (fieldId: string, amendmentId: string): void => {
+    if (amendAction === undefined) return;
+    onOpenAction(amendAction.id, { field_id: fieldId, amendmentId }, fieldId);
+  };
+  return (
+    <section>
+      <h4 className={HEAD}>Amendments</h4>
+      <div className="space-y-2">
+        {views.map((view) => (
+          <div key={view.fieldId} className="space-y-1.5 rounded border p-2">
+            <div className="flex flex-wrap items-baseline gap-2 text-xs">
+              <span className="font-mono">{view.fieldId}</span>
+              {view.slotsUsed === undefined || view.slotsCap === undefined ? (
+                <span className={MUTED}>Slot capacity not published</span>
+              ) : (
+                <span className="tabular-nums">
+                  {view.slotsUsed} of {view.slotsCap} slots
+                  {view.uptakeFactor === undefined ||
+                  view.uptakeCap === undefined
+                    ? ''
+                    : ` · uptake ${view.uptakeFactor} of ${view.uptakeCap}`}
+                </span>
+              )}
+              {view.waterFactor === undefined ? null : (
+                <Badge variant="outline">water ×{view.waterFactor}</Badge>
+              )}
+              {view.nitrogenCreditKgHa === undefined ||
+              view.nitrogenCreditKgHa <= 0 ? null : (
+                <Badge variant="outline">
+                  N {view.nitrogenCreditKgHa} kg/ha
+                </Badge>
+              )}
+            </div>
+            {view.records.length === 0 ? (
+              <p className={`text-xs ${MUTED}`}>No amendment applied.</p>
+            ) : (
+              <ul className="space-y-1 text-xs">
+                {view.records.map((record) => (
+                  <li key={record.id} className="space-y-0.5">
+                    <div className="flex flex-wrap items-baseline gap-2">
+                      <span className="font-medium">
+                        {record.name ?? titleCase(record.amendmentId)}
+                      </span>
+                      <Badge variant={record.active ? 'secondary' : 'outline'}>
+                        {record.active ? 'active' : 'expired'}
+                      </Badge>
+                      <span className={MUTED}>
+                        {amendmentProfileLine(record)}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <progress
+                        aria-label={`${record.amendmentId} ${record.elapsedDays} of ${record.durationDays} days`}
+                        className="h-1.5 flex-1 overflow-hidden rounded accent-foreground"
+                        value={record.elapsedDays}
+                        max={Math.max(1, record.durationDays)}
+                      />
+                      <span className="tabular-nums text-[10px] text-muted-foreground">
+                        Day {record.elapsedDays} of {record.durationDays} ·{' '}
+                        {record.remainingDays} left
+                      </span>
+                    </div>
+                    {record.overApplicationPenaltyCents === undefined ? null : (
+                      <p className="text-[10px] text-warning">
+                        Over-applied:{' '}
+                        {money(record.overApplicationPenaltyCents)} waste
+                        penalty charged
+                      </p>
+                    )}
+                    <div className="flex flex-wrap items-baseline gap-2">
+                      {record.active && amendAction !== undefined ? (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={!amendAction.available}
+                          title={amendAction.reason ?? amendAction.description}
+                          onClick={() => open(view.fieldId, record.amendmentId)}
+                        >
+                          Renew
+                        </Button>
+                      ) : null}
+                      <span className="text-[10px] text-muted-foreground">
+                        Let it lapse: stops contributing in{' '}
+                        {record.remainingDays} days; no lapse action is offered.
+                      </span>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {view.profiles.length === 0 ? (
+              <p className={`text-[10px] ${MUTED}`}>
+                Product comparison not published.
+              </p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-[10px] tabular-nums">
+                  <thead>
+                    <tr className="border-b text-left text-muted-foreground">
+                      <th scope="col" className="py-0.5 pr-2 font-medium">
+                        Product
+                      </th>
+                      <th
+                        scope="col"
+                        className="py-0.5 pr-2 text-right font-medium"
+                      >
+                        Uptake
+                      </th>
+                      <th
+                        scope="col"
+                        className="py-0.5 pr-2 text-right font-medium"
+                      >
+                        Water
+                      </th>
+                      <th
+                        scope="col"
+                        className="py-0.5 pr-2 text-right font-medium"
+                      >
+                        N
+                      </th>
+                      <th
+                        scope="col"
+                        className="py-0.5 pr-2 text-right font-medium"
+                      >
+                        Lasts
+                      </th>
+                      <th
+                        scope="col"
+                        className="py-0.5 pr-2 text-right font-medium"
+                      >
+                        $/ac
+                      </th>
+                      <th scope="col" className="py-0.5 font-medium">
+                        Best for
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {view.profiles.map((profile) => (
+                      <tr
+                        key={profile.id}
+                        className="border-b border-border/50 align-top"
+                      >
+                        <th
+                          scope="row"
+                          className="py-0.5 pr-2 text-left font-normal"
+                        >
+                          {profile.name}
+                        </th>
+                        <td className="py-0.5 pr-2 text-right">
+                          +{Math.round((profile.uptakeFactor - 1) * 100)}%
+                        </td>
+                        <td className="py-0.5 pr-2 text-right">
+                          {profile.waterHoldingUplift <= 0
+                            ? '-'
+                            : `+${Math.round(profile.waterHoldingUplift * 100)}%`}
+                        </td>
+                        <td className="py-0.5 pr-2 text-right">
+                          {profile.nitrogenCreditKgHa <= 0
+                            ? '-'
+                            : `${profile.nitrogenCreditKgHa} kg`}
+                        </td>
+                        <td className="py-0.5 pr-2 text-right">
+                          {profile.persistenceDays} d
+                        </td>
+                        <td className="py-0.5 pr-2 text-right">
+                          {money(profile.costCentsPerAcre)}
+                        </td>
+                        <td className="py-0.5">
+                          <span>{profile.bestFor}</span>
+                          {amendAction === undefined ? null : (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="ml-1"
+                              disabled={!amendAction.available}
+                              title={
+                                amendAction.reason ?? amendAction.description
+                              }
+                              onClick={() => open(view.fieldId, profile.id)}
+                            >
+                              Apply
+                            </Button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 function CropInputsCard({
   context,
   rows,
   selected,
+  actions,
+  onOpenAction,
 }: {
   context: TurnContext;
   rows: readonly Row[];
   selected: EntityRecordView | undefined;
+  actions: readonly GameActionView[];
+  onOpenAction: (
+    id: string,
+    prefill?: Record<string, unknown>,
+    targetId?: string,
+  ) => void;
 }) {
   const gauges = nutrientGauges(context.fields);
-  const ph = phStatus(context.fields);
-  const slots = amendmentSlots(context.records);
-  const seeds = seedLots(context.products, context.records);
-  const labels = labelChecks(context.records);
-  const amendments = context.records.filter((record) =>
-    /amend|compost|biochar|lime|manure|gypsum|mulch/i.test(record.kind),
+  const nutrientAdvice = nutrientAdviceViews(context.fields);
+  // pH is a per-field reading: one farm-wide gauge labelled only "pH" hid
+  // which field was acid and which was fine.
+  const phFields = context.fields.flatMap((raw, index) => {
+    const status = phStatus([raw]);
+    if (status.ph === undefined) return [];
+    const record = asRecord(raw);
+    const id = String(
+      record['fieldId'] ?? record['field_id'] ?? record['id'] ?? `Field ${index + 1}`,
+    );
+    return [
+      {
+        id,
+        ph: status.ph,
+        ...(status.target === undefined ? {} : { target: status.target }),
+        ...(status.lagNote === undefined ? {} : { lagNote: status.lagNote }),
+      },
+    ];
+  });
+  const amendmentViews = amendmentProfileViews(context.fields);
+  const amendAction = actions.find(
+    (action) => action.toolName === 'apply_soil_amendment',
   );
+  const seeds = seedLots(context.products, context.records);
+  const varieties = varietyCatalog(context.crops);
+  const labels = labelChecks(context.records);
   const seedRates: SeedRateRow[] = [];
   for (const raw of context.crops) {
     const crop = asRecord(raw);
@@ -385,58 +844,156 @@ function CropInputsCard({
         </section>
 
         <section>
-          <h4 className={HEAD}>Soil pH</h4>
-          {ph.ph === undefined ? (
-            <p className={`text-xs ${MUTED}`}>No pH reported.</p>
-          ) : (
-            <MetricGauge label="pH" value={ph.ph} max={14} unit="" />
-          )}
-          {ph.target === undefined ? null : (
-            <p className={`text-[10px] ${MUTED}`}>Target {ph.target}</p>
-          )}
-          {ph.lagNote === undefined ? null : (
-            <p className={`text-[10px] ${MUTED}`}>{ph.lagNote}</p>
-          )}
-        </section>
-
-        <section>
-          <h4 className={HEAD}>Amendments</h4>
-          {slots.text === undefined ? (
+          <h4 className={HEAD}>Nutrient check</h4>
+          {nutrientAdvice.length === 0 ? (
             <p className={`text-xs ${MUTED}`}>
-              Amendment slot capacity not reported.
+              Not published - no field reports nutrient sufficiency.
             </p>
           ) : (
-            <p className="text-xs tabular-nums">{slots.text}</p>
-          )}
-          {amendments.length === 0 ? (
-            <p className={`text-xs ${MUTED}`}>No amendment records.</p>
-          ) : (
-            <ul className="mt-1 space-y-0.5 text-xs">
-              {amendments.map((record) => {
-                const fields = asRecord(record.fields);
-                const amendment =
-                  fields['amendmentId'] ??
-                  fields['amendment'] ??
-                  fields['productId'];
-                const until = fields['untilDay'] ?? fields['expiresDay'];
+            <ul className="space-y-1.5 text-xs">
+              {nutrientAdvice.map((row) => {
+                const reads = [
+                  ['N', row.nitrogen],
+                  ['P', row.phosphorus],
+                  ['K', row.potassium],
+                ] as const;
+                const sufficiency = reads
+                  .flatMap(([label, read]) =>
+                    read === undefined
+                      ? []
+                      : [
+                          `${label}${
+                            read.uptakeFraction === undefined
+                              ? ''
+                              : ` ${round(read.uptakeFraction * 100)}%`
+                          }${
+                            read.actualKgHa === undefined ||
+                            read.potentialKgHa === undefined
+                              ? ''
+                              : ` (${read.actualKgHa} of ${read.potentialKgHa} kg/ha)`
+                          }${read.status === undefined ? '' : ` · ${read.status}`}`,
+                        ],
+                  )
+                  .join(' · ');
+                const creditParts = [
+                  row.credits?.residueLbAc === undefined
+                    ? undefined
+                    : `residue ${round(row.credits.residueLbAc)}`,
+                  row.credits?.legumeLbAc === undefined
+                    ? undefined
+                    : `legume ${round(row.credits.legumeLbAc)}`,
+                  row.credits?.organicMatterLbAc === undefined
+                    ? undefined
+                    : `organic matter ${round(row.credits.organicMatterLbAc)}`,
+                  row.credits?.coverLbAc === undefined
+                    ? undefined
+                    : `cover ${round(row.credits.coverLbAc)}`,
+                ].filter((part): part is string => part !== undefined);
                 return (
-                  <li
-                    key={`${record.kind}:${record.id}`}
-                    className="flex flex-wrap items-baseline gap-2"
-                  >
-                    <span className="font-mono">{record.id}</span>
-                    {typeof amendment === 'string' ? (
-                      <span>{titleCase(amendment)}</span>
-                    ) : null}
-                    {typeof until === 'number' ? (
-                      <span className={MUTED}>until day {until}</span>
-                    ) : null}
+                  <li key={row.id} className="space-y-0.5 rounded border p-2">
+                    <div className="flex flex-wrap items-baseline gap-2">
+                      <span className="font-mono">{row.id}</span>
+                      {row.limitingNutrient === undefined ? null : (
+                        <Badge variant="outline">
+                          limiting {row.limitingNutrient}
+                        </Badge>
+                      )}
+                      {row.phQuality === undefined ? null : (
+                        <Badge
+                          variant={
+                            row.phQuality < 0.6 ? 'destructive' : 'outline'
+                          }
+                        >
+                          pH quality {round(row.phQuality * 100)}%
+                        </Badge>
+                      )}
+                    </div>
+                    <p className={`tabular-nums ${MUTED}`}>
+                      {[
+                        row.soilNitrogenLbAc === undefined
+                          ? undefined
+                          : `Soil N ${round(row.soilNitrogenLbAc)} lb/ac`,
+                        row.soilPhosphorusLbAc === undefined
+                          ? undefined
+                          : `P ${round(row.soilPhosphorusLbAc)} lb/ac`,
+                        row.soilPotassiumLbAc === undefined
+                          ? undefined
+                          : `K ${round(row.soilPotassiumLbAc)} lb/ac`,
+                      ]
+                        .filter((part): part is string => part !== undefined)
+                        .join(' · ')}
+                    </p>
+                    <p className="tabular-nums">
+                      {sufficiency.length === 0
+                        ? 'Crop sufficiency: Not published - no standing crop profile.'
+                        : sufficiency}
+                    </p>
+                    {row.mrtn === undefined ? null : (
+                      <p className="tabular-nums">
+                        MRTN {row.mrtn.lowLbAc}–{row.mrtn.highLbAc} lb N/ac ·{' '}
+                        {row.mrtn.rateLbAc} lb/ac after {row.mrtn.previousCropId}
+                      </p>
+                    )}
+                    {creditParts.length === 0 ? null : (
+                      <p className={`tabular-nums ${MUTED}`}>
+                        Credits
+                        {row.credits?.totalLbAc === undefined
+                          ? ''
+                          : ` ${round(row.credits.totalLbAc)} lb N/ac`}{' '}
+                        · {creditParts.join(' · ')}
+                      </p>
+                    )}
+                    {row.soilPh === undefined ? null : (
+                      <p className={MUTED}>
+                        pH {row.soilPh}
+                        {row.phBand === undefined
+                          ? ''
+                          : ` · best ${row.phBand.low}–${row.phBand.high}`}
+                        {row.limeNeutralPh === undefined
+                          ? ''
+                          : ` · lime moves pH toward ${row.limeNeutralPh}; above it lime is wasted`}
+                      </p>
+                    )}
                   </li>
                 );
               })}
             </ul>
           )}
         </section>
+
+        <section>
+          <h4 className={HEAD}>Soil pH</h4>
+          {phFields.length === 0 ? (
+            <p className={`text-xs ${MUTED}`}>No pH reported.</p>
+          ) : (
+            <div className="space-y-1">
+              {phFields.map((row) => (
+                <div key={row.id}>
+                  <MetricGauge
+                    label={`pH · ${row.id}`}
+                    value={row.ph}
+                    max={14}
+                    unit=""
+                  />
+                  {row.target === undefined ? null : (
+                    <p className={`text-[10px] ${MUTED}`}>
+                      Target {row.target}
+                    </p>
+                  )}
+                  {row.lagNote === undefined ? null : (
+                    <p className={`text-[10px] ${MUTED}`}>{row.lagNote}</p>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+
+        <AmendmentDrawer
+          views={amendmentViews}
+          amendAction={amendAction}
+          onOpenAction={onOpenAction}
+        />
 
         <section>
           <h4 className={HEAD}>Seed lots &amp; population</h4>
@@ -500,6 +1057,111 @@ function CropInputsCard({
                   )}
                 </div>
               ))}
+            </div>
+          )}
+        </section>
+
+        <section>
+          <h4 className={HEAD}>Varieties</h4>
+          {varieties.length === 0 ? (
+            <p className={`text-xs ${MUTED}`}>
+              Not published - the crop catalog carries no variety rows.
+            </p>
+          ) : (
+            <div className="space-y-2">
+              {[...new Set(varieties.map((variety) => variety.cropId))]
+                .sort((left, right) => left.localeCompare(right))
+                .map((cropId) => {
+                  const varietyRows = varieties.filter(
+                    (entry) => entry.cropId === cropId,
+                  );
+                  const rate = seedRates.find(
+                    (entry) => entry.cropId === cropId,
+                  );
+                  return (
+                    <div key={cropId} className="space-y-0.5">
+                      <div className="flex flex-wrap items-baseline gap-2 text-xs">
+                        <span className="font-medium">{titleCase(cropId)}</span>
+                        {rate?.acres === undefined ? null : (
+                          <span className={`tabular-nums ${MUTED}`}>
+                            Seed needed for {round(rate.acres)} ac:{' '}
+                            {round(rate.rate * rate.acres)}
+                            {rate.unit === undefined
+                              ? ''
+                              : ` ${rate.unit.replace(/\/ac(?:re)?$/i, '')}`}
+                          </span>
+                        )}
+                      </div>
+                      <table className="w-full text-[10px] tabular-nums">
+                        <thead>
+                          <tr className="border-b text-left text-muted-foreground">
+                            <th scope="col" className="py-0.5 pr-2 font-medium">
+                              Variety
+                            </th>
+                            <th
+                              scope="col"
+                              className="py-0.5 pr-2 text-right font-medium"
+                            >
+                              Maturity
+                            </th>
+                            <th
+                              scope="col"
+                              className="py-0.5 pr-2 text-right font-medium"
+                            >
+                              Yield pot.
+                            </th>
+                            <th
+                              scope="col"
+                              className="py-0.5 pr-2 text-right font-medium"
+                            >
+                              Disease res.
+                            </th>
+                            <th
+                              scope="col"
+                              className="py-0.5 text-right font-medium"
+                            >
+                              Seed cost
+                            </th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {varietyRows.map((variety) => (
+                            <tr
+                              key={variety.id}
+                              className="border-b border-border/50"
+                            >
+                              <th
+                                scope="row"
+                                className="py-0.5 pr-2 text-left font-normal"
+                              >
+                                {variety.name}
+                              </th>
+                              <td className="py-0.5 pr-2 text-right">
+                                {variety.maturityOffsetDays >= 0 ? '+' : ''}
+                                {variety.maturityOffsetDays} d
+                              </td>
+                              <td className="py-0.5 pr-2 text-right">
+                                {variety.yieldPotentialPct}%
+                              </td>
+                              <td className="py-0.5 pr-2 text-right">
+                                {variety.diseaseResistancePct}%
+                              </td>
+                              <td className="py-0.5 text-right">
+                                {variety.seedCostPremiumPct >= 0 ? '+' : ''}
+                                {variety.seedCostPremiumPct}%
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  );
+                })}
+              <p className={`text-[10px] ${MUTED}`}>
+                A lot picker (quantity versus seed needed) and variety
+                performance are Not published - seed and harvest lots do not
+                carry a crop or variety binding to the dashboard.
+              </p>
             </div>
           )}
         </section>
@@ -769,12 +1431,26 @@ export function CropDesk({ context, actions, onOpenAction }: DeskProps) {
     activeField === undefined
       ? undefined
       : harvestReadiness(activeField.raw, activeCropEntry);
+  const activeHistory =
+    activeField === undefined
+      ? undefined
+      : fieldHistoryRow(context.desks?.crop?.fieldHistory, activeField.id);
+  const activeSeasonRows =
+    activeHistory === undefined
+      ? []
+      : (activeHistory.seasonRows ??
+        activeHistory.seasons.map(
+          (cropId): FieldSeasonRow => ({ cropId }),
+        ));
   const lossLines =
     activeField === undefined
       ? []
       : lossExplanations(context.alerts, activeField.id);
   const bins = binStrip(context.desks?.storage?.lots ?? []);
-  const guides = context.crops.map((entry) => cropGuide(entry));
+  const guides = context.crops.map((entry) => ({
+    guide: cropGuide(entry),
+    entry,
+  }));
   const plantAction =
     actions.find(
       (a) => a.available && /plant/i.test(`${a.toolName} ${a.id}`),
@@ -875,7 +1551,7 @@ export function CropDesk({ context, actions, onOpenAction }: DeskProps) {
             </p>
           ) : (
             <ul className="grid gap-1.5 sm:grid-cols-2 xl:grid-cols-3">
-              {guides.map((guide, index) => (
+              {guides.map(({ guide, entry }, index) => (
                 <li
                   key={`${guide.name}-${index}`}
                   className="rounded border p-2 text-xs"
@@ -905,6 +1581,11 @@ export function CropDesk({ context, actions, onOpenAction }: DeskProps) {
                       />
                     )}
                   </dl>
+                  <ProduceGuideCard
+                    entry={entry}
+                    guide={guide}
+                    lots={context.desks?.storage?.lots ?? []}
+                  />
                 </li>
               ))}
             </ul>
@@ -983,7 +1664,12 @@ export function CropDesk({ context, actions, onOpenAction }: DeskProps) {
             <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
               {rows.map((row) => {
                 const chips = fieldStress(row.raw);
-                const hint = rotationHint(row.raw, context.records);
+                const risks = fieldRisk(row.raw);
+                const hint = rotationHint(
+                  row.raw,
+                  context.records,
+                  context.crops,
+                );
                 const history = fieldHistoryRow(
                   context.desks?.crop?.fieldHistory,
                   row.id,
@@ -1025,6 +1711,16 @@ export function CropDesk({ context, actions, onOpenAction }: DeskProps) {
                             key={`${chip.label}-${chip.value}`}
                             chip={chip}
                           />
+                        ))}
+                      </div>
+                    )}
+                    {risks.length === 0 ? null : (
+                      <div
+                        className="mt-1 flex flex-wrap gap-1"
+                        aria-label={`Risk strip for ${row.id}`}
+                      >
+                        {risks.map((chip) => (
+                          <RiskChipView key={chip.id} chip={chip} />
                         ))}
                       </div>
                     )}
@@ -1076,6 +1772,122 @@ export function CropDesk({ context, actions, onOpenAction }: DeskProps) {
       <Card>
         <CardContent className="space-y-2">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h3 className="font-medium">Rotation timeline</h3>
+            <p className={`text-xs ${MUTED}`}>
+              One labelled model: the engine rotation verdict for the selected
+              field.
+            </p>
+          </div>
+          {activeField === undefined || activeHistory === undefined ? (
+            <p className={`py-2 text-center text-sm ${MUTED}`}>
+              {activeField === undefined
+                ? 'No field selected.'
+                : 'No crop history published for this field.'}
+            </p>
+          ) : (
+            <div className="space-y-2 rounded border p-2 text-xs">
+              <table className="w-full text-left tabular-nums">
+                <caption className="sr-only">
+                  Crop history for {activeField.id}
+                </caption>
+                <thead>
+                  <tr className="border-b text-muted-foreground">
+                    <th scope="col" className="py-0.5 font-medium">
+                      Year
+                    </th>
+                    <th scope="col" className="py-0.5 font-medium">
+                      Crop
+                    </th>
+                    <th scope="col" className="py-0.5 text-right font-medium">
+                      Yield / acre
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {activeSeasonRows.length === 0 ? (
+                    <tr>
+                      <td colSpan={3} className={MUTED}>
+                        No season rows reported.
+                      </td>
+                    </tr>
+                  ) : (
+                    activeSeasonRows.map((season, index) => (
+                      <tr
+                        key={`${season.cropId}-${index}`}
+                        className="border-b border-border/50"
+                      >
+                        <td className="py-0.5">
+                          {season.yearIndex ?? 'not reported'}
+                        </td>
+                        <td className="py-0.5">
+                          {names.get(season.cropId) ??
+                            titleCase(season.cropId)}
+                        </td>
+                        <td className="py-0.5 text-right">
+                          {season.yieldPerAcre === undefined
+                            ? 'not reported'
+                            : round(season.yieldPerAcre)}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+              {activeHistory.rotation === undefined ? (
+                <p className={MUTED}>
+                  No next-crop rotation verdict published.
+                </p>
+              ) : (
+                <div className="space-y-0.5">
+                  <p>
+                    Next{' '}
+                    <span className="font-medium">
+                      {names.get(activeHistory.rotation.cropId) ??
+                        titleCase(activeHistory.rotation.cropId)}
+                    </span>{' '}
+                    ·{' '}
+                    {activeHistory.rotation.rejected
+                      ? 'rejected'
+                      : activeHistory.rotation.accepted
+                        ? 'accepted'
+                        : 'penalised'}
+                    {activeHistory.rotation.penaltyFactor === undefined
+                      ? ''
+                      : ` · ×${activeHistory.rotation.penaltyFactor.toFixed(2)}`}
+                    {activeHistory.rotation.consecutiveYears === undefined
+                      ? ''
+                      : ` · ${activeHistory.rotation.consecutiveYears} consecutive year(s)`}
+                    {activeHistory.rotation.requiredIntervalYears === undefined
+                      ? ''
+                      : ` · interval ${activeHistory.rotation.requiredIntervalYears} yr`}
+                  </p>
+                  {activeHistory.rotation.reasons.length === 0 ? null : (
+                    <ul className="space-y-0.5">
+                      {activeHistory.rotation.reasons.map((reason) => (
+                        <li key={reason} className="text-warning">
+                          • {reason}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {activeHistory.rotation.advice === undefined ? null : (
+                    <p className={MUTED}>{activeHistory.rotation.advice}</p>
+                  )}
+                </div>
+              )}
+              <p className={MUTED}>
+                The field chip reads this same verdict. Per-year penalty in
+                bushels and dollars, and the legume N credit ledger, are not
+                published in this view.
+              </p>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardContent className="space-y-2">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h3 className="font-medium">Stone and weed pass planner</h3>
             <p className={`text-xs ${MUTED}`}>
               Stone load against tolerance, weed window and crop-injury risk.
@@ -1118,6 +1930,47 @@ export function CropDesk({ context, actions, onOpenAction }: DeskProps) {
                   </span>
                 )}
               </div>
+              {readiness.moisture === undefined ? null : (
+                <div className="mt-1">
+                  <MetricGauge
+                    label={`Moisture${readiness.moisture.estimate ? ' (estimate)' : ''}`}
+                    value={readiness.moisture.valuePct}
+                    max={Math.max(
+                      readiness.moisture.valuePct,
+                      readiness.moisture.severeMoisturePct ?? 0,
+                      readiness.moisture.idealHarvest?.max ?? 0,
+                      1,
+                    )}
+                    unit="%"
+                    estimate={readiness.moisture.estimate}
+                    {...(readiness.moisture.safeStorage === undefined
+                      ? {}
+                      : { target: readiness.moisture.safeStorage.max })}
+                    tone={
+                      readiness.moisture.severeMoisturePct !== undefined &&
+                      readiness.moisture.valuePct >
+                        readiness.moisture.severeMoisturePct
+                        ? 'danger'
+                        : readiness.moisture.safeStorage !== undefined &&
+                            readiness.moisture.valuePct >
+                              readiness.moisture.safeStorage.max
+                          ? 'warning'
+                          : 'default'
+                    }
+                  />
+                  <p className={`text-[10px] ${MUTED}`}>
+                    {readiness.moisture.safeStorage === undefined
+                      ? 'Safe-storage band not published.'
+                      : `Safe storage ${readiness.moisture.safeStorage.min}-${readiness.moisture.safeStorage.max}%`}
+                    {readiness.moisture.idealHarvest === undefined
+                      ? ''
+                      : ` · market ${readiness.moisture.idealHarvest.min}-${readiness.moisture.idealHarvest.max}%`}
+                    {readiness.moisture.severeMoisturePct === undefined
+                      ? ''
+                      : ` · severe gate ${readiness.moisture.severeMoisturePct}%`}
+                  </p>
+                </div>
+              )}
               {readiness.reasons.length === 0 ? (
                 <p className={`mt-1 text-xs ${MUTED}`}>
                   No readiness signals reported.
@@ -1128,7 +1981,11 @@ export function CropDesk({ context, actions, onOpenAction }: DeskProps) {
                     <li
                       key={reason}
                       className={
-                        /above 15%/.test(reason) ? 'text-warning' : MUTED
+                        /above (15|the .* severe)|severe gate|above the .* market/.test(
+                          reason,
+                        )
+                          ? 'text-warning'
+                          : MUTED
                       }
                     >
                       {reason}
@@ -1222,7 +2079,13 @@ export function CropDesk({ context, actions, onOpenAction }: DeskProps) {
         </Card>
       </div>
 
-      <CropInputsCard context={context} rows={rows} selected={selected} />
+      <CropInputsCard
+        context={context}
+        rows={rows}
+        selected={selected}
+        actions={actions}
+        onOpenAction={onOpenAction}
+      />
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Card>

@@ -163,9 +163,14 @@ describe('professional consultations', () => {
   test('alerts feed the daily observation', async () => {
     const state = requested(await base());
     expect(consultationAlerts(state).length).toBeGreaterThan(0);
+    const alert = consultationAlerts(state)[0];
+    expect(alert?.specialistId).toBe('vet');
+    expect(alert?.specialistLabel).toBe('Veterinarian');
+    expect(alert?.topic).toBe('health');
+    expect(alert?.replyState).toBe('pending');
     expect(
-      buildObservation(state).alerts.some((alert) =>
-        alert.id.startsWith('consult:'),
+      buildObservation(state).alerts.some((entry) =>
+        entry.id.startsWith('consult:'),
       ),
     ).toBe(true);
   });

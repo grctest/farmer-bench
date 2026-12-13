@@ -9,6 +9,8 @@ import {
   assertCalibrationBands,
   assertCalibrationSourceCoverage,
   CALIBRATION_BANDS,
+  CALIBRATION_DEVIATION_REVIEWS,
+  CALIBRATION_REVIEW_AS_OF,
   CALIBRATION_SOURCE_EXCLUSIONS,
   calibrationAcceptanceGate,
   calibrationEvidence,
@@ -67,7 +69,11 @@ describe('calibration acceptance bands', () => {
       CALIBRATION_BANDS,
       buildDefaultCalibrationObservations(),
     );
-    const gate = calibrationAcceptanceGate(results);
+    const gate = calibrationAcceptanceGate(
+      results,
+      CALIBRATION_DEVIATION_REVIEWS,
+      CALIBRATION_REVIEW_AS_OF,
+    );
     expect(gate.ok).toBe(false);
     expect(gate.blockers).toEqual([
       'market-analyst-accuracy: missing observation',
@@ -95,7 +101,11 @@ describe('calibration acceptance bands', () => {
       CALIBRATION_BANDS,
       buildDefaultCalibrationObservations(),
     );
-    const evidence = calibrationEvidence(results);
+    const evidence = calibrationEvidence(
+      results,
+      CALIBRATION_DEVIATION_REVIEWS,
+      CALIBRATION_REVIEW_AS_OF,
+    );
     expect(evidence.metrics).toHaveLength(CALIBRATION_BANDS.length);
     expect(evidence.documented).toHaveLength(6);
     expect([...evidence.accepted].sort()).toEqual([

@@ -16,6 +16,7 @@ import { liveMetricsFor } from '@/game/record-context';
 import type { GameActionView } from '@/game/types';
 import { money, titleCase } from '@/lib/format';
 import type { DeskProps } from './desk-types';
+import { WorkWindowStrip } from './work-window-strip';
 
 const KIND = /perennial|orchard|vineyard|block|stand|tree|vine|strawberry/i;
 const TOOL = /perennial|prune|thin|harvest|orchard|vineyard|trellis|bloom/i;
@@ -160,6 +161,18 @@ function prefillFor(a: GameActionView, record: EntityRecordView | undefined) {
   return key === undefined ? {} : { [key]: record.id };
 }
 
+/** Perennial tools take field_id, so a block card prefills its field. */
+function prefillBlock(
+  a: GameActionView,
+  fieldId: string | undefined,
+): Record<string, unknown> {
+  if (fieldId === undefined) return {};
+  const key = ['field_id', 'fieldId'].find((entry) =>
+    a.propertyKeys.includes(entry),
+  );
+  return key === undefined ? {} : { [key]: fieldId };
+}
+
 function Meta({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex gap-1">
@@ -203,11 +216,13 @@ export function PerennialDesk({ context, actions, onOpenAction }: DeskProps) {
   });
   const windows = phenology(context.records);
   const currentDay = context.session.day;
-  const blockPlans = blockChoices(context.records).map((block) => ({
-    block,
-    key: `${block.kind}:${block.id}`,
-    plan: blockPlan(block, currentDay),
-  }));
+  const blockPlans = blockChoices(context.records, context.fields).map(
+    (block) => ({
+      block,
+      key: `${block.kind}:${block.id}`,
+      plan: blockPlan(block, currentDay),
+    }),
+  );
   const plansByKey = new Map(
     blockPlans.map((entry) => [entry.key, entry.plan]),
   );
@@ -217,12 +232,6 @@ export function PerennialDesk({ context, actions, onOpenAction }: DeskProps) {
       : plansByKey.get(`${selected.kind}:${selected.id}`);
   const frostWatch = blockPlans.some((entry) =>
     entry.plan.warnings.some((warning) => warning.startsWith('Frost')),
-  );
-  const notBearing = blockPlans.filter((entry) =>
-    entry.plan.lines.some(
-      (line) =>
-        line.label === 'Bearing' && line.value.startsWith('Not bearing'),
-    ),
   );
   const careChips = Object.entries(selected?.fields ?? {}).filter(([key]) =>
     /prune|thin/i.test(key),
@@ -448,15 +457,36 @@ export function PerennialDesk({ context, actions, onOpenAction }: DeskProps) {
             {careWindows.map((entry) => (
               <li
                 key={entry.id}
-                className="flex flex-wrap items-baseline gap-2 rounded border px-2 py-1"
+                className="space-y-1 rounded border px-2 py-1"
               >
-                <Badge
-                  variant={entry.daysLeft <= 7 ? 'destructive' : 'secondary'}
-                >
-                  {entry.daysLeft} day(s) left
-                </Badge>
-                <span>{entry.label}</span>
-                <span className={MUTED}>due day {entry.dueDay}</span>
+                <div className="flex flex-wrap items-baseline gap-2">
+                  <Badge
+                    variant={
+                      entry.open || entry.daysLeft <= 7
+                        ? 'destructive'
+                        : 'secondary'
+                    }
+                  >
+                    {entry.open
+                      ? `${entry.daysLeft} day(s) to close`
+                      : `${entry.daysLeft} day(s) left`}
+                  </Badge>
+                  <span>{entry.label}</span>
+                  <span className={MUTED}>due day {entry.dueDay}</span>
+                  {entry.daysLate === 0 ? null : (
+                    <span className="text-destructive">
+                      {entry.daysLate} day(s) late
+                    </span>
+                  )}
+                </div>
+                <WorkWindowStrip
+                  id={entry.id}
+                  kind={entry.window}
+                  label={entry.label}
+                  startDay={entry.startDay ?? entry.dueDay}
+                  endDay={entry.dueDay}
+                  currentDay={currentDay}
+                />
               </li>
             ))}
           </ul>
@@ -499,29 +529,119 @@ export function PerennialDesk({ context, actions, onOpenAction }: DeskProps) {
         )}
       </Panel>
 
-      <Panel title="Not bearing yet">
-        {notBearing.length === 0 ? (
+      <Panel title="Block hub">
+        {blockPlans.length === 0 ? (
           <p className={`text-sm ${MUTED}`}>
-            No block is reported as not bearing.
+            No perennial block reported. Establish one to start an orchard,
+            vineyard or strawberry stand.
           </p>
         ) : (
-          <ul className="space-y-1 text-xs">
-            {notBearing.map(({ block, key, plan }) => (
-              <li key={key} className="rounded border p-2">
-                <div className="flex flex-wrap items-center gap-2">
-                  <Badge variant="outline">{block.kind}</Badge>
-                  <span className="font-mono">{block.id}</span>
-                  {block.label === undefined ? null : (
-                    <span className={MUTED}>{block.label}</span>
+          <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+            {blockPlans.map(({ block, key, plan }) => {
+              const fieldId =
+                typeof block.fields['fieldId'] === 'string'
+                  ? block.fields['fieldId']
+                  : block.kind === 'perennialBlock'
+                    ? block.id
+                    : undefined;
+              const bearingLine = plan.lines.find(
+                (line) => line.label === 'Bearing',
+              );
+              const bearing =
+                bearingLine !== undefined && bearingLine.value.startsWith('Bearing');
+              const harvest = actions.find((action) =>
+                /harvest/i.test(`${action.toolName} ${action.label}`),
+              );
+              const prune = actions.find((action) =>
+                /prune/i.test(`${action.toolName} ${action.label}`),
+              );
+              const thin = actions.find((action) =>
+                /thin/i.test(`${action.toolName} ${action.label}`),
+              );
+              const blockAction = (
+                action: GameActionView | undefined,
+                label: string,
+                disabledReason?: string,
+              ) =>
+                action === undefined ? null : (
+                  <Button
+                    key={action.id}
+                    size="sm"
+                    variant="outline"
+                    disabled={
+                      !action.available || disabledReason !== undefined
+                    }
+                    title={
+                      disabledReason ?? action.reason ?? action.description
+                    }
+                    onClick={() =>
+                      onOpenAction(
+                        action.id,
+                        prefillBlock(action, fieldId),
+                      )
+                    }
+                  >
+                    {label}
+                  </Button>
+                );
+              return (
+                <div key={key} className="rounded border p-2 text-xs">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <Badge variant="outline">
+                      {block.kind === 'perennialBlock'
+                        ? 'block'
+                        : titleCase(block.kind)}
+                    </Badge>
+                    <span className="font-mono font-semibold">{block.id}</span>
+                    {block.label === undefined ? null : (
+                      <span className={MUTED}>{block.label}</span>
+                    )}
+                  </div>
+                  <dl className="mt-1 grid grid-cols-2 gap-x-2 gap-y-0.5">
+                    {plan.lines
+                      .filter((line) => line.label !== 'Block')
+                      .map((line, index) => (
+                        <div
+                          key={`${line.label}-${index}`}
+                          className="contents"
+                        >
+                          <dt className={MUTED}>{line.label}</dt>
+                          <dd
+                            className={`text-right tabular-nums ${
+                              line.tone === undefined
+                                ? ''
+                                : (TONE[line.tone] ?? '')
+                            }`}
+                          >
+                            {line.value}
+                          </dd>
+                        </div>
+                      ))}
+                  </dl>
+                  {plan.warnings.length === 0 ? null : (
+                    <ul className="mt-1 space-y-0.5">
+                      {plan.warnings.map((warning) => (
+                        <li key={warning} className="text-warning">
+                          • {warning}
+                        </li>
+                      ))}
+                    </ul>
                   )}
+                  <div className="mt-1 flex flex-wrap gap-1">
+                    {blockAction(prune, 'Prune')}
+                    {blockAction(thin, 'Thin')}
+                    {blockAction(
+                      harvest,
+                      'Harvest',
+                      bearing
+                        ? undefined
+                        : `${bearingLine?.value ?? 'Not bearing yet'} - first fruit in year 4 or later; this run may end before it.`,
+                    )}
+                  </div>
                 </div>
-                <p className="mt-0.5 text-warning">
-                  {plan.lines.find((line) => line.label === 'Bearing')?.value ??
-                    'Not bearing'}
-                </p>
-              </li>
-            ))}
-          </ul>
+              );
+            })}
+          </div>
         )}
       </Panel>
 

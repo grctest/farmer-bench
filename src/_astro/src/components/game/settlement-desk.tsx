@@ -18,7 +18,9 @@ import { reconcileTicket } from '@/game/ticket-reconcile.ts';
 import type { GameActionView } from '@/game/types';
 import { money, titleCase } from '@/lib/format';
 import type { DeskProps } from './desk-types';
+import { DestinationBoard } from './destination-board';
 import { HaulSettleWizard } from './haul-settle-wizard';
+import { SettlementReceiptBoard } from './market-depth';
 
 const BUYER = /buyer|elevator/i;
 const CONTRACT = /contract|position/i;
@@ -357,6 +359,10 @@ export function SettlementDesk({ context, actions, onOpenAction }: DeskProps) {
       >
         {tab === 'tickets' ? (
           <>
+            <DestinationBoard context={context} />
+            <SettlementReceiptBoard
+              board={context.desks?.sales?.settlementReceipts}
+            />
             <div className="grid gap-4 lg:grid-cols-2">
               <div className="space-y-4">
                 <Panel title="Delivery queue">

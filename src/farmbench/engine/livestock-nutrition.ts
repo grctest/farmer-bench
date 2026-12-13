@@ -112,6 +112,41 @@ export const COPPER_DOSING_PER_HEAD_CAP = 100;
 /** Bounded history of nightly copper dose stamps retained on a herd. */
 export const MAX_COPPER_DOSE_STAMPS = 16;
 
+/** Species copper tolerance as the engine models it. */
+export interface CopperSpeciesTolerance {
+  readonly speciesId: string;
+  /** True when a copper-bearing mineral can poison this species. */
+  readonly sensitive: boolean;
+  /** Per-head copper dose at which severity saturates, when sensitive. */
+  readonly toxicMgPerHead: number | null;
+  readonly note: string;
+}
+
+/**
+ * One species-tolerance authority: only sheep are copper-sensitive, so cattle
+ * mineral is a poisoning dose for them and a clean feed for every other
+ * species the engine models. Shared by the poisoning assessment and the herd
+ * copper projection so a band and a dose cannot disagree.
+ */
+export function copperSpeciesTolerance(
+  speciesId: string,
+): CopperSpeciesTolerance {
+  const species = normalizeLivestockSpeciesId(speciesId);
+  return species === 'sheep'
+    ? {
+        speciesId: species,
+        sensitive: true,
+        toxicMgPerHead: COPPER_TOXIC_MG_PER_HEAD,
+        note: 'sheep are copper-sensitive: cattle mineral carries copper they cannot excrete',
+      }
+    : {
+        speciesId: species,
+        sensitive: false,
+        toxicMgPerHead: null,
+        note: 'the engine models copper toxicity only for sheep',
+      };
+}
+
 /** Clock ordinal. */
 function clockOrdinal(clock: { yearIndex: number; day: number }): number {
   return clock.yearIndex * 365 + clock.day;
@@ -211,6 +246,7 @@ export function supplementMinerals(
   quantityKg: number,
   clock: { yearIndex: number; day: number },
   clearedFlags: readonly string[] = [],
+  productId?: string,
 ): { readonly herd: HerdState; readonly minerals: HerdMineralState } {
   if (!Number.isFinite(quantityKg) || quantityKg <= 0) {
     throw new RangeError('mineral quantity must be positive');
@@ -225,6 +261,7 @@ export function supplementMinerals(
     inventoryKg: (prior.inventoryKg ?? 0) + quantityKg,
     lastSupplementedYearIndex: clock.yearIndex,
     lastSupplementedDay: clock.day,
+    ...(productId === undefined ? {} : { lastProductId: productId }),
     deficiencyFlags: remainingFlags,
   };
   return {
@@ -547,8 +584,9 @@ export function assessCopperPoisoning(input: {
     outcomeTag: COPPER_OUTCOME_TAG,
     warning: '',
   };
-  const species = normalizeLivestockSpeciesId(input.speciesId);
-  if (species !== 'sheep') return clean;
+  const tolerance = copperSpeciesTolerance(input.speciesId);
+  if (!tolerance.sensitive) return clean;
+  const species = tolerance.speciesId;
   const profile = FEED_COMPOSITION_CATALOG[input.productId];
   if (
     profile === undefined ||
@@ -635,8 +673,7 @@ export interface CopperRiskAssessment {
 function copperRiskBandFor(
   assessment: CopperPoisoningAssessment,
 ): CopperRiskBand {
-  if (!assessment.poisoned) return 'none';
-  if (assessment.doseMgPerHead <= 0) return 'moderate';
+  if (!assessment.poisoned || assessment.doseMgPerHead <= 0) return 'none';
   if (assessment.severity < COPPER_RISK_BAND_THRESHOLDS.low) return 'low';
   if (assessment.severity < COPPER_RISK_BAND_THRESHOLDS.moderate) {
     return 'moderate';

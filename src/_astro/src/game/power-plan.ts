@@ -49,6 +49,98 @@ export interface PowerAlert {
 
 export type OutageRisk = 'ok' | 'watch' | 'risk';
 
+/**
+ * One automation asset the power gate paused. Mirrors the engine's
+ * `PausedAutomationAsset` projection; nothing is added client-side.
+ */
+export interface PausedAutomation {
+  readonly assetId: string;
+  readonly kind: string;
+  readonly loadKw: number;
+}
+
+/**
+ * The observation's authoritative power seam (`desks.infrastructure.power`).
+ * Every numeric field is present only when the engine published it.
+ */
+export interface PowerSeamReadout {
+  readonly gridUp: boolean;
+  readonly cause?: string;
+  readonly outageDaysRemaining: number;
+  readonly generatorFuelL: number;
+  readonly installedAutomationLoadKw: number;
+  readonly generatorReserveHours: number;
+  /** Estimate only: reserve hours divided by 24. */
+  readonly nightsLeft?: number;
+  /** True when the estimate is under the engine's two-night reserve. */
+  readonly lowReserve: boolean;
+  readonly pausedAutomation: readonly PausedAutomation[];
+  readonly pausedAutomationIds: readonly string[];
+}
+
+/** Engine low-reserve tick; mirrors `GENERATOR_LOW_RESERVE_NIGHTS`. */
+export const GENERATOR_LOW_RESERVE_NIGHTS = 2;
+
+function finiteNumber(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+}
+
+function pausedAutomationOf(value: unknown): PausedAutomation[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((entry) => {
+    const record = asRecord(entry);
+    const assetId = record['assetId'];
+    if (typeof assetId !== 'string' || assetId.length === 0) return [];
+    const kind = record['kind'];
+    const loadKw = finiteNumber(record['loadKw']);
+    return [
+      {
+        assetId,
+        kind: typeof kind === 'string' ? kind : 'asset',
+        loadKw: loadKw ?? 0,
+      },
+    ];
+  });
+}
+
+/**
+ * Reads the power seam into the card's display shape. Returns undefined when
+ * the observation carries no seam (or no grid truth), so the card prints
+ * `Not published` instead of inferring an outage from machine fields.
+ */
+export function powerSeamReadout(
+  raw: unknown,
+): PowerSeamReadout | undefined {
+  const record = asRecord(raw);
+  if (typeof record['gridUp'] !== 'boolean') return undefined;
+  const outageDaysRemaining =
+    finiteNumber(record['outageDaysRemaining']) ?? 0;
+  const generatorFuelL = finiteNumber(record['generatorFuelL']) ?? 0;
+  const installedAutomationLoadKw =
+    finiteNumber(record['installedAutomationLoadKw']) ?? 0;
+  const generatorReserveHours =
+    finiteNumber(record['generatorReserveHours']) ?? 0;
+  const nightsLeft =
+    generatorReserveHours > 0
+      ? round(generatorReserveHours / 24, 1)
+      : undefined;
+  const pausedAutomation = pausedAutomationOf(record['pausedAutomation']);
+  const cause = record['cause'];
+  return {
+    gridUp: record['gridUp'],
+    ...(typeof cause === 'string' && cause.length > 0 ? { cause } : {}),
+    outageDaysRemaining,
+    generatorFuelL,
+    installedAutomationLoadKw,
+    generatorReserveHours,
+    ...(nightsLeft === undefined ? {} : { nightsLeft }),
+    lowReserve:
+      nightsLeft !== undefined && nightsLeft < GENERATOR_LOW_RESERVE_NIGHTS,
+    pausedAutomation,
+    pausedAutomationIds: pausedAutomation.map((asset) => asset.assetId),
+  };
+}
+
 function scalarFields(value: unknown): Record<string, Scalar> {
   const out: Record<string, Scalar> = {};
   for (const [key, entry] of Object.entries(asRecord(value))) {

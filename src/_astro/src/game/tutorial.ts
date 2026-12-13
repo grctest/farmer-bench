@@ -5,6 +5,10 @@ export interface ObjectiveProgress {
   readonly tended: boolean;
   readonly harvested: boolean;
   readonly sold: boolean;
+  /** A species chore such as an egg collection or a guardian-dog walk. */
+  readonly chored: boolean;
+  /** A beneficial release planned and submitted from the Pest desk. */
+  readonly released: boolean;
 }
 
 export interface GameObjective {
@@ -19,6 +23,8 @@ const EMPTY_PROGRESS: ObjectiveProgress = {
   tended: false,
   harvested: false,
   sold: false,
+  chored: false,
+  released: false,
 };
 
 function storageKey(sessionId: string): string {
@@ -38,6 +44,8 @@ export function readProgress(sessionId: string): ObjectiveProgress {
       tended: record['tended'] === true,
       harvested: record['harvested'] === true,
       sold: record['sold'] === true,
+      chored: record['chored'] === true,
+      released: record['released'] === true,
     };
   } catch {
     return EMPTY_PROGRESS;
@@ -56,6 +64,8 @@ export function recordProgress(
       ['feed', 'water', 'treat', 'collect'].includes(actionId),
     harvested: current.harvested || actionId === 'harvest',
     sold: current.sold || actionId === 'sell',
+    chored: current.chored || actionId === 'species-chore',
+    released: current.released || actionId === 'release-beneficials',
   };
   if (typeof window !== 'undefined') {
     try {
@@ -84,6 +94,18 @@ export function buildObjectives(
       label: 'Tend an animal',
       hint: 'Feed, water, treat, or collect from a herd.',
       done: progress.tended,
+    },
+    {
+      id: 'chore',
+      label: 'Run a species chore',
+      hint: 'Collect eggs, walk the dogs or check a brooder from the Animals desk.',
+      done: progress.chored,
+    },
+    {
+      id: 'release',
+      label: 'Release a beneficial',
+      hint: 'Plan a release from the Pest desk while a pest is present.',
+      done: progress.released,
     },
     {
       id: 'harvest',

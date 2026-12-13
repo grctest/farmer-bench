@@ -18,7 +18,7 @@ import {
 } from '@/game/settlement-preview';
 import type { GameActionView, GameChoice, GameInput } from '@/game/types';
 import { useFocusTrap } from '@/hooks/use-focus-trap';
-import { money } from '@/lib/format';
+import { money, shortHash } from '@/lib/format';
 
 export function ActionDialog({
   action,
@@ -144,6 +144,7 @@ export function ActionDialog({
             confirmLabel="Do it"
             onNext={() => {
               setStage('preview');
+              if (action.acceptsDryRun === false) return;
               onPreview();
             }}
             onBack={() => setStage('step')}
@@ -249,14 +250,41 @@ export function ActionDialog({
             preview=
             {
               <div className="space-y-2">
-                {preview.length === 0 ? null : (
+                {preview.length === 0 ? (
+                  <p className="text-[11px] text-muted-foreground">
+                    {action.acceptsDryRun === false
+                      ? 'This tool does not accept a dry run, so there is no preview. Confirming will act on the farm.'
+                      : 'No preview was returned; nothing has changed yet.'}
+                  </p>
+                ) : (
                   <ul className="space-y-1">
                     {preview.map((result, index) => (
-                      <li key={`${result.name}-${index}`}>
+                      <li key={`${result.name}-${index}`} className="space-y-1">
                         <OutcomeBanner
                           result={result}
                           onOpenTool={onOpenTool}
                         />
+                        <p className="text-[11px] text-muted-foreground">
+                          {result.stateChanged
+                            ? result.changedSections.length === 0
+                              ? 'This action would change farm state.'
+                              : `Would change: ${result.changedSections.join(', ')}`
+                            : 'Nothing has changed yet.'}
+                        </p>
+                        {result.previewDigest === undefined ? null : (
+                          <p className="font-mono text-[10px] text-muted-foreground">
+                            State{' '}
+                            {result.stateHashBefore === undefined ||
+                            result.stateHashBefore === result.previewDigest
+                              ? ''
+                              : `${shortHash(result.stateHashBefore)} → `}
+                            {shortHash(result.previewDigest)}
+                            {result.stateHashBefore !== undefined &&
+                            result.stateHashBefore === result.previewDigest
+                              ? ' · before = after'
+                              : ''}
+                          </p>
+                        )}
                       </li>
                     ))}
                   </ul>
@@ -290,15 +318,22 @@ export function ActionDialog({
                       {waterfall.length === 0 ? null : (
                         <LedgerTable
                           title={`${result.name} line items`}
-                          rows={waterfall.map((line) => ({
-                            label: line.label,
-                            ...(line.direction === 'debit'
-                              ? { debitCents: Math.abs(line.cents) }
-                              : { creditCents: line.cents }),
-                            ...(line.runningCents === undefined
-                              ? {}
-                              : { balanceCents: line.runningCents }),
-                          }))}
+                          rows={waterfall.map((line) =>
+                            line.direction === 'memo'
+                              ? {
+                                  label: line.label,
+                                  note: `${money(line.cents)} · memo, not cash`,
+                                }
+                              : {
+                                  label: line.label,
+                                  ...(line.direction === 'debit'
+                                    ? { debitCents: Math.abs(line.cents) }
+                                    : { creditCents: line.cents }),
+                                  ...(line.runningCents === undefined
+                                    ? {}
+                                    : { balanceCents: line.runningCents }),
+                                },
+                          )}
                         />
                       )}
                       {check === undefined || check.matches ? null : (
@@ -521,6 +556,14 @@ function GameInputControl({
         {input.hint === undefined ? null : (
           <p className="text-xs text-muted-foreground">{input.hint}</p>
         )}
+        {input.step === 1 &&
+        typeof value === 'number' &&
+        !Number.isInteger(value) ? (
+          <p role="alert" className="text-xs text-warning">
+            This field stores whole units only - {value} would be refused.
+            Round it to {Math.round(value)} or enter a whole number.
+          </p>
+        ) : null}
         {suggested === undefined ? null : (
           <button
             type="button"

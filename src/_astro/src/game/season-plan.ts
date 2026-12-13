@@ -1,9 +1,15 @@
 import {
+  type FieldHistoryRow,
+  type PlantingCalendarWindow,
+  plantingWindows,
+} from './crop-plan';
+import {
   type FieldChoice,
   type HerdChoice,
   type HousingChoice,
   housingHeadroom,
 } from './entity-choices';
+import type { PlantBackGate } from './pest-plan';
 import type { GameActionView } from './types';
 
 export type PlanTone = 'info' | 'success' | 'warning' | 'danger' | 'muted';
@@ -26,10 +32,42 @@ const TREAT = /treat/i;
 const QUARANTINE = /quarantin/i;
 const SELL = /sell/i;
 const BUY = /buy/i;
+const CARE_PROCEDURE =
+  /dehorn|castrate|tag-animals|trim-hooves|dental-check|clean-feedlot/;
+const REPRO_PROTOCOL = /sync-protocol|embryo-transfer/;
+
+export interface CropPlanOptions {
+  /** Crop catalog entry with planting windows and handling bands. */
+  readonly crop?: unknown;
+  /** Bounded field history for the rotation effect and penalty factor. */
+  readonly history?: FieldHistoryRow;
+  /** Plant-back gate from the engine's label-gate inputs. */
+  readonly plantBack?: PlantBackGate;
+}
+
+const MONTHS = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+] as const;
+
+function windowText(window: PlantingCalendarWindow): string {
+  return `${MONTHS[window.startMonth - 1] ?? window.startMonth} ${window.startDay} - ${MONTHS[window.endMonth - 1] ?? window.endMonth} ${window.endDay}`;
+}
 
 export function cropPlan(
   field: FieldChoice | undefined,
   action: GameActionView | undefined,
+  options: CropPlanOptions = {},
 ): GuidedPlan {
   const lines: PlanLine[] = [];
   if (field !== undefined) {
@@ -65,6 +103,95 @@ export function cropPlan(
     lines.push({ label: 'Operation', value: action.label });
   }
 
+  const cropWindows =
+    options.crop === undefined ? {} : plantingWindows(options.crop);
+  const plantingNow =
+    action !== undefined &&
+    PLANT.test(`${action.id} ${action.toolName} ${action.label}`);
+  if (plantingNow) {
+    const window = cropWindows.window;
+    if (window !== undefined) {
+      lines.push({
+        label: 'Planting window',
+        value: windowText(window),
+        tone: 'info',
+      });
+    }
+    if (cropWindows.optimal !== undefined) {
+      lines.push({
+        label: 'Optimum window',
+        value: windowText(cropWindows.optimal),
+        tone: 'info',
+      });
+    }
+    // The final insurance day is engine-owned and not projected into this
+    // view yet; say so rather than invent a date.
+    lines.push({
+      label: 'Insurance deadline',
+      value: 'not published to this view',
+      tone: 'muted',
+    });
+    if (field?.soilTemperatureC !== undefined) {
+      const spring = window === undefined || window.startMonth <= 6;
+      if (spring) {
+        const open = field.soilTemperatureC >= 10;
+        lines.push({
+          label: 'Soil temp gauge',
+          value: `${field.soilTemperatureC} °C of 10 °C · ${open ? 'gate open' : 'too cold'}`,
+          tone: open ? 'success' : 'warning',
+        });
+      } else {
+        lines.push({
+          label: 'Soil temp gauge',
+          value: `${field.soilTemperatureC} °C · fall planting, the 10 °C spring gate does not apply`,
+          tone: 'info',
+        });
+      }
+    }
+    lines.push({
+      label: 'Varieties',
+      value: 'ranked list returns with the plant form',
+      tone: 'muted',
+    });
+    lines.push({
+      label: 'Seed cost',
+      value: 'settled quote on the plant form',
+      tone: 'muted',
+    });
+    const rotation = options.history?.rotation;
+    if (rotation !== undefined) {
+      lines.push({
+        label: 'Rotation effect',
+        value: [
+          rotation.accepted
+            ? 'accepted'
+            : rotation.rejected
+              ? 'rejected'
+              : 'penalised',
+          rotation.penaltyFactor === undefined
+            ? undefined
+            : `×${rotation.penaltyFactor.toFixed(2)}`,
+          rotation.reasons[0],
+        ]
+          .filter((part): part is string => part !== undefined)
+          .join(' · '),
+        tone: rotation.rejected
+          ? 'danger'
+          : rotation.penaltyFactor !== undefined &&
+              rotation.penaltyFactor < 1
+            ? 'warning'
+            : 'success',
+      });
+    }
+    if (options.plantBack !== undefined) {
+      lines.push({
+        label: 'Plant-back',
+        value: options.plantBack.text,
+        tone: options.plantBack.open === false ? 'warning' : 'info',
+      });
+    }
+  }
+
   const warnings: string[] = [];
   if (field !== undefined && action !== undefined) {
     const tool = action.toolName;
@@ -85,7 +212,8 @@ export function cropPlan(
     if (
       PLANT.test(tool) &&
       field.soilTemperatureC !== undefined &&
-      field.soilTemperatureC < 10
+      field.soilTemperatureC < 10 &&
+      (cropWindows.window === undefined || cropWindows.window.startMonth <= 6)
     ) {
       warnings.push(
         `Soil is ${field.soilTemperatureC} °C, below the 10 °C planting gate.`,
@@ -185,6 +313,16 @@ export function animalPlan(
     }
     if (BUY.test(id)) {
       warnings.push('The purchase reserves three days of feed and water.');
+    }
+    if (CARE_PROCEDURE.test(id)) {
+      warnings.push(
+        'A skilled operator is required; the engine refuses below the minimum skill (SKILL_TOO_LOW) and may record a complication.',
+      );
+    }
+    if (REPRO_PROTOCOL.test(id)) {
+      warnings.push(
+        'The protocol is paid up front and resolves on the next Night; keep the herd available.',
+      );
     }
   }
   if (herd?.healthPct !== undefined && herd.healthPct < 60) {

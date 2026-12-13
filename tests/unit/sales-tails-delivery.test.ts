@@ -72,6 +72,7 @@ describe('sales tails: delivery enforcement', () => {
       enforceDelivery: false,
     });
     expect(blocked.code).toBe('DELIVERY_REQUIRED');
+    expect(blocked.data).toMatchObject({ enablingTool: 'haul_load' });
     expect(blocked.state.finance.cashCents).toBe(before);
     expect(
       blocked.state.inventory.find((lot) => lot.id === 'L-TAILS-DELIVERY')

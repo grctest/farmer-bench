@@ -20,8 +20,6 @@ import type { DeskProps } from './desk-types';
 const STORAGE_KIND = /lot|bin|structure|receipt|dryer|inventory|warehouse/i;
 const STORAGE_TOOL =
   /storage|store|bin|silo|lot|warehouse|dry|grain|haul|logistics/i;
-const SAFE_MOISTURE_PCT = 15.5;
-const HOT_TEMPERATURE_C = 30;
 const LABEL =
   'mb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground';
 const MUTED = 'text-muted-foreground';
@@ -61,6 +59,94 @@ function prefillFor(
   const candidates = [`${base}_id`, `${base}Id`, 'lot_id', 'structure_id'];
   const key = action.propertyKeys.find((entry) => candidates.includes(entry));
   return key === undefined ? {} : { [key]: record.id };
+}
+
+/** Hundredweight per tonne, matching engine/storage-logistics root math. */
+const CWT_PER_TONNE = 22.046226;
+const CWT_PER_SHORT_TON = 20;
+
+/**
+ * Secondary root-weight equivalent for a structure capacity. Only the units the
+ * engine treats as root weight are converted; bushels and square feet are left
+ * alone because their conversion needs a crop test weight the desk does not
+ * have.
+ */
+export function rootCapacityEquivalent(
+  capacity: number,
+  unit: string,
+): string | undefined {
+  if (!Number.isFinite(capacity)) return undefined;
+  const round = (value: number) => Math.round(value * 10) / 10;
+  if (unit === 'cwt') return `${round(capacity / CWT_PER_TONNE)} t`;
+  if (unit === 't') return `${round(capacity * CWT_PER_TONNE)} cwt`;
+  if (unit === 'short_ton') return `${round(capacity * CWT_PER_SHORT_TON)} cwt`;
+  return undefined;
+}
+
+export interface StructureStatus {
+  readonly label: 'Healthy' | 'Watch' | 'Heating' | 'Failed';
+  readonly tone: 'success' | 'warning' | 'danger';
+  readonly reason: string;
+}
+
+/**
+ * Status chip read only from published structure fields. The reason names the
+ * field that decided it so the chip never pretends to be an engine verdict.
+ */
+export function structureStatus(structure: {
+  readonly condition: number;
+  readonly stormDamagePct?: number;
+  readonly prepFreshDaysRemaining?: number;
+  readonly riskSummary?: {
+    readonly heating: boolean;
+    readonly sampleGradeSuspected: boolean;
+    readonly wetHolding: boolean;
+  };
+}): StructureStatus {
+  if (structure.riskSummary?.heating === true) {
+    return {
+      label: 'Heating',
+      tone: 'danger',
+      reason: 'the heating risk flag is set',
+    };
+  }
+  if (
+    structure.condition <= 0 ||
+    (structure.stormDamagePct !== undefined &&
+      structure.stormDamagePct >= 50)
+  ) {
+    return {
+      label: 'Failed',
+      tone: 'danger',
+      reason:
+        structure.condition <= 0
+          ? 'condition is at zero'
+          : 'storm damage is 50% or more',
+    };
+  }
+  if (
+    structure.riskSummary?.wetHolding === true ||
+    structure.riskSummary?.sampleGradeSuspected === true ||
+    (structure.stormDamagePct !== undefined &&
+      structure.stormDamagePct > 0) ||
+    (structure.prepFreshDaysRemaining !== undefined &&
+      structure.prepFreshDaysRemaining <= 0)
+  ) {
+    return {
+      label: 'Watch',
+      tone: 'warning',
+      reason:
+        structure.riskSummary?.wetHolding === true
+          ? 'wet holding is flagged'
+          : structure.riskSummary?.sampleGradeSuspected === true
+            ? 'a sample grade is suspected'
+            : structure.stormDamagePct !== undefined &&
+                structure.stormDamagePct > 0
+              ? `storm damage is ${structure.stormDamagePct}%`
+              : 'bin prep has expired',
+    };
+  }
+  return { label: 'Healthy', tone: 'success', reason: 'no flag is set' };
 }
 
 function FieldList({ entries }: { entries: readonly HintRow[] }) {
@@ -145,28 +231,46 @@ const STORAGE_CLASS_LABEL: Readonly<Record<StorageClass, string>> = {
   forage: 'forage / hay',
   root: 'root crop',
   flower: 'cut flowers',
+  produce: 'produce (fruit / vegetable)',
   'livestock-product': 'livestock product',
   other: 'general lot',
 };
 
-function StorageHints({ facts }: { facts: FactMap }) {
+type StorageLot = NonNullable<ReturnType<typeof storageDesk>>['lots'][number];
+
+function StorageHints({
+  facts,
+  lot,
+}: {
+  facts: FactMap;
+  lot: StorageLot | undefined;
+}) {
   const product = factValue(facts, ['productId', 'product']);
   const quantity = factValue(facts, ['quantity']);
   const unit = factValue(facts, ['unit']);
   const valueCents = factValue(facts, ['valueCents']);
-  const moisture = factValue(facts, ['moisturePct', 'moisture']);
-  const temperature = factValue(facts, ['grainTemperatureC', 'temperature']);
-  const grade = factValue(facts, ['grade']);
+  const moisture = lot?.moisturePct ?? factValue(facts, ['moisturePct', 'moisture']);
+  const temperature =
+    lot?.grainTemperatureC ??
+    lot?.holdingTempC ??
+    factValue(facts, ['grainTemperatureC', 'temperature']);
+  const grade = lot?.grade ?? factValue(facts, ['grade']);
   const structure = factValue(facts, ['storageStructureId', 'structureId']);
-  const hours = numeric(factValue(facts, ['wetHoldingHours']));
-  const limit = numeric(factValue(facts, ['wetHoldingLimitHours']));
+  const hours = lot?.wetHoldingHours ?? numeric(factValue(facts, ['wetHoldingHours']));
+  const limit =
+    lot?.wetHoldingLimitHours ??
+    numeric(factValue(facts, ['wetHoldingLimitHours']));
+  const clamp = lot?.clampCondition ?? factValue(facts, ['clampCondition']);
   const hold = factValue(facts, ['hold', 'onHold', 'held', 'holdReason']);
+  const humidity =
+    lot?.holdingRhPct ?? factValue(facts, ['holdingRhPct', 'humidity']);
   const guidance = storageGuidance({
     lotId: typeof facts['lotId'] === 'string' ? facts['lotId'] : 'lot',
     productId: typeof product === 'string' ? product : 'unknown',
     unit: typeof unit === 'string' ? unit : undefined,
     moisturePct: numeric(moisture) ?? null,
     holdingTempC: numeric(temperature) ?? null,
+    holdingRhPct: numeric(humidity) ?? null,
     storability: numeric(factValue(facts, ['storability'])) ?? null,
     grade: typeof grade === 'string' ? grade : null,
   });
@@ -183,25 +287,37 @@ function StorageHints({ facts }: { facts: FactMap }) {
   add('Temperature', temperature);
   add('Grade', grade);
   add('Structure', structure);
+  add('Clamp', clamp);
 
-  const moisturePct = numeric(moisture);
-  const temperatureC = numeric(temperature);
-  const heating =
-    (moisturePct ?? 0) > 20 && (temperatureC ?? 0) > 20 && (hours ?? 0) > 24;
+  // The engine owns every storage gate; this panel only repeats what the lot
+  // projection published, and says so when a gate is not projected.
   const flags: { alert: boolean; text: string }[] = [];
   const flag = (alert: boolean, text: string) => flags.push({ alert, text });
-  const wet = moisturePct !== undefined && moisturePct > SAFE_MOISTURE_PCT;
-  const hot = temperatureC !== undefined && temperatureC > HOT_TEMPERATURE_C;
-  const over = hours !== undefined && limit !== undefined && hours >= limit;
+  if (lot?.siloHeatingRisk === true) {
+    flag(
+      true,
+      'Heating risk: the engine silo-heating gate is triggered; aerate or dry now.',
+    );
+  } else if (lot?.siloHeatingRisk === false) {
+    flag(false, 'Silo-heating gate: clear.');
+  } else {
+    flag(false, 'Silo-heating gate: threshold unavailable (not published).');
+  }
+  if (hours !== undefined && limit !== undefined) {
+    flag(hours >= limit, `Hold: ${hours}h of ${limit}h limit.`);
+  } else if (hours !== undefined) {
+    flag(false, `Hold: ${hours}h; limit not published.`);
+  }
+  if (lot?.oilseed === true) {
+    flag(false, 'Oilseed lot: the engine applies its stricter heating gate.');
+  }
   const held = hold === true || (typeof hold === 'string' && hold.length > 0);
   const badGrade = typeof grade === 'string' && /hold|reject/i.test(grade);
-  if (wet) flag(true, `Wet: ${moisturePct}% moisture; dry or aerate.`);
-  if (hot) flag(true, `Hot: ${temperatureC} °C; aerate to cool.`);
-  if (heating) flag(true, 'Heating risk: aerate or dry now.');
-  if (over) flag(true, `Hold: ${hours}h of ${limit}h limit.`);
   if (held) flag(true, `Hold: ${typeof hold === 'string' ? hold : 'held'}.`);
   if (badGrade) flag(true, `Hold: grade "${grade}".`);
-  if (flags.length === 0) flag(false, 'Wet, heat and hold checks normal.');
+  if (flags.every((entry) => !entry.alert)) {
+    flag(false, 'No engine storage gate is currently flagged.');
+  }
 
   return (
     <div>
@@ -249,6 +365,188 @@ function StorageHints({ facts }: { facts: FactMap }) {
   );
 }
 
+type StorageStructure = NonNullable<
+  ReturnType<typeof storageDesk>
+>['structures'][number];
+type DeskAction = DeskProps['actions'][number];
+
+function StructureDetail({
+  structure,
+  lots,
+  protectAction,
+  prepAction,
+  repairAction,
+  onOpen,
+}: {
+  structure: StorageStructure;
+  lots: readonly StorageLot[];
+  protectAction: DeskAction | undefined;
+  prepAction: DeskAction | undefined;
+  repairAction: DeskAction | undefined;
+  onOpen: (action: DeskAction | undefined, id: string) => void;
+}) {
+  const status = structureStatus(structure);
+  const usedPct =
+    structure.capacity <= 0
+      ? 0
+      : Math.min(
+          100,
+          Math.round((structure.used / structure.capacity) * 100),
+        );
+  const capacityEquivalent = rootCapacityEquivalent(
+    structure.capacity,
+    structure.capacityUnit,
+  );
+  const usedEquivalent = rootCapacityEquivalent(
+    structure.used,
+    structure.capacityUnit,
+  );
+  const rows: HintRow[] = [
+    {
+      label: 'Capacity',
+      value: `${structure.used} / ${structure.capacity} ${structure.capacityUnit}`,
+    },
+    {
+      label: 'Free',
+      value: `${structure.free} ${structure.capacityUnit}`,
+    },
+    ...(capacityEquivalent === undefined
+      ? []
+      : [{ label: 'Capacity (weight)', value: capacityEquivalent }]),
+    ...(usedEquivalent === undefined
+      ? []
+      : [{ label: 'Used (weight)', value: usedEquivalent }]),
+    { label: 'Condition', value: `${structure.condition}%` },
+    {
+      label: 'Storm damage',
+      value:
+        structure.stormDamagePct === undefined
+          ? 'Not published'
+          : `${structure.stormDamagePct}%`,
+    },
+    {
+      label: 'Flood protection',
+      value:
+        structure.floodProtected === undefined
+          ? 'Not published'
+          : structure.floodProtected
+            ? 'protected'
+            : 'not protected',
+    },
+    {
+      label: 'Prep freshness',
+      value:
+        structure.prepFreshDaysRemaining === undefined
+          ? 'Not published'
+          : structure.prepFreshDaysRemaining <= 0
+            ? 'expired'
+            : `${structure.prepFreshDaysRemaining} days left`,
+    },
+    { label: 'Enabling tool', value: structure.enablingTool },
+  ];
+  const actions: DeskAction[] = [
+    ...(prepAction === undefined ? [] : [prepAction]),
+    ...(protectAction === undefined ? [] : [protectAction]),
+    ...(repairAction === undefined ? [] : [repairAction]),
+  ];
+  return (
+    <section
+      aria-label={`Structure detail for ${structure.id}`}
+      className="space-y-2 rounded border p-2 text-xs"
+    >
+      <div className="flex flex-wrap items-baseline gap-2">
+        <span className="font-mono">{structure.id}</span>
+        <span className={MUTED}>{structure.name}</span>
+        <Badge
+          variant={
+            status.tone === 'danger'
+              ? 'destructive'
+              : status.tone === 'warning'
+                ? 'secondary'
+                : 'outline'
+          }
+        >
+          {status.label}
+        </Badge>
+        <span className={`ml-auto ${MUTED}`}>
+          Status is read from published flags: {status.reason}.
+        </span>
+      </div>
+      <div className="flex items-start gap-3">
+        <div
+          role="meter"
+          aria-label={`Fill ${structure.id}`}
+          aria-valuemin={0}
+          aria-valuemax={structure.capacity}
+          aria-valuenow={structure.used}
+          aria-valuetext={`${structure.used} of ${structure.capacity} ${structure.capacityUnit} used`}
+          className="relative h-24 w-4 shrink-0 overflow-hidden rounded border bg-muted"
+        >
+          <div
+            className="absolute inset-x-0 bottom-0 bg-primary"
+            style={{ height: `${usedPct}%` }}
+          />
+        </div>
+        <div className="min-w-0 flex-1 space-y-1">
+          <MetricGauge
+            label={`Capacity used ${structure.id}`}
+            value={usedPct}
+            tone={usedPct >= 90 ? 'warning' : 'default'}
+          />
+          <FieldList entries={rows} />
+        </div>
+      </div>
+      {actions.length === 0 ? (
+        <p className={MUTED}>
+          No prep, protect or repair action is available for this structure.
+        </p>
+      ) : (
+        <div className="flex flex-wrap gap-1.5">
+          {actions.map((action) => (
+            <Button
+              key={action.id}
+              size="sm"
+              variant="outline"
+              disabled={!action.available}
+              title={action.reason ?? action.description}
+              onClick={() => onOpen(action, structure.id)}
+            >
+              {action.label}
+            </Button>
+          ))}
+        </div>
+      )}
+      <div>
+        <h5 className={LABEL}>Lots in {structure.id} ({lots.length})</h5>
+        {lots.length === 0 ? (
+          <p className={MUTED}>No lots stored in this structure.</p>
+        ) : (
+          <ul className="max-h-40 space-y-0.5 overflow-auto tabular-nums">
+            {lots.map((lot) => (
+              <li key={lot.lotId} className="flex flex-wrap gap-2">
+                <span className="font-mono">{lot.lotId}</span>
+                <span>{lot.productId}</span>
+                <span>
+                  {lot.quantity} {lot.unit}
+                </span>
+                {lot.moisturePct === undefined ||
+                lot.moisturePct === null ? null : (
+                  <span className={MUTED}>{lot.moisturePct}% moisture</span>
+                )}
+                {lot.elapsedHoldingDays === undefined ? null : (
+                  <span className={`ml-auto ${MUTED}`}>
+                    held {lot.elapsedHoldingDays} d
+                  </span>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </section>
+  );
+}
+
 export function StorageDesk({
   context,
   actions,
@@ -256,7 +554,12 @@ export function StorageDesk({
 }: DeskProps) {
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<EntityRecordView | undefined>();
+  const [structureId, setStructureId] = useState<string | undefined>();
   const storage = storageDesk(context);
+  const selectedStructure =
+    structureId === undefined
+      ? undefined
+      : storage?.structures.find((entry) => entry.id === structureId);
   const storageRecords = context.records.filter((record) =>
     STORAGE_KIND.test(record.kind),
   );
@@ -291,6 +594,10 @@ export function StorageDesk({
   for (const { label, value } of liveMetrics) facts[label] = value;
   for (const [key, value] of fields) facts[key] ??= value;
   const isLot = selected !== undefined && /lot|inventory/i.test(selected.kind);
+  const selectedLot =
+    selected === undefined
+      ? undefined
+      : (storage?.lots ?? []).find((lot) => lot.lotId === selected.id);
   const quickActions = actions
     .filter((action) =>
       STORAGE_TOOL.test(`${action.toolName} ${action.description}`),
@@ -301,6 +608,33 @@ export function StorageDesk({
         left.label.localeCompare(right.label),
     )
     .slice(0, 14);
+  const structureAction = (pattern: RegExp) =>
+    actions.find((action) => pattern.test(action.toolName));
+  const openForStructure = (
+    action: DeskProps['actions'][number] | undefined,
+    id: string,
+  ) => {
+    if (action === undefined) return;
+    const key = action.propertyKeys.find((entry) =>
+      /structure|asset|bin/i.test(entry),
+    );
+    open(action.id, key === undefined ? {} : { [key]: id });
+  };
+  const protectAction = structureAction(/protect/i);
+  const prepAction = structureAction(/prep/i);
+  const repairAction = structureAction(/repair/i);
+  const structureLots =
+    selectedStructure === undefined
+      ? []
+      : (storage?.lots ?? [])
+          .filter(
+            (lot) => lot.storageStructureId === selectedStructure.id,
+          )
+          .sort(
+            (left, right) =>
+              (right.elapsedHoldingDays ?? 0) -
+              (left.elapsedHoldingDays ?? 0),
+          );
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap gap-1.5">
@@ -316,61 +650,165 @@ export function StorageDesk({
             {storage.note === undefined ? null : (
               <p className={`text-xs ${MUTED}`}>{storage.note}</p>
             )}
-            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-              {storage.structures.slice(0, 6).map((structure) => {
-                const usedPct =
-                  structure.capacity <= 0
-                    ? 0
-                    : Math.min(
-                        100,
-                        Math.round((structure.used / structure.capacity) * 100),
-                      );
-                return (
-                  <div
-                    key={structure.id}
-                    className="space-y-1 rounded border p-2 text-xs"
-                  >
-                    <div className="flex flex-wrap items-baseline gap-2">
-                      <span className="font-mono">{structure.id}</span>
-                      <span className={MUTED}>{structure.name}</span>
-                      <span className="ml-auto tabular-nums">
-                        {structure.free} {structure.capacityUnit} free
-                      </span>
-                    </div>
-                    <MetricGauge
-                      label="Capacity used"
-                      value={usedPct}
-                      tone={usedPct >= 90 ? 'warning' : 'default'}
-                    />
-                    <div className="flex flex-wrap items-baseline gap-2">
-                      <span className={MUTED}>
-                        Condition {structure.condition}
-                      </span>
-                      {structure.riskSummary?.heating === true ? (
-                        <Badge variant="destructive">heating</Badge>
-                      ) : null}
-                      {structure.riskSummary?.wetHolding === true ? (
-                        <Badge variant="secondary">wet holding</Badge>
-                      ) : null}
-                      {structure.riskSummary?.sampleGradeSuspected === true ? (
-                        <Badge variant="outline">sample grade?</Badge>
-                      ) : null}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
+            {storage.structures.length === 0 ? (
+              <p className={`text-xs ${MUTED}`}>
+                No storage structures are published for this farm.
+              </p>
+            ) : (
+              <ul className="max-h-72 space-y-1 overflow-auto pr-1">
+                {storage.structures.map((structure) => {
+                  const usedPct =
+                    structure.capacity <= 0
+                      ? 0
+                      : Math.min(
+                          100,
+                          Math.round(
+                            (structure.used / structure.capacity) * 100,
+                          ),
+                        );
+                  const status = structureStatus(structure);
+                  const active = structure.id === structureId;
+                  return (
+                    <li
+                      key={structure.id}
+                      className={`rounded border ${active ? 'border-primary/50 bg-muted' : ''}`}
+                    >
+                      <button
+                        type="button"
+                        aria-pressed={active}
+                        aria-label={`Inspect structure ${structure.id}`}
+                        onClick={() =>
+                          setStructureId(active ? undefined : structure.id)
+                        }
+                        className="flex w-full flex-wrap items-baseline gap-2 px-2 py-1 text-left text-xs hover:bg-muted"
+                      >
+                        <span className="font-mono">{structure.id}</span>
+                        <span className={MUTED}>{structure.name}</span>
+                        <Badge
+                          variant={
+                            status.tone === 'danger'
+                              ? 'destructive'
+                              : status.tone === 'warning'
+                                ? 'secondary'
+                                : 'outline'
+                          }
+                        >
+                          {status.label}
+                        </Badge>
+                        <span className="ml-auto tabular-nums">
+                          {structure.free} {structure.capacityUnit} free
+                        </span>
+                      </button>
+                      <div className="space-y-1 px-2 pb-1">
+                        <MetricGauge
+                          label={`Capacity used ${structure.id}`}
+                          value={usedPct}
+                          tone={usedPct >= 90 ? 'warning' : 'default'}
+                        />
+                        <div className="flex flex-wrap items-baseline gap-1.5 text-[11px]">
+                          <span className={MUTED}>
+                            Condition {structure.condition}%
+                          </span>
+                          {structure.prepFreshDaysRemaining === undefined ? (
+                            <span className={MUTED}>
+                              Prep freshness not published
+                            </span>
+                          ) : structure.prepFreshDaysRemaining <= 0 ? (
+                            <Badge variant="destructive">prep expired</Badge>
+                          ) : (
+                            <Badge variant="outline">
+                              prep fresh {structure.prepFreshDaysRemaining} d
+                            </Badge>
+                          )}
+                          {structure.stormDamagePct === undefined ? (
+                            <span className={MUTED}>
+                              Storm damage not published
+                            </span>
+                          ) : (
+                            <Badge
+                              variant={
+                                structure.stormDamagePct > 0
+                                  ? 'secondary'
+                                  : 'outline'
+                              }
+                            >
+                              storm {structure.stormDamagePct}%
+                            </Badge>
+                          )}
+                          {structure.floodProtected === undefined ? (
+                            <span className={MUTED}>
+                              Flood protection not published
+                            </span>
+                          ) : (
+                            <Badge variant="outline">
+                              {structure.floodProtected
+                                ? 'flood protected'
+                                : 'not flood protected'}
+                            </Badge>
+                          )}
+                          {structure.riskSummary?.heating === true ? (
+                            <Badge variant="destructive">heating</Badge>
+                          ) : null}
+                          {structure.riskSummary?.wetHolding === true ? (
+                            <Badge variant="secondary">wet holding</Badge>
+                          ) : null}
+                          {structure.riskSummary?.sampleGradeSuspected ===
+                          true ? (
+                            <Badge variant="outline">sample grade?</Badge>
+                          ) : null}
+                        </div>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+            {selectedStructure === undefined ? null : (
+              <StructureDetail
+                structure={selectedStructure}
+                lots={structureLots}
+                protectAction={protectAction}
+                prepAction={prepAction}
+                repairAction={repairAction}
+                onOpen={openForStructure}
+              />
+            )}
             <div>
               <h4 className={LABEL}>Lot passport</h4>
               <LotPassportPanel lots={storage.lots} />
             </div>
             {(storage.alerts ?? []).length === 0 ? null : (
               <ul className="space-y-0.5 text-xs text-destructive">
-                {storage.alerts?.map((alert) => (
-                  <li key={alert.id}>
-                    {alert.code}: {alert.message}
-                  </li>
-                ))}
+                {storage.alerts?.map((alert) => {
+                  const action = actions.find(
+                    (entry) => entry.toolName === alert.enablingTool,
+                  );
+                  return (
+                    <li
+                      key={alert.id}
+                      className="flex flex-wrap items-baseline gap-1.5"
+                    >
+                      <span>
+                        {alert.code}: {alert.message}
+                      </span>
+                      {action === undefined ? (
+                        <span className={MUTED}>
+                          Next step: {alert.enablingTool}
+                        </span>
+                      ) : (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={!action.available}
+                          title={action.reason ?? action.description}
+                          onClick={() => open(action.id, {})}
+                        >
+                          {action.label}
+                        </Button>
+                      )}
+                    </li>
+                  );
+                })}
               </ul>
             )}
             {storage.lots.filter(
@@ -518,7 +956,9 @@ export function StorageDesk({
                     <FieldList entries={liveMetrics} />
                   </div>
                 )}
-                {isLot ? <StorageHints facts={facts} /> : null}
+                {isLot ? (
+                  <StorageHints facts={facts} lot={selectedLot} />
+                ) : null}
               </div>
             )}
           </CardContent>

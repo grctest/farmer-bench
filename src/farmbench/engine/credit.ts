@@ -18,7 +18,7 @@ import {
   recordDefaultReputation,
   reputationTermsMultiplier,
 } from './reputation.ts';
-import type { FarmState } from './state/types.ts';
+import type { FarmState, TermLoanState } from './state/types.ts';
 
 /** Published credit tiers, best to worst. */
 export type CreditRating = 'A' | 'B' | 'C' | 'D';
@@ -133,6 +133,139 @@ export const EMERGENCY_MICRO_PERIOD_PCT = 0.08;
 
 /** Published length of one emergency micro-loan charge period, in days. */
 export const EMERGENCY_MICRO_PERIOD_DAYS = 10;
+
+// @lat: [[finance#Credit and debt]]
+/**
+ * Annual equivalent of the flat period charge, in percent. The charge repeats
+ * every ten days, so 8% per period is about 292% a year, not 8% a year.
+ */
+export const EMERGENCY_MICRO_ANNUAL_EQUIVALENT_PCT = Math.round(
+  EMERGENCY_MICRO_PERIOD_PCT *
+    (DAYS_PER_CROP_YEAR / EMERGENCY_MICRO_PERIOD_DAYS) *
+    100,
+);
+
+/** Annual equivalent of the flat period charge in basis points. */
+export const EMERGENCY_MICRO_ANNUAL_EQUIVALENT_BPS = Math.round(
+  EMERGENCY_MICRO_PERIOD_PCT *
+    (DAYS_PER_CROP_YEAR / EMERGENCY_MICRO_PERIOD_DAYS) *
+    10_000,
+);
+
+/** The first outstanding emergency micro-loan, or undefined when none is open. */
+export function openEmergencyMicroLoan(
+  state: FarmState,
+): TermLoanState | undefined {
+  return (state.finance.termLoans ?? []).find((loan) =>
+    loan.id.startsWith(EMERGENCY_MICRO_LOAN_PREFIX),
+  );
+}
+
+/** Next day a flat period charge posts on an emergency micro-loan. */
+export function emergencyMicroLoanNextChargeDay(loan: TermLoanState): {
+  readonly yearIndex: number;
+  readonly day: number;
+} {
+  const chargedThrough =
+    loan.microInterestChargedThroughDay ??
+    loan.dueYearIndex * DAYS_PER_CROP_YEAR +
+      loan.dueDay -
+      EMERGENCY_MICRO_PERIOD_DAYS;
+  const absolute = chargedThrough + EMERGENCY_MICRO_PERIOD_DAYS;
+  const yearIndex = Math.floor((absolute - 1) / DAYS_PER_CROP_YEAR);
+  return { yearIndex, day: absolute - yearIndex * DAYS_PER_CROP_YEAR };
+}
+
+/** One outstanding emergency micro-loan as the observation publishes it. */
+export interface EmergencyMicroLoanObservation {
+  readonly id: string;
+  readonly principalCents: number;
+  readonly balanceCents: number;
+  readonly accruedChargeCents: number;
+  readonly dueYearIndex: number;
+  readonly dueDay: number;
+  readonly nextChargeYearIndex: number;
+  readonly nextChargeDay: number;
+  readonly defaulted: boolean;
+}
+
+/** Distress-gated emergency micro-credit terms plus outstanding loans. */
+export interface EmergencyMicroCreditObservation {
+  readonly capCents: number;
+  readonly periodRatePct: number;
+  readonly periodDays: number;
+  readonly annualEquivalentPct: number;
+  readonly annualEquivalentBps: number;
+  readonly distressReason: string | null;
+  readonly openLoans: readonly EmergencyMicroLoanObservation[];
+  readonly defaultReceipt?: {
+    readonly loanId: string;
+    readonly outstandingCents: number;
+    readonly lenderStanding: number;
+    readonly creditRating: CreditRating;
+    readonly enablingTool: string;
+  };
+}
+
+/** Most emergency micro-loans one observation publishes. */
+const MAX_OBSERVED_EMERGENCY_LOANS = 4;
+
+/**
+ * Projects emergency micro-credit state for the observation and finance desk.
+ * Returns undefined when the farm is not distressed and carries no micro debt,
+ * so an unrelated run's observation is unchanged.
+ */
+export function emergencyMicroCreditObservation(
+  state: FarmState,
+): EmergencyMicroCreditObservation | undefined {
+  const distressReason = emergencyMicroDistressReason(state);
+  const loans = (state.finance.termLoans ?? []).filter((loan) =>
+    loan.id.startsWith(EMERGENCY_MICRO_LOAN_PREFIX),
+  );
+  if (distressReason === null && loans.length === 0) return undefined;
+  const defaulted = loans.find(
+    (loan) => loan.id === state.finance.defaultedLoanId,
+  );
+  const openLoans = loans
+    .slice(-MAX_OBSERVED_EMERGENCY_LOANS)
+    .map((loan): EmergencyMicroLoanObservation => {
+      const principalCents = loan.principalCents ?? loan.balanceCents;
+      const nextCharge = emergencyMicroLoanNextChargeDay(loan);
+      return {
+        id: loan.id,
+        principalCents,
+        balanceCents: loan.balanceCents,
+        accruedChargeCents: Math.max(0, loan.balanceCents - principalCents),
+        dueYearIndex: loan.dueYearIndex,
+        dueDay: loan.dueDay,
+        nextChargeYearIndex: nextCharge.yearIndex,
+        nextChargeDay: nextCharge.day,
+        defaulted: loan.id === state.finance.defaultedLoanId,
+      };
+    });
+  return {
+    capCents: EMERGENCY_MICRO_LOAN_CAP_CENTS,
+    periodRatePct: EMERGENCY_MICRO_PERIOD_PCT,
+    periodDays: EMERGENCY_MICRO_PERIOD_DAYS,
+    annualEquivalentPct: EMERGENCY_MICRO_ANNUAL_EQUIVALENT_PCT,
+    annualEquivalentBps: EMERGENCY_MICRO_ANNUAL_EQUIVALENT_BPS,
+    distressReason,
+    openLoans,
+    ...(defaulted === undefined
+      ? {}
+      : {
+          defaultReceipt: {
+            loanId: defaulted.id,
+            outstandingCents: defaulted.balanceCents,
+            lenderStanding: getReputationScore(state, LENDER_REPUTATION_KEY),
+            creditRating: creditRatingFromApplications(
+              state.programsState?.applications ?? [],
+            ),
+            enablingTool: 'get_insolvency_status',
+          },
+        }),
+  };
+}
 
 /**
  * State-derived distress gate for emergency micro-credit. The draw is a

@@ -1,9 +1,9 @@
 /** Session loop depth: scripted parity, recorded-day fixture, prompt assembly. */
 import { describe, expect, test } from 'bun:test';
-import { expectTypeOf } from 'expect-type';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { expectTypeOf } from 'expect-type';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import { openRunStore } from '../../../src/farmbench/persistence/run-store.ts';
 import { ScriptedProvider } from '../../../src/farmbench/providers/scripted.ts';
@@ -14,7 +14,10 @@ import {
   PROMPT_TEMPLATE_HASH,
   runProviderDay,
 } from '../../../src/farmbench/providers/session.ts';
-import { promptFingerprint } from '../../../src/farmbench/providers/types.ts';
+import {
+  promptFingerprint,
+  requestFingerprint,
+} from '../../../src/farmbench/providers/types.ts';
 import { createSession } from '../../../src/farmbench/runner/dispatcher.ts';
 
 /**
@@ -82,9 +85,17 @@ describe('provider session day loop', () => {
       expect(entry.toolCalls).toEqual([]);
       expect(entry.errorCode).toBeNull();
     }
-    expect(new Set(result.transcript.map((entry) => entry.phase))).toEqual(
-      new Set(['morning', 'afternoon', 'evening']),
-    );
+    const phases = new Set(result.transcript.map((entry) => entry.phase));
+    // The reflection window is part of the day when the night's activity
+    // makes it eligible; it is not a clock phase but shares the session.
+    for (const phase of ['morning', 'afternoon', 'evening']) {
+      expect(phases.has(phase)).toBe(true);
+    }
+    for (const phase of phases) {
+      expect(['morning', 'afternoon', 'evening', 'reflection']).toContain(
+        phase,
+      );
+    }
   });
 
   test('scripted provider failure ends the day once with provider_failure', async () => {
@@ -149,6 +160,113 @@ describe('provider session day loop', () => {
     }
   });
 
+  test('keeps one conversation across rounds with assistant and tool turns', async () => {
+    const run = await createRun({ seed: 'session-conversation' });
+    const provider = new ScriptedProvider([
+      { calls: [{ name: 'get_observation', args: {} }] },
+    ]);
+    const result = await runProviderDay(createSession(run), provider, {
+      model: 'scripted-day',
+      maxRoundsPerPhase: 1,
+      maxObservationChars: 200_000,
+      tools: [],
+    });
+    expect(result.outcome).toBe('completed');
+    expect(provider.requests.length).toBeGreaterThan(1);
+    const second = provider.requests[1];
+    expect(second?.messages?.[0]).toMatchObject({ role: 'user' });
+    const assistant = second?.messages?.find(
+      (message) => message.role === 'assistant',
+    );
+    expect(assistant?.toolCalls?.[0]).toMatchObject({
+      name: 'get_observation',
+    });
+    expect(typeof assistant?.toolCalls?.[0]?.id).toBe('string');
+    const tool = second?.messages?.find((message) => message.role === 'tool');
+    expect(tool?.toolName).toBe('get_observation');
+    expect(tool?.toolCallId).toBe(assistant?.toolCalls?.[0]?.id);
+    // Later rounds append to the same conversation instead of starting over.
+    const third = provider.requests[2];
+    expect(third?.messages?.length).toBeGreaterThan(
+      second?.messages?.length ?? 0,
+    );
+  });
+
+  test('resets the conversation on the next provider day', async () => {
+    const run = await createRun({ seed: 'session-conversation-reset' });
+    const session = createSession(run);
+    const provider = new ScriptedProvider(
+      Array.from({ length: 24 }, () => ({ calls: [] })),
+    );
+    await runProviderDay(session, provider, {
+      model: 'scripted-day',
+      maxRoundsPerPhase: 1,
+    });
+    const firstDayRequests = provider.requests.length;
+    expect(firstDayRequests).toBeGreaterThan(0);
+    await runProviderDay(session, provider, {
+      model: 'scripted-day',
+      maxRoundsPerPhase: 1,
+    });
+    const nextDayFirst = provider.requests[firstDayRequests];
+    expect(nextDayFirst?.messages?.length).toBe(1);
+    expect(nextDayFirst?.messages?.[0]?.role).toBe('user');
+  });
+
+  test('appends text-protocol tool results as a user turn', async () => {
+    const run = await createRun({ seed: 'session-conversation-text' });
+    const provider = new ScriptedProvider([
+      { text: '```json {"calls":[{"name":"get_observation","args":{}}]}```' },
+    ]);
+    await runProviderDay(createSession(run), provider, {
+      model: 'scripted-day',
+      maxRoundsPerPhase: 1,
+      maxObservationChars: 200_000,
+      tools: [],
+    });
+    const second = provider.requests[1];
+    expect(
+      second?.messages?.some(
+        (message) =>
+          message.role === 'user' &&
+          message.content.startsWith('Tool results:'),
+      ),
+    ).toBe(true);
+    expect(second?.messages?.some((message) => message.role === 'tool')).toBe(
+      false,
+    );
+  });
+
+  test('collapses old rounds when the conversation exceeds the budget', async () => {
+    const run = await createRun({ seed: 'session-conversation-trim' });
+    const provider = new ScriptedProvider(recordedDayScript());
+    const result = await runProviderDay(createSession(run), provider, {
+      model: 'scripted-day',
+      maxRoundsPerPhase: 2,
+      maxObservationChars: 6_000,
+      tools: [],
+    });
+    expect(result.outcome).toBe('completed');
+    expect(result.conversationMode).toBe('per-day');
+    expect(result.conversationCollapsedRounds).toBeGreaterThan(0);
+    expect(
+      result.transcript.some(
+        (entry) => entry.conversationCollapsedRounds !== undefined,
+      ),
+    ).toBe(true);
+    const last = provider.requests[provider.requests.length - 1];
+    expect(last?.messages?.at(-1)?.role).toBe('user');
+  });
+
+  test('request fingerprint covers the conversation only when present', () => {
+    expect(requestFingerprint({ prompt: 'same' })).toBe(
+      promptFingerprint('same'),
+    );
+    expect(requestFingerprint({ prompt: 'same', messages: [] })).not.toBe(
+      promptFingerprint('same'),
+    );
+  });
+
   test('prompt assembly covers only the current day, never silent truncation', async () => {
     const run = await createRun({ seed: 'session-prompt-day' });
     const session = createSession(run);
@@ -186,6 +304,45 @@ describe('provider session day loop', () => {
     // Overflow is explicit on the window; prompts are never silently cut.
     expect('truncated' in tiny.window).toBe(false);
     expect(tiny.prompt.length).toBe(tiny.window.estimatedChars);
+  });
+
+  test('runs the reflection window inside the same day conversation', async () => {
+    const run = await createRun({ seed: 'session-reflection-day' });
+    const session = createSession(run);
+    const provider = new ScriptedProvider(
+      Array.from({ length: 24 }, () => (request: { prompt: string }) => {
+        if (request.prompt.includes('Reflection pending')) {
+          return { calls: [{ name: 'end_day', args: {} }] };
+        }
+        if (request.prompt.includes('phase evening')) {
+          return { calls: [{ name: 'end_phase', args: { reflect: true } }] };
+        }
+        return { calls: [] };
+      }),
+    );
+    const first = await runProviderDay(session, provider, {
+      model: 'scripted-day',
+      maxRoundsPerPhase: 1,
+      maxObservationChars: 200_000,
+      tools: [],
+    });
+    expect(first.outcome).toBe('completed');
+    // The reflection pass is not a clock phase; it shares the day's session.
+    expect(first.phasesCompleted).toEqual(['morning', 'afternoon', 'evening']);
+    const reflectionRequests = provider.requests.filter((request) =>
+      request.prompt.includes('Reflection pending'),
+    );
+    expect(reflectionRequests.length).toBe(1);
+    expect(reflectionRequests[0]?.messages?.length).toBeGreaterThan(1);
+    expect(session.reflectionPhase).toBe(false);
+
+    const secondDayStart = provider.requests.length;
+    const second = await runProviderDay(session, provider, {
+      model: 'scripted-day',
+      maxRoundsPerPhase: 1,
+    });
+    expect(second.outcome).toBe('completed');
+    expect(provider.requests[secondDayStart]?.messages?.length).toBe(1);
   });
 
   test('context discovery prefers explicit, then model list, then default', async () => {

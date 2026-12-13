@@ -261,6 +261,90 @@ describe('E03 named derived observation fields', () => {
     expect(derived(observation).waterStressed).toBe(true);
   });
 
+  test('publishes paddock rotation verdict with residual, parasite and herd', () => {
+    const state = stateWith({
+      paddocks: [
+        {
+          id: 'P-E03',
+          acres: 12,
+          forageKgHa: 2_000,
+          restDays: 5,
+          residualCm: 6,
+          parasiteLoad: 0.8,
+          fenceOk: true,
+          waterHeated: false,
+        },
+      ],
+      livestock: base.livestock.map((herd) => ({
+        ...herd,
+        paddockId: 'P-E03',
+      })),
+    } as Partial<FarmState>);
+    const readout = projectEnvironmentalDerived(state, {
+      windMs: 0,
+      windDirectionDeg: 0,
+      tMaxC: 20,
+      tMinC: 10,
+      precipMm: 0,
+    });
+    const graze = readout.graze.find((row) => row.paddockId === 'P-E03');
+    expect(graze?.acres).toBe(12);
+    expect(graze?.forageKgHa).toBe(2_000);
+    expect(graze?.residualCm).toBe(6);
+    expect(graze?.residualBand).toBe('low');
+    expect(graze?.parasiteBand).toBe('high');
+    expect(graze?.fenceOk).toBe(true);
+    expect(graze?.waterHeated).toBe(false);
+    expect(graze?.herdId).toBe('H-001');
+    expect(graze?.rotation).toMatchObject({
+      ok: false,
+      code: 'PASTURE_REST_REQUIRED',
+      restDaysShort: 16,
+    });
+  });
+
+  test('publishes stocking density against the shared sustainable band', () => {
+    const weather = {
+      windMs: 0,
+      windDirectionDeg: 0,
+      tMaxC: 20,
+      tMinC: 10,
+      precipMm: 0,
+    };
+    const pasture = stateWith({
+      fields: base.fields.map((field) => ({
+        ...field,
+        pastureAcres: 10,
+        forageKgHa: 1_500,
+      })),
+    } as Partial<FarmState>);
+    const readout = projectEnvironmentalDerived(pasture, weather);
+    expect(readout.pastureAcres).toBe(10);
+    expect(readout.acresPerAum).toBe(1);
+    expect(readout.grazingReserve?.pastureAcres).toBe(10);
+    const row = readout.stocking.find((entry) => entry.herdId === 'H-001');
+    expect(row?.animalUnits).toBe(0.3);
+    expect(row?.densityAuHa).toBeCloseTo(0.3 / (10 * 0.404686), 3);
+    expect(row?.sustainableAuHa).toBe(4);
+    expect(row?.overstocked).toBe(false);
+    expect(row?.conditionPenalty).toBe(0);
+
+    const cramped = projectEnvironmentalDerived(
+      {
+        ...pasture,
+        fields: pasture.fields.map((field) => ({
+          ...field,
+          pastureAcres: 0.05,
+        })),
+      },
+      weather,
+    );
+    const over = cramped.stocking.find((entry) => entry.herdId === 'H-001');
+    expect(over?.overstocked).toBe(true);
+    expect(over?.conditionPenalty).toBe(2);
+    expect(over?.mortalityUplift).toBeGreaterThan(0);
+  });
+
   test('derives identical readouts from identical persisted state', () => {
     const weather = {
       windMs: 4,

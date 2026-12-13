@@ -1,8 +1,13 @@
 import { join } from 'node:path';
 import { Elysia } from 'elysia';
 import {
+  accountBalanceCents,
+  assertLedgerBalanced,
+  assertStateInvariants,
   buildObservation,
+  CHART_OF_ACCOUNTS,
   canonicalHash,
+  catalogProvenanceRegister,
   type FarmState,
   inspectRun,
   isRankable,
@@ -34,13 +39,18 @@ import type {
   ReplayFrameView,
   ReplayPage,
   ReplayStateView,
+  RunCommitRowView,
   RunDetail,
+  RunIntegrityView,
+  RunLedgerView,
   RunListItem,
   RunReportView,
   TimelineEntryView,
   TimelineView,
   TranscriptEntryView,
   TranscriptView,
+  ValidityReleaseView,
+  ValiditySummaryView,
 } from '../protocol.ts';
 import {
   manifestView,
@@ -49,12 +59,16 @@ import {
   scoreView,
 } from '../redact.ts';
 import { queryInt, queryString } from '../request.ts';
-import { buildValiditySummary } from '../validity-summary.ts';
+import {
+  buildValidityRelease,
+  buildValiditySummary,
+} from '../validity-summary.ts';
 
 const MAX_RUNS_PAGE = 200;
 const MAX_REPLAY_PAGE = 500;
 const MAX_TRANSCRIPT_PAGE = 200;
 const MAX_EVIDENCE_ROWS = 200;
+const MAX_COMMIT_ROWS = 50;
 
 async function resultRecords(
   dataDir: string,
@@ -109,6 +123,59 @@ async function openRun(context: ServerContext, runRef: string) {
   await assertRealPathContained(context.dataDir, directory);
   const inspected = inspectRun({ dataDir: context.dataDir }, identity);
   return { identity, directory, store: inspected.store };
+}
+
+/**
+ * Run-artifact validity rows shared by the report and release routes. Only
+ * what the saved run record proves is reported; the V-gate evidence stays with
+ * the release tooling.
+ */
+async function validitySummaryFor(
+  context: ServerContext,
+  runId: string,
+  directory: string,
+  store: Awaited<ReturnType<typeof openRun>>['store'],
+  manifest: Awaited<ReturnType<typeof readManifest>>,
+  record: RunResultRecord | undefined,
+): Promise<ValiditySummaryView> {
+  const storedScore = store.readRunScore(runId);
+  const archivePresent = await pathExists(join(directory, 'archive.json'));
+  const latest = store.readLatestSnapshot(runId);
+  const manifestVerified =
+    manifest === undefined
+      ? undefined
+      : latest === null
+        ? false
+        : await verifyRunManifest(
+            directory,
+            runId,
+            latest,
+            context.catalog.hash,
+          );
+  const archiveVerified = archivePresent
+    ? await verifyRunArchiveManifest(directory, runId)
+    : undefined;
+  return buildValiditySummary({
+    manifestPresent: manifest !== undefined,
+    ...(manifestVerified === undefined ? {} : { manifestVerified }),
+    archivePresent,
+    ...(archiveVerified === undefined ? {} : { archiveVerified }),
+    ...(record === undefined
+      ? {}
+      : {
+          ranked: isRankable(record),
+          ...(record.excludedFromRanking === undefined
+            ? {}
+            : { excludedFromRanking: record.excludedFromRanking }),
+          ...(record.failureClass === undefined
+            ? {}
+            : { failureClass: record.failureClass }),
+          ...(record.provenanceFingerprint === undefined
+            ? {}
+            : { provenanceFingerprint: record.provenanceFingerprint }),
+        }),
+    scorePresent: storedScore !== null || record !== undefined,
+  });
 }
 
 function ledgerEvidence(store: unknown, runId: string): readonly unknown[] {
@@ -237,12 +304,14 @@ async function loadCompareSide(
     const snapshots = store.listSnapshots(identity.runId);
     const limit = Math.min(snapshots.length, MAX_COMPARE_FRAMES);
     const byDay = new Map<number, ComparePoint>();
+    let rulesetId: string | undefined;
     for (let offset = 0; offset < limit; offset += 100) {
       const frames = store.readSnapshotStates(identity.runId, {
         offset,
         limit: Math.min(100, limit - offset),
       });
       for (const frame of frames) {
+        rulesetId = frame.state.runConfig?.rulesetId ?? rulesetId;
         byDay.set(frame.clock.day, {
           day: frame.clock.day,
           navCents: terminalNavCents(frame.state, 'completed'),
@@ -259,6 +328,8 @@ async function loadCompareSide(
         modelKey: identity.modelKey,
         autonomy: identity.provider === 'human' ? 'human' : 'ai',
         truncated: snapshots.length > limit,
+        ...(rulesetId === undefined ? {} : { rulesetId }),
+        ...(run === null ? {} : { catalogHash: run.meta.catalogHash }),
       },
       byDay,
       ...(run === null ? {} : { seed: run.meta.seed }),
@@ -566,44 +637,14 @@ export function createRunRoutes(context: ServerContext) {
           const archivePresent = await pathExists(
             join(directory, 'archive.json'),
           );
-          const latest = store.readLatestSnapshot(identity.runId);
-          const manifestVerified =
-            manifest === undefined
-              ? undefined
-              : latest === null
-                ? false
-                : await verifyRunManifest(
-                    directory,
-                    identity.runId,
-                    latest,
-                    context.catalog.hash,
-                  );
-          const archiveVerified = archivePresent
-            ? await verifyRunArchiveManifest(directory, identity.runId)
-            : undefined;
-          const validity = buildValiditySummary({
-            manifestPresent: manifest !== undefined,
-            ...(manifestVerified === undefined ? {} : { manifestVerified }),
-            archivePresent,
-            ...(archiveVerified === undefined ? {} : { archiveVerified }),
-            ...(record === undefined
-              ? {}
-              : {
-                  ranked: isRankable(record),
-                  ...(record.excludedFromRanking === undefined
-                    ? {}
-                    : { excludedFromRanking: record.excludedFromRanking }),
-                  ...(record.failureClass === undefined
-                    ? {}
-                    : { failureClass: record.failureClass }),
-                  ...(record.provenanceFingerprint === undefined
-                    ? {}
-                    : {
-                        provenanceFingerprint: record.provenanceFingerprint,
-                      }),
-                }),
-            scorePresent: storedScore !== null || record !== undefined,
-          });
+          const validity = await validitySummaryFor(
+            context,
+            identity.runId,
+            directory,
+            store,
+            manifest,
+            record,
+          );
           const report: RunReportView = {
             item: runListItem({
               identity,
@@ -622,8 +663,109 @@ export function createRunRoutes(context: ServerContext) {
                 : { score: scoreView(record.score) }),
             ...(provenance === undefined ? {} : { provenance }),
             validity,
+            catalogProvenance: catalogProvenanceRegister(),
           };
           return ok(request, report);
+        } finally {
+          store.close();
+        }
+      },
+    )
+    .get(
+      '/api/runs/:runRef/release',
+      async ({ request, params }: RouteContext) => {
+        const { identity, directory, store } = await openRun(
+          context,
+          routeParam(params, 'runRef'),
+        );
+        try {
+          const manifest = await readManifest(directory);
+          const record = (await resultRecords(context.dataDir)).get(
+            identity.runId,
+          );
+          const summary = await validitySummaryFor(
+            context,
+            identity.runId,
+            directory,
+            store,
+            manifest,
+            record,
+          );
+          const release: ValidityReleaseView = buildValidityRelease(summary);
+          return ok(request, release);
+        } finally {
+          store.close();
+        }
+      },
+    )
+    .get(
+      '/api/runs/:runRef/integrity',
+      async ({ request, params }: RouteContext) => {
+        const { identity, store } = await openRun(
+          context,
+          routeParam(params, 'runRef'),
+        );
+        try {
+          const meta = store.readRun(identity.runId);
+          const saveCursor = store.checkpointRun(identity.runId);
+          const snapshots = store.listSnapshots(identity.runId);
+          const start = Math.max(0, snapshots.length - MAX_COMMIT_ROWS);
+          const commitRows: readonly RunCommitRowView[] = snapshots
+            .slice(start)
+            .map((row, index) => ({
+              seq: start + index + 1,
+              tick: row.tick,
+              day: row.clock.day,
+              yearIndex: row.clock.yearIndex,
+              phase: row.clock.phase,
+              stateHash: row.stateHash,
+            }))
+            .reverse();
+          const runCatalogHash = meta?.meta.catalogHash;
+          const latest = store.readLatestSnapshot(identity.runId);
+          let ledger: RunLedgerView | undefined;
+          if (latest !== null) {
+            let balanced = true;
+            try {
+              assertLedgerBalanced(latest.ledger);
+            } catch {
+              balanced = false;
+            }
+            ledger = {
+              trialBalance: CHART_OF_ACCOUNTS.map((account) => ({
+                accountId: account.id,
+                type: account.type,
+                balanceCents: accountBalanceCents(latest.ledger, account.id),
+              })),
+              cashAccountCents: accountBalanceCents(latest.ledger, 'cash'),
+              cashOnHandCents: latest.finance.cashCents,
+              postingCount: latest.ledger.postings.length,
+              balanced,
+              closed: latest.ledger.closed === true,
+              ...(latest.ledger.closedAtTick === undefined
+                ? {}
+                : { closedAtTick: latest.ledger.closedAtTick }),
+            };
+          }
+          const integrity: RunIntegrityView = {
+            schemaVersion: store.readSchemaVersion(),
+            latestSchemaVersion: store.expectedSchemaVersion(),
+            saveCursor,
+            catalogBinding: {
+              runCatalogHash: runCatalogHash ?? 'not recorded',
+              currentCatalogHash: context.catalog.hash,
+              matches: runCatalogHash === context.catalog.hash,
+            },
+            commitRows,
+            commitTotal: snapshots.length,
+            ...(ledger === undefined ? {} : { ledger }),
+            ...(meta === null
+              ? { note: 'run metadata is absent from the store' }
+              : runCatalogHash === undefined
+                ? { note: 'the run record does not pin a catalog hash' }
+                : {}),
+          };
+          return ok(request, integrity);
         } finally {
           store.close();
         }
@@ -692,13 +834,32 @@ export function createRunRoutes(context: ServerContext) {
           const archiveOk = hasArchive
             ? await verifyRunArchiveManifest(directory, identity.runId)
             : null;
+          let stateInvariants:
+            | { ok: boolean; error?: string; basis: 'latest-snapshot' }
+            | undefined;
+          if (latest !== null) {
+            try {
+              assertStateInvariants(latest);
+              stateInvariants = { ok: true, basis: 'latest-snapshot' };
+            } catch (error) {
+              stateInvariants = {
+                ok: false,
+                error: error instanceof Error ? error.message : String(error),
+                basis: 'latest-snapshot',
+              };
+            }
+          }
           return ok(request, {
-            ok: manifestOk && archiveOk !== false,
+            ok:
+              manifestOk &&
+              archiveOk !== false &&
+              (stateInvariants?.ok ?? false),
             checks: {
               manifest: manifestOk,
               archive: archiveOk,
               stateHash: latest === null ? null : canonicalHash(latest),
             },
+            ...(stateInvariants === undefined ? {} : { stateInvariants }),
           });
         } finally {
           store.close();
@@ -747,6 +908,11 @@ export function createRunRoutes(context: ServerContext) {
           leftSide.seed === undefined || rightSide.seed === undefined
             ? null
             : leftSide.seed === rightSide.seed,
+        sameRuleset:
+          leftSide.header.rulesetId === undefined ||
+          rightSide.header.rulesetId === undefined
+            ? null
+            : leftSide.header.rulesetId === rightSide.header.rulesetId,
         series,
       };
       return ok(request, view);

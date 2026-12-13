@@ -20,6 +20,7 @@ import {
   MAX_ASSET_WATCH_PAUSED_ORDERS,
   MAX_ASSET_WATCH_ROWS,
   projectAssetWatch,
+  projectAutomationView,
 } from '../../../src/farmbench/engine/observe-views.ts';
 import { planOperation } from '../../../src/farmbench/engine/physics.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
@@ -188,5 +189,58 @@ describe('asset watch list', () => {
       expect(ASSET_WATCH_AFFECTS_BY_KIND[watchKind]).toContain('theft');
     }
     expect(ASSET_WATCH_AFFECTS_BY_KIND.pump).toContain('irrigation');
+  });
+});
+
+describe('automation desk slice', () => {
+  test('publishes one row per installed asset with load, labour and rule state', () => {
+    const base = buildStartingState(catalog);
+    const withAsset: FarmState = {
+      ...base,
+      extendedSystems: {
+        ...base.extendedSystems,
+        automationAssets: {
+          assets: [
+            {
+              id: 'AUTO-T1',
+              kind: 'auto_feeder',
+              installedYearIndex: 0,
+              installedDay: 1,
+              conditionPct: 8,
+            },
+          ],
+        },
+      },
+    };
+    const view = projectAutomationView(withAsset);
+    expect(view.assets).toHaveLength(1);
+    expect(view.assets[0]).toMatchObject({
+      assetId: 'AUTO-T1',
+      kind: 'auto_feeder',
+      label: 'Automated feed delivery',
+      conditionPct: 8,
+      serviceDue: true,
+      wornOut: false,
+      powerKw: 3,
+      ruleKind: 'auto_feeder',
+      ruleBound: false,
+      hoursSavedPerDay: 1.5,
+      hoursStillRequiredPerDay: 0.5,
+      enablingTool: 'service_automation',
+      lastRun: null,
+    });
+    expect(view.totalLoadKw).toBe(3);
+    expect(view.maxAssets).toBe(20);
+    expect(view.labour.assetCount).toBe(1);
+    expect(view.lastNight).toBeNull();
+  });
+
+  test('keeps an empty asset list honest on a farm with no automation', () => {
+    const base = buildStartingState(catalog);
+    const view = projectAutomationView(base);
+    expect(view.assets).toEqual([]);
+    expect(view.totalLoadKw).toBe(0);
+    expect(view.labour.assetCount).toBe(0);
+    expect(view.backupCapacityKw).toBe(0);
   });
 });

@@ -4,17 +4,32 @@ import {
   cullQuote,
   DEFAULT_DAILY_FEED_KG_PER_HEAD,
   DEFAULT_DAILY_WATER_L_PER_HEAD,
+  eggLayReadout,
+  flockReadout,
   type HerdSnapshot,
   herdAlerts,
+  herdCareRows,
   herdConditionBand,
   herdLifecycle,
   herdReserveMeters,
   herdSections,
+  herdTabsFor,
   isSaleAction,
+  mineralReadout,
+  nutritionReadout,
+  poultryBatchTimeline,
   productionCard,
+  rationLines,
+  rationReadout,
   rationSummary,
   reproTimeline,
   saleBlock,
+  saleGate,
+  speciesModule,
+  speciesSellable,
+  standstillReadout,
+  treatmentClocks,
+  welfareReadout,
   withdrawalClocks,
 } from '../src/game/herd-plan.ts';
 
@@ -214,6 +229,26 @@ describe('herd lifecycle', () => {
     expect(stages).toEqual([{ id: 'calving', label: 'Calving due', day: 100 }]);
   });
 
+  test('omits a negative countdown when calving falls in another year', () => {
+    const stages = herdLifecycle(
+      herd({ calvingDue: { dueDay: 40, dueYearIndex: 2 } }),
+      320,
+      1,
+    );
+    expect(stages).toEqual([{ id: 'calving', label: 'Calving due', day: 40 }]);
+  });
+
+  test('keeps the countdown when the due year matches', () => {
+    const stages = herdLifecycle(
+      herd({ calvingDue: { dueDay: 40, dueYearIndex: 1 } }),
+      20,
+      1,
+    );
+    expect(stages).toEqual([
+      { id: 'calving', label: 'Calving due', day: 40, daysLeft: 20 },
+    ]);
+  });
+
   test('reports an open breeding status without a day', () => {
     expect(herdLifecycle(herd({ breeding: { status: 'open' } }))).toEqual([
       { id: 'breeding', label: 'Open for breeding' },
@@ -367,6 +402,144 @@ describe('saleBlock', () => {
   test('is undefined without any withdrawal', () => {
     expect(saleBlock(herd())).toBeUndefined();
   });
+
+  test('blocks on a movement standstill before any withdrawal', () => {
+    const block = saleBlock(
+      herd({
+        standstill: { daysRemaining: 4, quarantined: false },
+        withdrawal: { meatDays: 9 },
+      }),
+    );
+    expect(block?.reason).toBe('A movement standstill blocks this sale.');
+    expect(block?.daysRemaining).toBe(4);
+  });
+
+  test('blocks on quarantine when no standstill days remain', () => {
+    const block = saleBlock(
+      herd({ standstill: { daysRemaining: 0, quarantined: true } }),
+    );
+    expect(block?.reason).toBe('A disease quarantine blocks this sale.');
+  });
+});
+
+describe('welfareReadout', () => {
+  test('reads the band, score, premium and component scores', () => {
+    const welfare = welfareReadout(
+      herd({
+        welfare: {
+          score: 62,
+          band: 'acceptable',
+          premiumMultiplier: 0.97,
+          eligible: false,
+          components: {
+            space: 10,
+            housing: 12,
+            health: 18,
+            bedding: 6,
+            scc: 8,
+            care: 4,
+            procedure: 2,
+            facility: 7,
+          },
+          issues: ['overstocked', 'stale bedding'],
+        },
+      }),
+    );
+    expect(welfare?.band).toBe('acceptable');
+    expect(welfare?.score).toBe(62);
+    expect(welfare?.premiumMultiplier).toBe(0.97);
+    expect(welfare?.eligible).toBe(false);
+    expect(welfare?.components.map((part) => part.id)).toEqual([
+      'space',
+      'housing',
+      'health',
+      'bedding',
+      'scc',
+      'care',
+      'procedure',
+      'facility',
+    ]);
+    expect(welfare?.components[0]).toEqual({
+      id: 'space',
+      label: 'Space',
+      value: 10,
+    });
+    expect(welfare?.issues).toEqual(['overstocked', 'stale bedding']);
+  });
+
+  test('keeps only the components the engine reported', () => {
+    const welfare = welfareReadout(
+      herd({ welfare: { score: 80, band: 'good', components: { space: 25 } } }),
+    );
+    expect(welfare?.components).toEqual([
+      { id: 'space', label: 'Space', value: 25 },
+    ]);
+    expect(welfare?.issues).toEqual([]);
+  });
+
+  test('is undefined without a welfare block', () => {
+    expect(welfareReadout(herd())).toBeUndefined();
+  });
+});
+
+describe('saleGate', () => {
+  test('lists every check in engine order', () => {
+    expect(saleGate(herd()).blocks.map((block) => block.id)).toEqual([
+      'standstill',
+      'quarantine',
+      'withdrawal',
+      'certificate',
+      'traceability',
+      'buyer-test',
+    ]);
+  });
+
+  test('a clear herd is not blocked but unpublished checks stay unproven', () => {
+    const gate = saleGate(herd());
+    expect(gate.blocked).toBe(false);
+    expect(gate.blocks.filter((block) => block.status === 'open')).toHaveLength(
+      3,
+    );
+    const unpublished = gate.blocks.filter(
+      (block) => block.status === 'not-published',
+    );
+    expect(unpublished.map((block) => block.id)).toEqual([
+      'certificate',
+      'traceability',
+      'buyer-test',
+    ]);
+    for (const block of unpublished) {
+      expect(block.detail).toBeDefined();
+    }
+  });
+
+  test('a standstill blocks the gate and carries a remedy', () => {
+    const gate = saleGate(
+      herd({ standstill: { daysRemaining: 4, quarantined: false } }),
+    );
+    expect(gate.blocked).toBe(true);
+    const standstill = gate.blocks[0];
+    expect(standstill?.status).toBe('blocked');
+    expect(standstill?.daysRemaining).toBe(4);
+    expect(standstill?.remedy).toContain('standstill_status');
+  });
+
+  test('quarantine blocks the gate', () => {
+    const gate = saleGate(
+      herd({ standstill: { daysRemaining: 0, quarantined: true } }),
+    );
+    expect(gate.blocked).toBe(true);
+    expect(gate.blocks[1]?.status).toBe('blocked');
+  });
+
+  test('withdrawal blocks with its cause and days', () => {
+    const gate = saleGate(herd({ withdrawal: { meatDays: 5 } }));
+    expect(gate.blocked).toBe(true);
+    const withdrawal = gate.blocks.find((block) => block.id === 'withdrawal');
+    expect(withdrawal?.status).toBe('blocked');
+    expect(withdrawal?.daysRemaining).toBe(5);
+    expect(withdrawal?.detail).toContain('blocks this sale');
+  });
 });
 
 describe('isSaleAction', () => {
@@ -380,5 +553,310 @@ describe('isSaleAction', () => {
       expect(isSaleAction(id)).toBe(true);
     }
     expect(isSaleAction('feed')).toBe(false);
+  });
+});
+
+
+describe('species module registry', () => {
+  test('poultry gets Eggs and Lifecycle and loses Breeding', () => {
+    const ids = herdTabsFor('layer').map((tab) => tab.id);
+    expect(ids).toContain('eggs');
+    expect(ids).toContain('lifecycle');
+    expect(ids).not.toContain('breeding');
+  });
+
+  test('each species family adds its own tab', () => {
+    expect(herdTabsFor('dairy_cow').map((tab) => tab.id)).toContain('milking');
+    expect(herdTabsFor('sheep').map((tab) => tab.id)).toContain('wool');
+    expect(herdTabsFor('swine').map((tab) => tab.id)).toContain('litter');
+    expect(herdTabsFor('feedlot').map((tab) => tab.id)).toContain('batch');
+    expect(herdTabsFor('dairy_cow').map((tab) => tab.id)).toContain('grazing');
+    expect(herdTabsFor('beef_cow_calf').map((tab) => tab.id)).toContain(
+      'grazing',
+    );
+  });
+
+  test('a guardian dog is never sellable and has no Sell tab', () => {
+    expect(speciesSellable('guardian_dog')).toBe(false);
+    expect(herdTabsFor('guardian_dog').map((tab) => tab.id)).not.toContain(
+      'sell',
+    );
+    expect(speciesModule('guardian_dog').sellNote).toContain('retired');
+  });
+
+  test('an unknown species keeps the base tabs', () => {
+    expect(herdTabsFor(undefined).map((tab) => tab.id)).toEqual([
+      'home',
+      'feed',
+      'health',
+      'breeding',
+      'sell',
+      'history',
+    ]);
+  });
+});
+
+describe('herd detail readers', () => {
+  test('names the product behind each withdrawal clock, longest first', () => {
+    expect(
+      treatmentClocks(
+        herd({
+          withdrawalClocks: [
+            {
+              treatmentId: 'T-1',
+              product: 'Penicillin',
+              daysRemaining: 2,
+              ticksRemaining: 8,
+            },
+            {
+              treatmentId: 'T-2',
+              product: 'Oxytocin',
+              daysRemaining: 5,
+              ticksRemaining: 20,
+            },
+          ],
+        }),
+      ),
+    ).toEqual([
+      { label: 'Oxytocin', days: 5, treatmentId: 'T-2', product: 'Oxytocin' },
+      {
+        label: 'Penicillin',
+        days: 2,
+        treatmentId: 'T-1',
+        product: 'Penicillin',
+      },
+    ]);
+  });
+
+  test('reads egg-lay and flock only when the observation carries them', () => {
+    expect(eggLayReadout(herd())).toBeUndefined();
+    expect(flockReadout(herd())).toBeUndefined();
+    expect(
+      eggLayReadout(
+        herd({
+          eggLay: {
+            uncollectedEggs: 12,
+            layingHead: 50,
+            layMultiplier: 0.9,
+            enablingTool: 'collect',
+          },
+        }),
+      ),
+    ).toEqual({
+      uncollectedEggs: 12,
+      layingHead: 50,
+      layMultiplier: 0.9,
+      enablingTool: 'collect',
+    });
+    expect(
+      flockReadout(herd({ flock: { registered: true, photoperiodHours: 14 } })),
+    ).toMatchObject({ registered: true, photoperiodHours: 14 });
+  });
+
+  test('standstill is read only when active', () => {
+    expect(
+      standstillReadout(herd({ standstill: { daysRemaining: 0, quarantined: false } })),
+    ).toBeUndefined();
+    expect(
+      standstillReadout(herd({ standstill: { daysRemaining: 4, quarantined: false } })),
+    ).toEqual({ daysRemaining: 4, quarantined: false });
+    expect(
+      standstillReadout(herd({ standstill: { daysRemaining: 0, quarantined: true } })),
+    ).toEqual({ daysRemaining: 0, quarantined: true });
+  });
+
+  test('reads the condition score and copper band without inventing values', () => {
+    expect(nutritionReadout(herd())).toBeUndefined();
+    expect(
+      nutritionReadout(herd({ nutrition: { conditionScore: 3.2, feedDaysRemaining: 4 } })),
+    ).toEqual({ conditionScore: 3.2, feedDaysRemaining: 4 });
+    expect(mineralReadout(herd())).toBeUndefined();
+    expect(
+      mineralReadout(
+        herd({ mineral: { deficiencyFlags: ['copper'], copperBand: 'high' } }),
+      ),
+    ).toEqual({ deficiencyFlags: ['copper'], copperBand: 'high' });
+  });
+
+  test('reads the bounded copper projection without recomputing it', () => {
+    const readout = mineralReadout(
+      herd({
+        mineral: {
+          deficiencyFlags: [],
+          copperBand: 'high',
+          copper: {
+            speciesId: 'sheep',
+            sensitive: true,
+            toxicMgPerHead: 50,
+            copperMgPerKg: 160,
+            mineralInventoryKg: 1,
+            dailyNeedKg: 0.2,
+            doseMgPerHead: 16,
+            severityPct: 32,
+            marginMgPerHead: 34,
+            recommendedProductId: 'sheep-mineral',
+            provisional: true,
+            note: 'cattle mineral fed to sheep',
+            withdrawal: {
+              active: true,
+              copperCause: true,
+              ticksRemaining: 112,
+              daysRemaining: 28,
+              untilYearIndex: 0,
+              untilDay: 29,
+            },
+            saleGate: {
+              allowed: false,
+              code: 'WITHDRAWAL_ACTIVE',
+              attributionCapped: false,
+              attributionCapHead: 100,
+            },
+          },
+        },
+      }),
+    );
+    expect(readout?.copper?.speciesId).toBe('sheep');
+    expect(readout?.copper?.toxicMgPerHead).toBe(50);
+    expect(readout?.copper?.marginMgPerHead).toBe(34);
+    expect(readout?.copper?.withdrawal).toEqual({
+      active: true,
+      copperCause: true,
+      ticksRemaining: 112,
+      daysRemaining: 28,
+      untilYearIndex: 0,
+      untilDay: 29,
+    });
+    expect(readout?.copper?.saleGate?.code).toBe('WITHDRAWAL_ACTIVE');
+  });
+
+  test('a batch hatch countdown stays correct across a year boundary', () => {
+    const stages = poultryBatchTimeline(
+      herd({
+        poultryBatches: [
+          {
+            id: 'B-1',
+            kind: 'layers',
+            phase: 'incubating',
+            eggsSet: 60,
+            hatched: 0,
+            birdCount: 60,
+            hatchYearIndex: 1,
+            hatchDay: 5,
+          },
+        ],
+      }),
+      350,
+      0,
+    );
+    expect(stages[0]?.daysLeft).toBe(20);
+    expect(stages[0]?.note).toBe('to hatch');
+  });
+
+  test('a batch with no dated next step reports no countdown', () => {
+    const stages = poultryBatchTimeline(
+      herd({
+        poultryBatches: [
+          {
+            id: 'B-2',
+            kind: 'broilers',
+            phase: 'finish',
+            eggsSet: 0,
+            hatched: 0,
+            birdCount: 10,
+          },
+        ],
+      }),
+      100,
+      0,
+    );
+    expect(stages[0]?.daysLeft).toBeUndefined();
+  });
+});
+
+describe('ration readout', () => {
+  test('reads the engine ration block and formats its rows', () => {
+    const readout = rationReadout(
+      herd({
+        ration: {
+          rationId: 'R-DAIRY',
+          components: ['hay', 'silage'],
+          missing: ['mineral-mix'],
+          complete: false,
+          completeness: 0.5,
+          substituteOnly: true,
+          outputMultiplier: 0.75,
+          forbidden: [],
+          feedDaysRemaining: 4,
+          feedValueCentsPerKg: 30,
+          switchPenalty: {
+            active: true,
+            daysOnRation: 2,
+            daysLeft: 5,
+            endsYearIndex: 0,
+            endsDay: 10,
+            healthPenaltyPerDay: 0.6,
+          },
+        },
+      }),
+    );
+    expect(readout?.completeness).toBe(0.5);
+    expect(readout?.switch).toEqual({
+      active: true,
+      daysOnRation: 2,
+      daysLeft: 5,
+      endsYearIndex: 0,
+      endsDay: 10,
+      healthPenaltyPerDay: 0.6,
+    });
+    if (readout === undefined) throw new Error('missing ration readout');
+    const rows = rationLines(readout);
+    expect(rows.map((row) => row.label)).toContain('Missing');
+    expect(rows.map((row) => row.label)).toContain('Days on ration');
+    expect(rows.find((row) => row.label === 'Missing')?.tone).toBe('danger');
+  });
+
+  test('is absent without a completeness figure', () => {
+    expect(rationReadout(herd())).toBeUndefined();
+    expect(
+      rationReadout(herd({ ration: { components: ['hay'] } })),
+    ).toBeUndefined();
+  });
+});
+
+describe('herd care rows', () => {
+  test('reads the engine care-due projection without recomputing it', () => {
+    const rows = herdCareRows({
+      herdCare: [
+        {
+          herdId: 'H-1',
+          due: ['milking', 'hoof trim'],
+          neglected: true,
+          withdrawalTicks: 3,
+          disease: { pathogen: 'mastitis', severity: 2, quarantined: true },
+          housingHeadroom: 4,
+          beddingAgeDays: 9,
+          dueDay: 120,
+          enablingTool: 'manage_livestock',
+          blockedCapabilities: ['veterinary'],
+          alternatives: ['hire_vet'],
+        },
+        { herdId: '' },
+      ],
+    });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.herdId).toBe('H-1');
+    expect(rows[0]?.due).toEqual(['milking', 'hoof trim']);
+    expect(rows[0]?.neglected).toBe(true);
+    expect(rows[0]?.disease).toEqual({
+      pathogen: 'mastitis',
+      severity: 2,
+      quarantined: true,
+    });
+    expect(rows[0]?.enablingTool).toBe('manage_livestock');
+  });
+
+  test('is empty when readiness does not publish herdCare', () => {
+    expect(herdCareRows(undefined)).toEqual([]);
+    expect(herdCareRows({})).toEqual([]);
   });
 });

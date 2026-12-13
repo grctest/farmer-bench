@@ -44,6 +44,7 @@ import type {
   AutonomyMode,
   BatchCall,
   CreateSessionRequest,
+  InboxEntityRefView,
   InboxEntryView,
   ObservabilityLevel,
   PreviewResult,
@@ -58,6 +59,7 @@ import type {
 } from '../protocol.ts';
 import { HumanProvider, type TurnSeam } from './human-provider.ts';
 import { previewDetails } from './preview-details.ts';
+import { collectEntityRecords } from './records.ts';
 import { TurnQueue } from './turn-queue.ts';
 
 const SESSION_META_FILE = 'session-meta.json';
@@ -167,7 +169,9 @@ function errorMessage(error: unknown): string {
 /**
  * One inbox entry for a turn result. Every result is kept - read-only and
  * write alike - so the outcome stays inspectable after the toast is gone;
- * write results are prefixed with their outcome in plain language.
+ * write results are prefixed with their outcome in plain language. The
+ * envelope's state hash and NAV are copied so the receipt can reconcile to the
+ * journal row, and ids that name a live farm entity become typed refs.
  */
 export function inboxEntryForResult(input: {
   readonly name: string;
@@ -175,9 +179,17 @@ export function inboxEntryForResult(input: {
   readonly ok: boolean;
   readonly data: unknown;
   readonly informational: boolean;
+  /** Live entity index; when absent no entity refs are claimed. */
+  readonly records?: readonly InboxRecordIndex[];
 }): InboxEntryView {
   const text = describeData(input.data);
-  const details = primitiveDetails(asRecord(input.data)['data'] ?? input.data);
+  const envelope = asRecord(input.data);
+  const payload = asRecord(envelope['data'] ?? input.data);
+  const details = primitiveDetails(payload);
+  const raw = JSON.stringify(input.data).slice(0, 8_000);
+  const stateHash = envelope['stateHash'];
+  const navCents = envelope['navCents'];
+  const entityRefs = entityRefsFor(raw, input.records);
   return {
     id: randomUUID(),
     tool: input.name,
@@ -188,8 +200,40 @@ export function inboxEntryForResult(input: {
       : `${input.ok ? 'Done' : 'Refused'}: ${text}`,
     at: new Date().toISOString(),
     ...(details === undefined ? {} : { details }),
-    raw: JSON.stringify(input.data).slice(0, 8_000),
+    raw,
+    ...(typeof stateHash === 'string' ? { stateHash } : {}),
+    ...(typeof navCents === 'number' ? { navCents } : {}),
+    ...(entityRefs === undefined ? {} : { entityRefs }),
   };
+}
+
+/** Minimal record shape the inbox needs to type an id. */
+export interface InboxRecordIndex {
+  readonly kind: string;
+  readonly id: string;
+}
+
+const MAX_ENTITY_REFS = 6;
+
+/**
+ * Farm entities named in a result payload. A ref is kept only when the id
+ * literally appears in the bounded payload text and matches a record in the
+ * live index, so a ref is evidence, never a guess from a field name.
+ */
+function entityRefsFor(
+  text: string,
+  records: readonly InboxRecordIndex[] | undefined,
+): InboxEntityRefView[] | undefined {
+  if (records === undefined || text.length === 0) return undefined;
+  const refs: InboxEntityRefView[] = [];
+  const seenIds = new Set<string>();
+  for (const record of records) {
+    if (refs.length >= MAX_ENTITY_REFS) break;
+    if (seenIds.has(record.id) || !text.includes(record.id)) continue;
+    seenIds.add(record.id);
+    refs.push({ kind: record.kind, id: record.id });
+  }
+  return refs.length === 0 ? undefined : refs;
 }
 
 function asRecord(value: unknown): Record<string, unknown> {
@@ -553,6 +597,10 @@ export class HumanSession {
     const visibleSeed = this.seedVisible
       ? (this.seed ?? this.restored?.seed)
       : undefined;
+    const runConfig = state?.runConfig;
+    const ruleset = runConfig?.rulesetId;
+    const difficulty = runConfig?.difficulty;
+    const observability = runConfig?.observability;
     return {
       sessionId: this.sessionId,
       runRef: this.runRef,
@@ -580,6 +628,12 @@ export class HumanSession {
       autonomyLabel: this.autonomyLabel(),
       practice: this.practice,
       resumable: this.resumable,
+      ...(ruleset === undefined ? {} : { rulesetId: ruleset }),
+      ...(difficulty === undefined ? {} : { difficulty }),
+      ...(observability === undefined ? {} : { observability }),
+      ...(this.toolSession === undefined
+        ? {}
+        : { catalogHash: this.toolSession.run.catalogHash }),
       createdAt: this.createdAt,
       updatedAt: this.updatedAt,
     };
@@ -702,6 +756,9 @@ export class HumanSession {
     if (calls.length > 12) {
       throw new ApiError('BAD_REQUEST', 'At most 12 calls can be previewed');
     }
+    // Same canonical formula the dispatcher stamps on its envelopes, so the
+    // preview digest can be compared with the live state hash.
+    const stateHashBefore = canonicalHash(state);
     return calls.map((call): PreviewResult => {
       const tool = findTool(call.name);
       if (tool === undefined) {
@@ -741,6 +798,7 @@ export class HumanSession {
             : data;
         const details = previewDetails(inner);
         const message = asRecord(inner)['message'];
+        const previewDigest = data['previewDigest'];
         return {
           name: call.name,
           ok: result.code === 'OK',
@@ -751,6 +809,8 @@ export class HumanSession {
             ? { message }
             : {}),
           ...(details === undefined ? {} : { details }),
+          ...(typeof previewDigest === 'string' ? { previewDigest } : {}),
+          stateHashBefore,
         };
       } catch (error) {
         return {
@@ -868,6 +928,10 @@ export class HumanSession {
     const toolsByName = new Map(
       (this.latestContext?.tools ?? []).map((tool) => [tool.name, tool]),
     );
+    const records =
+      this.toolSession === undefined
+        ? undefined
+        : collectEntityRecords(this.toolSession.run.state);
     let changed = false;
     for (const [index, result] of input.results.entries()) {
       const name = input.calls[index]?.name ?? 'unknown';
@@ -878,6 +942,7 @@ export class HumanSession {
           ok: result.ok,
           data: result.data,
           informational: isInformationalResult(toolsByName.get(name), name),
+          ...(records === undefined ? {} : { records }),
         }),
       );
       if (this.inbox.length > 50) this.inbox.pop();
@@ -904,6 +969,15 @@ export class HumanSession {
         const payload = asRecord(envelope['data'] ?? result.data);
         const details = primitiveDetails(payload);
         const reason = payload['reason'] ?? payload['message'];
+        const ignored = payload['ignoredArgs'];
+        const stateHash = envelope['stateHash'];
+        const stateHashBefore = envelope['stateHashBefore'];
+        const navCents = envelope['navCents'];
+        const navCentsBefore = envelope['navCentsBefore'];
+        const status = envelope['status'];
+        const dedupe = envelope['dedupe'];
+        const rolledBack = payload['rolledBack'];
+        const failedIndex = payload['failedIndex'];
         return {
           ok: result.ok,
           name: input.calls[index]?.name ?? 'unknown',
@@ -911,6 +985,23 @@ export class HumanSession {
           ...(typeof reason === 'string' && reason.length <= 200
             ? { message: reason }
             : {}),
+          ...(Array.isArray(ignored)
+            ? {
+                ignoredArgs: ignored.filter(
+                  (entry): entry is string => typeof entry === 'string',
+                ),
+              }
+            : {}),
+          ...(typeof status === 'string' ? { status } : {}),
+          ...(typeof stateHash === 'string' ? { stateHash } : {}),
+          ...(typeof stateHashBefore === 'string' ? { stateHashBefore } : {}),
+          ...(typeof navCents === 'number' ? { navCents } : {}),
+          ...(typeof navCentsBefore === 'number' ? { navCentsBefore } : {}),
+          ...(dedupe === 'fresh' || dedupe === 'cached' || dedupe === 'conflict'
+            ? { dedupeOutcome: dedupe }
+            : {}),
+          ...(rolledBack === true ? { rolledBack: true } : {}),
+          ...(typeof failedIndex === 'number' ? { failedIndex } : {}),
           ...(details === undefined ? {} : { details }),
         };
       },
@@ -1051,11 +1142,13 @@ export class HumanSession {
           { usage },
         );
       }
+      // Seal the manifest with the run's own catalog pin, never the catalog
+      // this process happens to have loaded.
       await writeRunManifest(
         opened.directory,
         this.identity.runId,
         toolSession.run.state,
-        this.context.catalog.hash,
+        toolSession.run.catalogHash,
       );
       await writeRunArchiveManifest(opened.directory, this.identity.runId);
     } catch (error) {
@@ -1525,6 +1618,14 @@ export class SessionManager {
         openingState === null
       ) {
         throw new ApiError('RUN_INVALID', 'Run snapshot is incomplete');
+      }
+      // The run was created against one catalog; resuming under another would
+      // silently reinterpret its ids, prices and tool surface.
+      if (run.meta.catalogHash !== this.context.catalog.hash) {
+        throw new ApiError(
+          'RUN_INVALID',
+          `Run is pinned to catalog ${run.meta.catalogHash.slice(0, 12)} but this server loaded ${this.context.catalog.hash.slice(0, 12)}; resume needs the matching catalog`,
+        );
       }
       const grid = openedStore.readLatestGridSnapshots(session.identity.runId);
       const opened: OpenedRun = {

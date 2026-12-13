@@ -3,11 +3,26 @@ import { Window } from 'happy-dom';
 import type { ReactElement } from 'react';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import type { TurnContext } from '../src/api/types.ts';
+import { CertificationDesk } from '../src/components/game/certification-desk.tsx';
+import { FloristBench } from '../src/components/game/florist-bench.tsx';
+import { ManureDesk } from '../src/components/game/manure-desk.tsx';
+import { MarketDesk } from '../src/components/game/market-desk.tsx';
 import {
   BuyerBoard,
+  CustomHireBoard,
   PositionBook,
   SaleableLots,
 } from '../src/components/game/market-depth.tsx';
+import { deskKpis } from '../src/components/game/office-dialog.tsx';
+import { ProcessingDesk } from '../src/components/game/processing-desk.tsx';
+import { ProgramsDesk } from '../src/components/game/programs-desk.tsx';
+import { SettlementDesk } from '../src/components/game/settlement-desk.tsx';
+import {
+  rootCapacityEquivalent,
+  structureStatus,
+} from '../src/components/game/storage-desk.tsx';
+import type { GameActionView } from '../src/game/types.ts';
 
 function render(element: ReactElement): Window {
   const window = new Window();
@@ -93,12 +108,35 @@ describe('market depth', () => {
     ).document.body.textContent;
     expect(text).toContain('COOP-1');
     expect(text).toContain('trusted');
-    expect(text).toContain('score 72');
+    expect(text).toContain('72/100');
     expect(text).toContain('Handling');
     expect(text).toContain('$0.12');
     expect(text).toContain('2 days');
     expect(text).toContain('60 free');
     expect(text).toContain('$2.50/h');
+  });
+
+  test('buyer board marks suspended buyers and names a route out', () => {
+    const text = render(
+      createElement(BuyerBoard, {
+        standing: {
+          counterparties: [
+            {
+              counterpartyId: 'COOP-1',
+              score: 12,
+              band: 'poor',
+              priceMultiplier: 0.9,
+            },
+          ],
+          feeBands: [],
+        },
+        elevator: undefined,
+        suspended: ['COOP-1'],
+      }),
+    ).document.body.textContent;
+    expect(text).toContain('COOP-1');
+    expect(text).toContain('suspended');
+    expect(text).toContain('cull or disposal route');
   });
 
   test('position book flags margin risk and option status', () => {
@@ -116,6 +154,9 @@ describe('market depth', () => {
               unrealizedCents: -10_000,
               marginCents: 20_000,
               marginAssetCents: 8_000,
+              maintenanceFloorCents: 12_000,
+              equityCents: 10_000,
+              marginCallAmountCents: 2_000,
               marginCallRisk: true,
               expiryDay: 20,
               expiryYearIndex: 0,
@@ -132,6 +173,8 @@ describe('market depth', () => {
               premiumCentsPerUnit: 18,
               markValueCents: 2_100,
               status: 'open',
+              expiresDay: 25,
+              expiresYearIndex: 0,
             },
           ],
         },
@@ -141,14 +184,19 @@ describe('market depth', () => {
     expect(text).toContain('short');
     expect(text).toContain('high');
     expect(text).toContain('Margin cover');
+    expect(text).toContain('floor $120.00');
+    expect(text).toContain('call $20.00');
     expect(text).toContain('OPT-1');
     expect(text).toContain('long put');
     expect(text).toContain('$21.00');
+    expect(text).toContain('day 25');
+    expect(text).toContain('Break-even');
+    expect(text).toContain('$4.32');
   });
 });
 
 describe('marketing signals', () => {
-  test('shows plan, advice provenance, forecasts and contract terms', async () => {
+  test('shows plan, advice provenance and forecasts', async () => {
     const { MarketingSignals } = await import(
       '../src/components/game/market-depth.tsx'
     );
@@ -176,18 +224,13 @@ describe('marketing signals', () => {
               topic: 'price',
               subjectId: 'corn',
               forecastValue: 480,
+              p10: 440,
+              p90: 510,
               horizonDays: 7,
               resolved: false,
               error: null,
             },
           ],
-        },
-        contracts: {
-          feeBands: [{ kind: 'handling', centsPerBu: 12 }],
-          settlementReceiptsCents: 90_000,
-          defaultMarkers: ['B-9'],
-          blacklistedBuyers: [],
-          appealEvidenceReady: true,
         },
         buyerTerms: {
           standingBand: 'trusted',
@@ -202,9 +245,359 @@ describe('marketing signals', () => {
     expect(text).toContain('estimate');
     expect(text).toContain('stale');
     expect(text).toContain('F-1');
-    expect(text).toContain('$900.00');
-    expect(text).toContain('Defaults: B-9');
+    expect(text).toContain('440');
+    expect(text).toContain('510');
     expect(text).toContain('trusted');
+  });
+});
+
+describe('contract book', () => {
+  test('tabs contracts, receivables and negotiations on published rows', async () => {
+    const { ContractBook } = await import(
+      '../src/components/game/contract-book.tsx'
+    );
+    const book = {
+      feeBands: [{ kind: 'handling', centsPerBu: 12 }],
+      settlementReceiptsCents: 90_000,
+      defaultMarkers: ['B-9'],
+      blacklistedBuyers: ['B-1'],
+      appealEvidenceReady: true,
+      contracts: [
+        {
+          id: 'C-1',
+          variant: 'hta',
+          cropId: 'corn',
+          buyer: 'B-1',
+          quantity: 1000,
+          unit: 'bu',
+          priceCentsPerUnit: 480,
+          deliveredQuantity: 400,
+          remainingQuantity: 600,
+          shortfallQuantity: 0,
+          status: 'open',
+          deliveryYearIndex: 0,
+          deliveryDay: 120,
+          htaPriced: true,
+          receivableCents: 25_000,
+          paymentYearIndex: 0,
+          paymentDay: 140,
+          settlementCents: null,
+          enablingTool: 'get_contract_terms',
+        },
+      ],
+      receivables: [
+        {
+          contractId: 'C-1',
+          buyer: 'B-1',
+          dueYearIndex: 0,
+          dueDay: 140,
+          amountCents: 25_000,
+          status: 'open',
+        },
+      ],
+      negotiations: [
+        {
+          id: 'N-1',
+          counterpartyId: 'B-1',
+          counterpartyKind: 'buyer',
+          subjectKind: 'output',
+          status: 'open',
+          openedYearIndex: 0,
+          openedDay: 30,
+          maxRounds: 4,
+          offers: [
+            {
+              round: 1,
+              by: 'farmer' as const,
+              priceCents: 470,
+              yearIndex: 0,
+              day: 30,
+            },
+          ],
+          agreedPriceCents: null,
+          enablingTool: 'get_negotiation_status',
+        },
+      ],
+      unpublished: [{ field: 'lastFiveDeliveryOutcomes', reason: 'not kept' }],
+    };
+    const text = render(createElement(ContractBook, { book })).document.body
+      .textContent;
+    expect(text).toContain('Contract book');
+    expect(text).toContain('C-1');
+    expect(text).toContain('hta');
+    expect(text).toContain('600');
+    expect(text).toContain('1 open · 1 receivables · 1 negotiating');
+    expect(text).toContain(
+      'lastFiveDeliveryOutcomes: Not published (not kept)',
+    );
+    expect(text).toContain('Variant comparison');
+  });
+});
+
+describe('custom hire board', () => {
+  test('lists offers with rate, units, licence and a verb', () => {
+    const opened: string[] = [];
+    const text = render(
+      createElement(CustomHireBoard, {
+        customHire: {
+          offers: [
+            {
+              offerId: 'OFF-1',
+              rateCents: 5000,
+              units: 10,
+              licenceRequired: true,
+              enablingTool: 'record_ancillary_income',
+            },
+          ],
+          buyerStanding: 72,
+          capCents: 1_000_00,
+          enablingTool: 'post_custom_offer',
+        },
+        onOpenTool: (tool: string) => opened.push(tool),
+      }),
+    ).document.body.textContent;
+    expect(text).toContain('OFF-1');
+    expect(text).toContain('$50.00');
+    expect(text).toContain('10 units');
+    expect(text).toContain('licence required');
+    expect(text).toContain('standing 72');
+    expect(text).toContain('cap $1,000.00');
+    expect(text).toContain('Record the job');
+    expect(text).toContain('Post an offer');
+    expect(opened).toEqual([]);
+  });
+
+  test('explains an empty offer board', () => {
+    const text = render(
+      createElement(CustomHireBoard, { customHire: undefined }),
+    ).document.body.textContent;
+    expect(text).toContain('No custom-work offers published');
+  });
+});
+
+describe('desk KPI header', () => {
+  const context = {
+    finance: {
+      cashCents: 120_000,
+      debtCents: 0,
+      operatingLineCents: 50_000,
+      navCents: 900_000,
+    },
+    workers: [{}, {}],
+    deadlines: [{ kind: 'payroll', daysUntil: 2 }],
+    desks: {
+      ledger: { bankruptcyReason: null },
+      labour: { assessedPenaltyCents: 0, penaltyNoticeCount: 0 },
+      sales: {
+        buyerTerms: {
+          standingBand: 'good',
+          blacklisted: [],
+          priceMultiplier: 1.05,
+        },
+        elevator: { queueDays: 1 },
+        settlementReceipts: { receipts: [], totalCents: 0 },
+      },
+      pasture: { pastureAcres: 120, leases: [] },
+      landEnterprise: { enrollments: [], bands: [{}, {}] },
+    },
+  } as unknown as TurnContext;
+
+  test('money tab lists cash, NAV, solvency and the unpublished headroom', () => {
+    const items = deskKpis('money', context);
+    expect(items.map((item) => item.label)).toContain('Cash');
+    expect(items.map((item) => item.label)).toContain('NAV');
+    const solvency = items.find((item) => item.label === 'Solvency');
+    expect(solvency).toMatchObject({ value: 'Solvent', basis: 'settled' });
+    const headroom = items.find((item) => item.label === 'Covenant headroom');
+    expect(headroom?.basis).toBe('not-published');
+    expect(headroom?.value).toBe('Not published');
+  });
+
+  test('people tab reads crew, penalty and the payroll deadline', () => {
+    const items = deskKpis('people', context);
+    expect(items.find((item) => item.label === 'Crew')?.value).toBe('2');
+    expect(items.find((item) => item.label === 'Payroll due')?.value).toBe(
+      '2d',
+    );
+  });
+
+  test('tabs without a business header stay empty', () => {
+    expect(deskKpis('fields', context)).toEqual([]);
+  });
+});
+
+describe('market desk', () => {
+  test('renders the contract book, buyer card, shocks and receipts', () => {
+    const window = render(
+      createElement(MarketDesk, {
+        context: {
+          session: { day: 10, yearIndex: 0 },
+          products: [],
+          marketPrices: [],
+          inventory: [],
+          records: [],
+          desks: {
+            market: {
+              events: [],
+              recentCloses: [],
+              futuresCurve: [],
+              supplyShocks: [
+                {
+                  id: 'SH-1',
+                  shockId: 'fertilizer-port',
+                  category: 'fertilizer',
+                  severity: 0.5,
+                  priceMultiplier: 1.2,
+                  rationingPct: 60,
+                  affectedProductCategories: ['fertilizer'],
+                  expiresYearIndex: 0,
+                  expiresDay: 20,
+                },
+              ],
+            },
+            sales: {
+              buyerStanding: {
+                counterparties: [
+                  {
+                    counterpartyId: 'elevator',
+                    score: 72,
+                    band: 'trusted',
+                    priceMultiplier: 1.03,
+                    deliveryStanding: 76,
+                    blacklisted: false,
+                    blacklistCause: null,
+                  },
+                ],
+                feeBands: [],
+              },
+              contracts: {
+                feeBands: [],
+                settlementReceiptsCents: 0,
+                defaultMarkers: [],
+                blacklistedBuyers: [],
+                appealEvidenceReady: false,
+                contracts: [],
+                receivables: [],
+                negotiations: [],
+              },
+              settlementReceipts: {
+                receipts: [
+                  {
+                    ticketId: 'SETTLE-WO-1-0-5-LOT-1',
+                    lotId: 'LOT-1',
+                    yearIndex: 0,
+                    day: 5,
+                    netCents: 12_345,
+                  },
+                ],
+                totalCents: 12_345,
+              },
+            },
+          },
+        } as unknown as TurnContext,
+        detail: undefined,
+        actions: [],
+        onOpenAction: () => undefined,
+      }),
+    );
+    const text = window.document.body.textContent ?? '';
+    expect(text).toContain('Contract book');
+    expect(text).toContain('elevator');
+    expect(text).toContain('76/100');
+    expect(text).toContain('Input-market shocks');
+    expect(text).toContain('fertilizer-port');
+    expect(text).toContain('SETTLE-WO-1-0-5-LOT-1');
+    expect(text).toContain('$123.45');
+  });
+});
+
+describe('certification desk', () => {
+  const context = {
+    session: { day: 3 },
+    records: [
+      {
+        kind: 'application',
+        id: 'APP-1',
+        fields: {
+          certificationId: 'organic',
+          status: 'applying',
+          acres: 120,
+          feeCents: 360_000,
+          recordCount: 1,
+        },
+      },
+      { kind: 'application', id: 'LOAN-APP', fields: { loanId: 'L-1' } },
+    ],
+    deadlines: [],
+    desks: {
+      sales: {
+        credentials: {
+          certifications: [
+            {
+              id: 'CERT-1',
+              name: 'USDA Organic',
+              certificationId: 'organic',
+              status: 'applying',
+              recordCount: 1,
+              expectedRecords: 1,
+              premiumPct: 18,
+              feeCentsPerAcre: 3_000,
+              auditChancePct: 25,
+              transitionYears: 3,
+            },
+          ],
+        },
+      },
+    },
+  } as unknown as TurnContext;
+
+  test('lists certification applications and catalog terms', () => {
+    const text = render(
+      createElement(CertificationDesk, {
+        context,
+        actions: [],
+        onOpenAction: () => undefined,
+        detail: undefined,
+      }),
+    ).document.body.textContent;
+    expect(text).toContain('APP-1');
+    expect(text).toContain('organic');
+    expect(text).toContain('USDA Organic');
+    expect(text).toContain('18%');
+    expect(text).toContain('3000¢');
+    expect(text).toContain('25%');
+    expect(text).toContain('3 yr');
+    expect(text).not.toContain('LOAN-APP');
+  });
+});
+
+describe('programs desk', () => {
+  test('lists string-key applications with their next step', () => {
+    const context = {
+      session: { day: 3 },
+      records: [],
+      deadlines: [],
+      desks: {
+        sales: {
+          programHints: [
+            { id: 'crp:2026', enablingTool: 'enroll_crp' },
+            { id: 'arc_plc:2026' },
+          ],
+        },
+      },
+    } as unknown as TurnContext;
+    const text = render(
+      createElement(ProgramsDesk, {
+        context,
+        actions: [],
+        onOpenAction: () => undefined,
+        detail: undefined,
+      }),
+    ).document.body.textContent;
+    expect(text).toContain('Applications on file');
+    expect(text).toContain('crp:2026');
+    expect(text).toContain('Next: enroll_crp');
+    expect(text).toContain('arc_plc:2026');
   });
 });
 
@@ -228,7 +621,61 @@ describe('engine slice', () => {
     expect(text).toContain('$10.00');
     expect(text).toContain('$5.00');
     expect(text).toContain('paid');
-    expect(text).toContain('2 rows');
+    expect(text).not.toContain('2 rows');
+    expect(text).toContain('#1');
+    expect(text).toContain('#2');
+  });
+
+  test('names array rows, their status and an enabling verb', async () => {
+    const { EngineSlice } = await import(
+      '../src/components/game/market-depth.tsx'
+    );
+    const text = render(
+      createElement(EngineSlice, {
+        title: 'Culls',
+        value: [
+          {
+            herdId: 'HERD-1',
+            speciesId: 'cattle',
+            head: 8,
+            cullClass: 'late',
+            readQuoteCentsPerHead: 120_000,
+            enablingTool: 'manage_livestock action:sell',
+          },
+          {
+            herdId: 'HERD-2',
+            speciesId: 'sheep',
+            head: 3,
+            cullClass: 'prime',
+            readQuoteCentsPerHead: 30_000,
+          },
+        ],
+        onOpenTool: () => undefined,
+      }),
+    ).document.body.textContent;
+    expect(text).toContain('HERD-1');
+    expect(text).toContain('late');
+    expect(text).toContain('$1,200.00/head');
+    expect(text).toContain('manage livestock action sell');
+    expect(text).toContain('HERD-2');
+  });
+
+  test('caps a long slice and says how many rows are hidden', async () => {
+    const { EngineSlice } = await import(
+      '../src/components/game/market-depth.tsx'
+    );
+    const text = render(
+      createElement(EngineSlice, {
+        title: 'Disposal',
+        value: Array.from({ length: 8 }, (_, index) => ({
+          herdId: `HERD-${index}`,
+          daysSinceDeath: index,
+        })),
+      }),
+    ).document.body.textContent;
+    expect(text).toContain('HERD-5');
+    expect(text).not.toContain('HERD-6');
+    expect(text).toContain('2 more rows not shown');
   });
 
   test('renders nothing for an empty slice', async () => {
@@ -239,5 +686,569 @@ describe('engine slice', () => {
       createElement(EngineSlice, { title: 'Empty', value: undefined }),
     ).document.body.textContent;
     expect(text).toBe('');
+  });
+});
+
+describe('typed readout', () => {
+  test('expands array rows with labelled units', async () => {
+    const { TypedReadout } = await import(
+      '../src/components/game/market-depth.tsx'
+    );
+    const text = render(
+      createElement(TypedReadout, {
+        title: 'Credentials',
+        value: {
+          certifications: [
+            {
+              certificationId: 'organic',
+              premiumPct: 18,
+              feeCentsPerAcre: 3_000,
+              recordCount: 1,
+              expectedRecords: 2,
+            },
+          ],
+          chain: { missing: 1, complete: 2 },
+        },
+      }),
+    ).document.body.textContent;
+    expect(text).toContain('certifications[0].certificationId');
+    expect(text).toContain('organic');
+    expect(text).toContain('18%');
+    expect(text).toContain('$30.00');
+    expect(text).toContain('chain.missing');
+    expect(text).toContain('1');
+  });
+
+  test('says not published instead of inventing a value', async () => {
+    const { TypedReadout } = await import(
+      '../src/components/game/market-depth.tsx'
+    );
+    const text = render(
+      createElement(TypedReadout, {
+        title: 'Ecosystem credits',
+        value: { settlementQuoteCents: null, rows: [] },
+      }),
+    ).document.body.textContent;
+    expect(text).toContain('settlementQuoteCents');
+    expect(text).toContain('not published');
+    expect(text).toContain('none');
+  });
+
+  test('labels an empty object and hides an absent slice', async () => {
+    const { TypedReadout } = await import(
+      '../src/components/game/market-depth.tsx'
+    );
+    const empty = render(
+      createElement(TypedReadout, { title: 'Energy export', value: {} }),
+    ).document.body.textContent;
+    expect(empty).toContain('Not published');
+    const absent = render(
+      createElement(TypedReadout, { title: 'Energy export', value: undefined }),
+    ).document.body.textContent;
+    expect(absent).toBe('');
+  });
+});
+
+describe('storage structure detail', () => {
+  test('converts only root weight units', () => {
+    expect(rootCapacityEquivalent(22.046226, 'cwt')).toBe('1 t');
+    expect(rootCapacityEquivalent(1, 't')).toBe('22 cwt');
+    expect(rootCapacityEquivalent(2, 'short_ton')).toBe('40 cwt');
+    expect(rootCapacityEquivalent(1000, 'bu')).toBeUndefined();
+    expect(rootCapacityEquivalent(100, 'sq_ft')).toBeUndefined();
+  });
+
+  test('reads the status chip from published flags only', () => {
+    expect(structureStatus({ condition: 80 })).toEqual({
+      label: 'Healthy',
+      tone: 'success',
+      reason: 'no flag is set',
+    });
+    expect(
+      structureStatus({
+        condition: 80,
+        riskSummary: {
+          heating: true,
+          sampleGradeSuspected: false,
+          wetHolding: false,
+        },
+      }),
+    ).toMatchObject({ label: 'Heating', tone: 'danger' });
+    expect(structureStatus({ condition: 0 })).toMatchObject({
+      label: 'Failed',
+      tone: 'danger',
+    });
+    expect(
+      structureStatus({ condition: 80, prepFreshDaysRemaining: 0 }),
+    ).toMatchObject({ label: 'Watch', reason: 'bin prep has expired' });
+    expect(
+      structureStatus({ condition: 80, stormDamagePct: 10 }),
+    ).toMatchObject({ label: 'Watch', reason: 'storm damage is 10%' });
+    expect(
+      structureStatus({ condition: 80, stormDamagePct: 60 }),
+    ).toMatchObject({ label: 'Failed' });
+  });
+});
+
+describe('manure hub and processing line cards', () => {
+  test('the manure hub reads a facility gauge with number, unit and word', () => {
+    const window = render(
+      createElement(ManureDesk, {
+        context: {
+          records: [],
+          deadlines: [],
+          alerts: [],
+          notices: [],
+          session: { day: 10, yearIndex: 0 },
+          desks: {
+            manure: {
+              facilities: [
+                {
+                  id: 'MF-1',
+                  kind: 'pit',
+                  label: 'Slurry pit',
+                  capacityKg: 9000,
+                  levelKg: 7200,
+                  fillPct: 80,
+                  freeboardKg: 1800,
+                  daysToFull: 6,
+                  overflowFineCents: 12_000,
+                  conditionPct: 90,
+                },
+              ],
+              storageKinds: [
+                {
+                  kind: 'pit',
+                  label: 'Slurry pit',
+                  overflowFineCents: 12_000,
+                },
+              ],
+              windrows: [],
+              applications: [],
+              mmp: {
+                planFiled: true,
+                annualUpdateDue: false,
+                annualUpdateOverdue: false,
+                overduePenaltyCents: 0,
+                recordCount: 0,
+                thresholdAu: 500,
+                initialFeePaid: false,
+                anniversaryMonth: null,
+              },
+              unpublished: [],
+            },
+            ledger: {
+              trialBalance: [],
+              postings: [
+                {
+                  id: 'POST-9',
+                  memo: 'Manure overflow fine',
+                  day: 9,
+                  phase: 'evening',
+                  tick: 0,
+                  entries: [
+                    {
+                      accountId: 'fines',
+                      direction: 'debit',
+                      amountCents: 25_000,
+                    },
+                    {
+                      accountId: 'cash',
+                      direction: 'credit',
+                      amountCents: 25_000,
+                    },
+                  ],
+                },
+              ],
+              postingTotal: 1,
+              cashAccountCents: 0,
+              cashOnHandCents: 0,
+              closed: false,
+            },
+          },
+        } as unknown as TurnContext,
+        detail: undefined,
+        actions: [],
+        onOpenAction: () => undefined,
+      }),
+    );
+    const text = window.document.body.textContent ?? '';
+    expect(text).toContain('7,200 / 9,000 kg · 80% - nearly full');
+    expect(text).toContain('Full in 6 days (estimate).');
+    expect(text).toContain('$120.00 fine if it spills.');
+    expect(text).toContain('Freeboard 1,800 kg (20% of capacity)');
+    expect(text).toContain('Penalty history');
+    expect(text).toContain('POST-9');
+    expect(text).toContain('$250.00');
+  });
+
+  test('the processing desk renders a line card with capacity and shelf clock', () => {
+    const window = render(
+      createElement(ProcessingDesk, {
+        context: {
+          records: [],
+          inventory: [],
+          session: { day: 50, yearIndex: 0 },
+          desks: {
+            valueAdded: {
+              hasLines: true,
+              lineCount: 1,
+              maxLines: 6,
+              batchCount: 1,
+              batchesInFlight: 1,
+              spoiledBatches: 0,
+              lines: [
+                {
+                  id: 'LINE-1',
+                  kind: 'cheese',
+                  label: 'Farmhouse cheese',
+                  capacityKgPerDay: 120,
+                  usedTodayKg: 100,
+                  remainingKg: 20,
+                  yieldRatio: 0.11,
+                  shelfLifeDays: 60,
+                  salePriceCentsPerKg: 8500,
+                  inputProductId: 'milk',
+                  inputAliases: ['milk'],
+                  capitalCents: 9_000_000,
+                },
+              ],
+              batches: [
+                {
+                  id: 'VAL-BATCH-1',
+                  lineId: 'LINE-1',
+                  outputLotId: 'VAL-LOT-1',
+                  kind: 'cheese',
+                  producedYearIndex: 0,
+                  producedDay: 8,
+                  shelfLifeDays: 60,
+                  spoiled: false,
+                  ageDays: 42,
+                  daysToExpiry: 18,
+                  outputQuantity: 13.2,
+                  outputUnit: 'kg',
+                  outputValueCents: 100_000,
+                  outputProductId: 'processed_cheese',
+                  outputGrade: 'artisan',
+                },
+              ],
+              finishedLots: [
+                {
+                  lotId: 'VAL-LOT-1',
+                  productId: 'processed_cheese',
+                  quantity: 13.2,
+                  unit: 'kg',
+                  valueCents: 100_000,
+                  registerPriceCentsPerKg: 8500,
+                  estimatedRevenueCents: 112_200,
+                },
+              ],
+              lineCatalog: [],
+            },
+            postharvest: {
+              lineCount: 0,
+              maxLines: 8,
+              processedKgToday: 0,
+              lines: [],
+              gradedLots: [],
+            },
+          },
+        } as unknown as TurnContext,
+        detail: undefined,
+        actions: [],
+        onOpenAction: () => undefined,
+      }),
+    );
+    const text = window.document.body.textContent ?? '';
+    expect(text).toContain('Farmhouse cheese');
+    expect(text).toContain('100 / 120 kg today');
+    expect(text).toContain('42 d');
+    expect(text).toContain('18 d to expiry');
+    expect(text).toContain('$85.00/kg');
+    expect(text).toContain('Next best action:');
+    expect(text).toContain('Line used 83% today - idle capacity costs you');
+  });
+});
+
+describe('settlement destination board', () => {
+  test('shows published receiving capacity and names the matrix gap', () => {
+    const window = render(
+      createElement(SettlementDesk, {
+        context: {
+          records: [],
+          inventory: [],
+          crops: [
+            {
+              cropId: 'corn',
+              marketOutlets: [
+                {
+                  id: 'spot_elevator',
+                  name: 'Local elevator spot',
+                  channelType: 'elevator',
+                },
+              ],
+            },
+          ],
+          desks: {
+            sales: {
+              elevator: {
+                slots: [
+                  {
+                    slotId: 'SLOT-0-010',
+                    elevatorId: 'shared',
+                    day: 10,
+                    capacityUnits: 5000,
+                    bookedUnits: 1000,
+                    farmBookedUnits: 500,
+                    availableUnits: 3500,
+                  },
+                ],
+                capacityUnits: 15_000,
+                bookedUnits: 10_800,
+                queueDays: 2,
+                handlingCentsPerBu: 3,
+                freightCentsPerKm: 185,
+                queueCostCentsPerHour: 4_500,
+              },
+            },
+          },
+        } as unknown as TurnContext,
+        detail: undefined,
+        actions: [],
+        onOpenAction: () => undefined,
+      }),
+    );
+    const text = window.document.body.textContent ?? '';
+    expect(text).toContain('11,300 of 15,000 bu committed');
+    expect(text).toContain('3,700 bu free');
+    expect(text).toContain('SLOT-0-010');
+    expect(text).toContain('Local elevator spot');
+    expect(text).toContain('Open');
+    expect(text).toContain('Queue 2 days');
+    expect(text).toContain('Not published');
+    expect(text).toContain('Destination net estimates');
+  });
+
+  test('florist bench stamps published grades and names the missing ladder', () => {
+    const window = render(
+      createElement(FloristBench, {
+        context: {
+          marketPrices: [
+            { productId: 'cut_flowers', priceCents: 1200, unit: 'bunch' },
+          ],
+          desks: {
+            flowerEnterprise: {
+              revenueCents: 1000,
+              labourCents: 150,
+              coolerCents: 100,
+              packingCents: 50,
+              cullLossCents: 100,
+              costCents: 400,
+              marginCents: 600,
+              cullSharePct: 12.5,
+              demandCapBunches: 50,
+              settledBunches: 20,
+              headroomBunches: 30,
+              enablingTools: ['manage_storage action=hold_flowers', 'sell_direct'],
+              byCrop: [
+                {
+                  cropId: 'cut_flowers',
+                  yearIndex: 0,
+                  revenueCents: 1000,
+                  labourCents: 150,
+                  coolerCents: 100,
+                  packingCents: 50,
+                  cullLossCents: 100,
+                  costCents: 400,
+                  marginCents: 600,
+                  cutCount: 10,
+                  bunchesOnHand: 8,
+                  cullBunches: 1,
+                  cullSharePct: 12.5,
+                  demandCapBunches: 50,
+                  settledBunches: 2,
+                  headroomBunches: 48,
+                  costStack: [
+                    { line: 'labour', amountCents: 150 },
+                    { line: 'cooler', amountCents: 100 },
+                  ],
+                },
+              ],
+            },
+            storage: {
+              active: true,
+              structures: [],
+              lots: [
+                {
+                  lotId: 'FL-1',
+                  productId: 'cut_flowers',
+                  quantity: 8,
+                  unit: 'bunch',
+                  flowerGrade: 'florist_a',
+                  vaseLifeDaysRemaining: 2,
+                  turgorPct: 92,
+                  damagePct: 2,
+                  flowerUnit: 'bunch',
+                },
+              ],
+            },
+          },
+        } as unknown as TurnContext,
+      }),
+    );
+    const text = window.document.body.textContent ?? '';
+    expect(text).toContain('FL-1');
+    expect(text).toContain('A');
+    expect(text).toContain('vase 2 d left');
+    expect(text).toContain('turgor 92%');
+    expect(text).toContain('damage 2%');
+    expect(text).toContain('$12.00/bunch');
+    expect(text).toContain('Bunches are wilting');
+    expect(text).toContain('Cooling preserves grade');
+    expect(text).toContain('Price ladder');
+    expect(text).toContain('Not published');
+    expect(text).toContain('labour $1.50');
+    expect(text).toContain('cooler $1.00');
+    expect(text).toContain('settled 20 of 50 bunch cap');
+    expect(text).toContain('30 headroom');
+    expect(text).toContain('labour $1.50, cooler $1.00');
+    expect(text).toContain('manage_storage action=hold_flowers');
+  });
+
+  test('florist bench stays off when no flower crop or lot exists', () => {
+    const text = render(
+      createElement(FloristBench, {
+        context: {
+          marketPrices: [],
+          desks: {
+            flowerEnterprise: {
+              revenueCents: 0,
+              costCents: 0,
+              marginCents: 0,
+              cullSharePct: 0,
+              demandCapBunches: 0,
+              settledBunches: 0,
+              headroomBunches: 0,
+              byCrop: [],
+            },
+          },
+        } as unknown as TurnContext,
+      }),
+    ).document.body.textContent;
+    expect(text).toBe('');
+  });
+});
+
+describe('processing sale panel gates', () => {
+  test('offers release_lien when the finished lot is blocked by a lien', () => {
+    const calls: { id: string; prefill?: Record<string, unknown> }[] = [];
+    const window = render(
+      createElement(ProcessingDesk, {
+        context: {
+          records: [
+            {
+              kind: 'lot',
+              id: 'VAL-LOT-1',
+              fields: { lien: 'First Bank' },
+            },
+          ],
+          inventory: [],
+          session: { day: 50, yearIndex: 0 },
+          desks: {
+            valueAdded: {
+              hasLines: true,
+              lineCount: 1,
+              maxLines: 6,
+              batchCount: 1,
+              batchesInFlight: 1,
+              spoiledBatches: 0,
+              lines: [
+                {
+                  id: 'LINE-1',
+                  kind: 'cheese',
+                  label: 'Farmhouse cheese',
+                  capacityKgPerDay: 120,
+                  usedTodayKg: 120,
+                  remainingKg: 0,
+                  yieldRatio: 0.11,
+                  shelfLifeDays: 60,
+                  salePriceCentsPerKg: 8500,
+                  inputProductId: 'milk',
+                  inputAliases: ['milk'],
+                  capitalCents: 9_000_000,
+                },
+              ],
+              batches: [
+                {
+                  id: 'VAL-BATCH-1',
+                  lineId: 'LINE-1',
+                  outputLotId: 'VAL-LOT-1',
+                  kind: 'cheese',
+                  producedYearIndex: 0,
+                  producedDay: 8,
+                  shelfLifeDays: 60,
+                  spoiled: false,
+                  ageDays: 42,
+                  daysToExpiry: 18,
+                  outputQuantity: 13.2,
+                  outputUnit: 'kg',
+                  outputValueCents: 100_000,
+                  outputProductId: 'processed_cheese',
+                  outputGrade: 'artisan',
+                },
+              ],
+              finishedLots: [],
+              lineCatalog: [],
+            },
+            postharvest: {
+              lineCount: 0,
+              maxLines: 8,
+              processedKgToday: 0,
+              lines: [],
+              gradedLots: [],
+            },
+          },
+        } as unknown as TurnContext,
+        detail: undefined,
+        actions: [
+          {
+            id: 'release-lien',
+            verb: 'market',
+            label: 'Release lien',
+            description: 'Release the lien.',
+            toolName: 'release_lien',
+            available: true,
+            propertyKeys: ['lot_id'],
+            suggestedValues: {},
+            targets: [],
+            inputs: [],
+          } as GameActionView,
+          {
+            id: 'sell-lot',
+            verb: 'market',
+            label: 'Sell lot',
+            description: 'Sell the finished lot.',
+            toolName: 'sell_direct',
+            available: false,
+            reason: 'The elevator is closed this phase.',
+            propertyKeys: ['lot_id'],
+            suggestedValues: {},
+            targets: [],
+            inputs: [],
+          } as GameActionView,
+        ],
+        onOpenAction: (id, prefill) => calls.push({ id, prefill }),
+      }),
+    );
+    const text = window.document.body.textContent ?? '';
+    expect(text).toContain('Blocked: Lien = First Bank');
+    expect(text).toContain(
+      'Sale unavailable now: The elevator is closed this phase.',
+    );
+    const button = [...window.document.querySelectorAll('button')].find(
+      (entry) => entry.textContent === 'Release the lien',
+    );
+    expect(button).not.toBeUndefined();
+    expect(calls).toEqual([]);
   });
 });

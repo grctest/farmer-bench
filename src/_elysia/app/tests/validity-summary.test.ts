@@ -1,7 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 import type { ValidityGateRowView } from '../src/protocol.ts';
 import {
+  buildValidityRelease,
   buildValiditySummary,
+  RELEASE_GATE_IDS,
+  type ValidityReleaseInput,
   type ValiditySummaryInput,
 } from '../src/validity-summary.ts';
 
@@ -135,5 +138,75 @@ describe('validity summary', () => {
       );
     }
     expect(buildValiditySummary(allPass).releaseReady).toBe(true);
+  });
+
+  test('run-artifact rows carry their verifier, evidence and artifact ref', () => {
+    const summary = buildValiditySummary(allPass);
+    const manifest = row(summary.rows, 'manifest');
+    expect(manifest.verifierClass).toBe('run-manifest verifier');
+    expect(manifest.artifactRef).toBe('manifest.json');
+    expect(manifest.evidence).toContain('manifest.json');
+    expect(row(summary.rows, 'archive').artifactRef).toBe('archive.json');
+    expect(row(summary.rows, 'ranking').verifierClass).toBe(
+      'rankability policy',
+    );
+  });
+
+  test('without a release report every V1-V13 gate is not evaluated', () => {
+    const release = buildValidityRelease(buildValiditySummary(allPass));
+    expect(release.gates.map((gate) => gate.id)).toEqual(RELEASE_GATE_IDS);
+    expect(release.gates.every((gate) => gate.state === 'not-evaluated')).toBe(
+      true,
+    );
+    expect(release.gates.map((gate) => gate.id)).toContain('V10');
+    expect(release.gates.map((gate) => gate.id)).toContain('V11');
+    expect(release.gates.map((gate) => gate.id)).toContain('V12');
+    expect(release.publishable).toBe(false);
+    expect(release.reason).toContain('No release report');
+    expect(release.missingGateIds).toEqual(RELEASE_GATE_IDS);
+  });
+
+  const fullRelease: ValidityReleaseInput = {
+    publishable: true,
+    results: RELEASE_GATE_IDS.map((id) => ({
+      id,
+      name: `gate ${id}`,
+      pass: true,
+      evidence: `${id} evidence`,
+    })),
+  };
+
+  test('a complete passing release report can make the run publishable', () => {
+    const release = buildValidityRelease(
+      buildValiditySummary(allPass),
+      fullRelease,
+    );
+    expect(release.publishable).toBe(true);
+    expect(release.missingGateIds).toEqual([]);
+    expect(release.gates.every((gate) => gate.state === 'pass')).toBe(true);
+    expect(release.reason).toContain('passed every gate');
+  });
+
+  test('a failing gate stays visible and blocks publication', () => {
+    const release = buildValidityRelease(buildValiditySummary(allPass), {
+      publishable: false,
+      results: fullRelease.results.map((result) =>
+        result.id === 'V10' ? { ...result, pass: false } : result,
+      ),
+    });
+    const v10 = release.gates.find((gate) => gate.id === 'V10');
+    expect(v10?.state).toBe('fail');
+    expect(v10?.evidence).toBe('V10 evidence');
+    expect(release.publishable).toBe(false);
+    expect(release.reason).toContain('V10');
+  });
+
+  test('a release report alone cannot mask a failing run artifact', () => {
+    const release = buildValidityRelease(
+      buildValiditySummary({ ...allPass, manifestVerified: false }),
+      fullRelease,
+    );
+    expect(release.publishable).toBe(false);
+    expect(release.reason).toContain('manifest');
   });
 });

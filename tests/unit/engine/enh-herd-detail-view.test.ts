@@ -68,6 +68,27 @@ function detailOf(herd: HerdObservation) {
   return herd.detail;
 }
 
+describe('welfare projection', () => {
+  test('publishes the component scores behind the band', () => {
+    const observation = buildObservation(starter());
+    const welfare = observation.herds[0]?.welfare;
+    expect(welfare).toBeDefined();
+    for (const key of [
+      'space',
+      'housing',
+      'health',
+      'bedding',
+      'scc',
+      'care',
+      'procedure',
+      'facility',
+    ] as const) {
+      expect(typeof welfare?.components?.[key]).toBe('number');
+    }
+    expect(Array.isArray(welfare?.issues)).toBe(true);
+  });
+});
+
 describe('herd detail projection (P-04-1)', () => {
   test('every projected field already exists on the herd observation', () => {
     const observation = buildObservation(starter());

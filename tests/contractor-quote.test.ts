@@ -5,6 +5,7 @@ import { contractorRate } from '../src/farmbench/engine/commercial-helpers.ts';
 import {
   bookContractor,
   cancellationPenaltyFromCostCents,
+  contractorAllocationFactor,
   contractorWeekQuote,
 } from '../src/farmbench/engine/contractor-capacity.ts';
 import { contractorBookingCancellationCents } from '../src/farmbench/engine/coop-system.ts';
@@ -83,6 +84,18 @@ describe('published contractor quote surface', () => {
     if (quote.quotedRateCents > 0) {
       expect(quote.quotedRateCents % 10).toBe(0);
     }
+  });
+
+  test('standing publishes the 0.8-1.2x allocation factor', () => {
+    expect(contractorAllocationFactor(0)).toBeCloseTo(0.8, 5);
+    expect(contractorAllocationFactor(50)).toBeCloseTo(1, 5);
+    expect(contractorAllocationFactor(100)).toBeCloseTo(1.2, 5);
+    expect(contractorAllocationFactor(150)).toBeCloseTo(1.2, 5);
+    expect(contractorAllocationFactor(Number.NaN)).toBeCloseTo(1, 5);
+    const observation = buildObservation(starter());
+    const factor = observation.contractor.contractorAllocationFactor;
+    expect(factor).toBeGreaterThanOrEqual(0.8);
+    expect(factor).toBeLessThanOrEqual(1.2);
   });
 
   test('a non-default seed drives both observation and market quotes', () => {

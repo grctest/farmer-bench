@@ -4,6 +4,7 @@ import {
   outageRisk,
   powerAlerts,
   powerAssets,
+  powerSeamReadout,
   powerSummary,
 } from '../src/game/power-plan.ts';
 
@@ -199,5 +200,72 @@ describe('outage risk', () => {
         { id: 'AL-3', message: 'Fuel smell near generator', severity: 'low' },
       ]),
     ).toBe('ok');
+  });
+});
+
+describe('power seam readout', () => {
+  test('reads grid truth, reserve and paused automation from the seam', () => {
+    const readout = powerSeamReadout({
+      gridUp: false,
+      cause: 'storm',
+      outageDaysRemaining: 3,
+      generatorFuelL: 40,
+      installedAutomationLoadKw: 5,
+      generatorReserveHours: 8,
+      pausedAutomation: [
+        { assetId: 'AUTO-1', kind: 'auto_feeder', loadKw: 3 },
+        { assetId: 'AUTO-2', kind: 'auto_scraper', loadKw: 2 },
+      ],
+      pausedAutomationAssetIds: ['AUTO-1', 'AUTO-2'],
+    });
+    expect(readout).toEqual({
+      gridUp: false,
+      cause: 'storm',
+      outageDaysRemaining: 3,
+      generatorFuelL: 40,
+      installedAutomationLoadKw: 5,
+      generatorReserveHours: 8,
+      nightsLeft: 0.3,
+      lowReserve: true,
+      pausedAutomation: [
+        { assetId: 'AUTO-1', kind: 'auto_feeder', loadKw: 3 },
+        { assetId: 'AUTO-2', kind: 'auto_scraper', loadKw: 2 },
+      ],
+      pausedAutomationIds: ['AUTO-1', 'AUTO-2'],
+    });
+  });
+
+  test('keeps a healthy reserve above the two-night tick', () => {
+    const readout = powerSeamReadout({
+      gridUp: true,
+      outageDaysRemaining: 0,
+      generatorFuelL: 100,
+      installedAutomationLoadKw: 1,
+      generatorReserveHours: 100,
+      pausedAutomation: [],
+    });
+    expect(readout?.nightsLeft).toBe(4.2);
+    expect(readout?.lowReserve).toBe(false);
+    expect(readout?.cause).toBeUndefined();
+    expect(readout?.pausedAutomationIds).toEqual([]);
+  });
+
+  test('reports no nights left when reserve hours are not published', () => {
+    const readout = powerSeamReadout({
+      gridUp: true,
+      outageDaysRemaining: 0,
+      generatorFuelL: 0,
+      installedAutomationLoadKw: 3,
+      generatorReserveHours: 0,
+    });
+    expect(readout?.nightsLeft).toBeUndefined();
+    expect(readout?.lowReserve).toBe(false);
+    expect(readout?.pausedAutomation).toEqual([]);
+  });
+
+  test('is undefined without grid truth instead of guessing an outage', () => {
+    expect(powerSeamReadout(undefined)).toBeUndefined();
+    expect(powerSeamReadout(null)).toBeUndefined();
+    expect(powerSeamReadout({ generatorFuelL: 20 })).toBeUndefined();
   });
 });

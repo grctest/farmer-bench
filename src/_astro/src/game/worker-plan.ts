@@ -8,6 +8,11 @@ export interface WorkerChoice {
   readonly wageCentsPerHour: number;
   readonly fatigue: number;
   readonly flags: readonly string[];
+  readonly hoursToday?: number;
+  readonly shiftHours?: number;
+  readonly specialty?: string | null;
+  readonly qualifiedOperations?: readonly string[];
+  readonly owner?: boolean;
 }
 
 export function workerChoices(workers: readonly unknown[]): WorkerChoice[] {
@@ -41,6 +46,24 @@ export function workerChoices(workers: readonly unknown[]): WorkerChoice[] {
           : 0,
       fatigue: typeof record['fatigue'] === 'number' ? record['fatigue'] : 0,
       flags,
+      ...(typeof record['hoursUsedToday'] === 'number'
+        ? { hoursToday: record['hoursUsedToday'] }
+        : {}),
+      ...(typeof record['shiftHours'] === 'number'
+        ? { shiftHours: record['shiftHours'] }
+        : {}),
+      ...(record['specialty'] === null ||
+      typeof record['specialty'] === 'string'
+        ? { specialty: record['specialty'] as string | null }
+        : {}),
+      ...(Array.isArray(record['qualifiedOperations'])
+        ? {
+            qualifiedOperations: record['qualifiedOperations'].filter(
+              (entry): entry is string => typeof entry === 'string',
+            ),
+          }
+        : {}),
+      ...(record['owner'] === true ? { owner: true } : {}),
     };
   });
 }
@@ -65,5 +88,32 @@ export function taskWageEstimate(
   if (worker !== undefined && worker.flags.length > 0) {
     warnings.push(`${worker.flags.join(', ')}: check availability`);
   }
+  if (
+    worker?.hoursToday !== undefined &&
+    worker.shiftHours !== undefined &&
+    worker.hoursToday + hours > worker.shiftHours
+  ) {
+    warnings.push(
+      `planned ${Math.round((worker.hoursToday + hours) * 10) / 10} h today, above the ${worker.shiftHours} h shift`,
+    );
+  }
+  if (worker?.owner === true && hours > 8) {
+    warnings.push("owner overtime is tracked but not paid");
+  }
   return { baseCents, overtime: hours > 8, warnings };
+}
+
+/**
+ * Skill a worker is missing for a chore, when the engine publishes a minimum.
+ * Undefined means qualified (or no published minimum), never "assume fine".
+ */
+export function skillShortfall(
+  worker: unknown,
+  minSkill: number | undefined,
+): number | undefined {
+  if (minSkill === undefined) return undefined;
+  const skill = asRecord(worker)['skill'];
+  if (typeof skill !== 'number' || !Number.isFinite(skill)) return undefined;
+  if (skill >= minSkill) return undefined;
+  return Math.round((minSkill - skill) * 100) / 100;
 }

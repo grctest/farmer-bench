@@ -25,6 +25,9 @@ function entityFor(
   if (/machine|implement|attachment|equipment/.test(kind)) {
     return context.machines;
   }
+  if (/contractor|booking/.test(kind)) {
+    return context.desks?.contractor?.bookings;
+  }
   if (/worker|labor|labour/.test(kind)) return context.workers;
   if (/housing|building|barn/.test(kind)) return context.housings;
   if (/lot|inventory/.test(kind)) return context.inventory;

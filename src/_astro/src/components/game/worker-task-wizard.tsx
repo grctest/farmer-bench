@@ -3,9 +3,14 @@ import type { TurnContext } from '@/api/types.ts';
 import { ActionWizard, SettlementTicket } from '@/components/common/game-flows';
 import { MetricGauge } from '@/components/common/game-ui';
 import { Button } from '@/components/ui/button';
+import { asRecord } from '@/game/format';
 import type { GameActionView } from '@/game/types';
 import { initialWizard, wizardReducer } from '@/game/wizard';
-import { taskWageEstimate, workerChoices } from '@/game/worker-plan';
+import {
+  skillShortfall,
+  taskWageEstimate,
+  workerChoices,
+} from '@/game/worker-plan';
 import { money } from '@/lib/format';
 
 const CHORES = [
@@ -44,6 +49,15 @@ export function WorkerTaskWizard({
   const [hours, setHours] = useState(4);
   const worker = workers.find((entry) => entry.id === workerId) ?? workers[0];
   const choreInfo = CHORES.find((entry) => entry[0] === chore) ?? CHORES[0];
+  const readiness = asRecord(context.desks?.readiness);
+  const minSkillByTask = asRecord(readiness['taskKindMinSkill']);
+  const minSkill =
+    typeof minSkillByTask[chore] === 'number'
+      ? minSkillByTask[chore]
+      : undefined;
+  const workerSkill = worker?.skill;
+  const shortfall = skillShortfall(worker, minSkill);
+  const skillShort = shortfall !== undefined;
   const wage = taskWageEstimate(worker, hours);
   const wageCents = wage.baseCents;
   const action = actions.find((entry) => entry.toolName === 'assign_task');
@@ -51,7 +65,7 @@ export function WorkerTaskWizard({
     state.step === 0
       ? chore.length > 0
       : state.step === 1
-        ? worker !== undefined
+        ? worker !== undefined && !skillShort
         : hours > 0 && action?.available === true;
 
   const confirm = (): void => {
@@ -106,6 +120,14 @@ export function WorkerTaskWizard({
               Estimate only: the engine applies skill, fatigue, overtime and
               vague-instruction modifiers.
             </li>
+            {skillShort ? (
+              <li className="text-destructive">
+                {worker?.name ?? 'This worker'} has skill{' '}
+                {workerSkill?.toFixed(2)} but {choreInfo[1]} needs{' '}
+                {minSkill?.toFixed(2)} (short by {shortfall}). Pick a more
+                skilled hand.
+              </li>
+            ) : null}
             {wage.warnings.map((warning) => (
               <li key={warning} className="text-destructive">
                 {warning}
@@ -164,8 +186,25 @@ export function WorkerTaskWizard({
                           {entry.role}
                         </span>
                       )}
+                      {entry.specialty === undefined ||
+                      entry.specialty === null ? null : (
+                        <span className="text-muted-foreground">
+                          specialty {entry.specialty}
+                        </span>
+                      )}
+                      {entry.hoursToday === undefined ? null : (
+                        <span className="text-muted-foreground">
+                          {entry.hoursToday}
+                          {entry.shiftHours === undefined
+                            ? ''
+                            : ` / ${entry.shiftHours}`}{' '}
+                          h today
+                        </span>
+                      )}
                       <span className="ml-auto tabular-nums">
-                        {money(entry.wageCentsPerHour)}/h
+                        {entry.owner === true
+                          ? 'unpaid'
+                          : `${money(entry.wageCentsPerHour)}/h`}
                       </span>
                     </span>
                     <MetricGauge

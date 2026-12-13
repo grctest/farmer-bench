@@ -6,6 +6,8 @@ import {
   impliedCarry,
   type MarketClose,
   pricePosition,
+  seasonalBand,
+  seasonalBaseline,
   storeOrSell,
 } from '../src/game/market-teach.ts';
 
@@ -134,6 +136,45 @@ describe('close trend', () => {
     expect(trend?.firstCents).toBe(110);
     expect(trend?.latestCents).toBe(149);
     expect(trend?.changeCents).toBe(39);
+  });
+});
+
+describe('seasonal baseline', () => {
+  const closes: MarketClose[] = [
+    { yearIndex: 0, day: 100, pricesCents: { corn: 400 } },
+    { yearIndex: 1, day: 100, pricesCents: { corn: 500 } },
+    { yearIndex: 2, day: 100, pricesCents: { corn: 460 } },
+    { yearIndex: 2, day: 101, pricesCents: { corn: 999 } },
+  ];
+
+  test('averages the same day in earlier years and compares the price', () => {
+    const baseline = seasonalBaseline(closes, 'corn', 100, 2, 460);
+    expect(baseline?.averageCents).toBe(450);
+    expect(baseline?.samples).toBe(2);
+    expect(baseline?.deltaPct).toBe(2.22);
+  });
+
+  test('excludes the current year so today never compares with itself', () => {
+    const baseline = seasonalBaseline(closes, 'corn', 100, 2);
+    expect(baseline?.samples).toBe(2);
+    const allYears = seasonalBaseline(closes, 'corn', 100);
+    expect(allYears?.samples).toBe(3);
+    expect(allYears?.averageCents).toBe(453);
+  });
+
+  test('is undefined without an earlier close on that day', () => {
+    expect(seasonalBaseline(closes, 'corn', 50)).toBeUndefined();
+    expect(seasonalBaseline(closes, 'wheat', 100)).toBeUndefined();
+    expect(seasonalBaseline(closes, 'corn', 100, 0)).toBeUndefined();
+  });
+
+  test('bands the same day across earlier years without using the current one', () => {
+    const band = seasonalBand(closes, 'corn', 100, 2);
+    expect(band?.samples).toBe(2);
+    expect(band?.p10Cents).toBe(400);
+    expect(band?.medianCents).toBe(500);
+    expect(band?.p90Cents).toBe(500);
+    expect(seasonalBand(closes, 'corn', 50)).toBeUndefined();
   });
 });
 

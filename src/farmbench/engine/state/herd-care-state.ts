@@ -70,6 +70,8 @@ export interface HerdMineralState {
   readonly inventoryKg?: number;
   readonly lastSupplementedYearIndex?: number;
   readonly lastSupplementedDay?: number;
+  /** Mineral SKU of the most recent supplement, for copper provenance. */
+  readonly lastProductId?: string;
   readonly deficiencyFlags?: readonly string[];
 }
 

@@ -353,6 +353,7 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
                 lotId: preflightLot.id,
                 quantity,
                 destination: deliveryDest,
+                enablingTool: 'haul_load',
                 reason:
                   'spot sale requires the lot to be delivered (haul_load/settle_elevator) or scheduleHaul=true',
               },

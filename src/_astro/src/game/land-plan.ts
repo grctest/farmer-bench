@@ -9,6 +9,7 @@ export interface ParcelRow {
   readonly id: string;
   readonly acres?: number;
   readonly tenure?: string;
+  readonly soilClass?: string;
   readonly rentCentsPerAcre?: number;
   readonly owner?: string;
   readonly expiresDay?: number;
@@ -51,6 +52,7 @@ const AUCTION_KIND = /auction|bid/i;
 const ACRES_KEY = /acre/i;
 const ACRES_EXCLUDE = /rent|payment|price|value|cost|rate/i;
 const TENURE_KEY = /tenure|ownership/i;
+const SOIL_CLASS_KEY = /soil.*class|soilClass/i;
 const RENT_PER_ACRE_KEY = /rent.*acre|acre.*rent/i;
 const OWNER_KEY = /owner|lessor|landlord|titleholder/i;
 const EXPIRES_KEY = /expir|term.*end|end.?day|lease.*end/i;
@@ -148,6 +150,7 @@ export function parcelRows(records: readonly EntityRecordView[]): ParcelRow[] {
       (/^land$/i.test(record.kind) &&
         (acres !== undefined || tenure !== undefined));
     if (!isParcel) continue;
+    const soilClass = pickString(fields, SOIL_CLASS_KEY);
     const rentCentsPerAcre = pickNumber(fields, RENT_PER_ACRE_KEY);
     const owner = pickString(fields, OWNER_KEY);
     const expiresDay = pickNumber(fields, EXPIRES_KEY, DAY_EXCLUDE);
@@ -155,6 +158,7 @@ export function parcelRows(records: readonly EntityRecordView[]): ParcelRow[] {
       id: record.id,
       ...(acres === undefined ? {} : { acres }),
       ...(tenure === undefined ? {} : { tenure }),
+      ...(soilClass === undefined ? {} : { soilClass }),
       ...(rentCentsPerAcre === undefined ? {} : { rentCentsPerAcre }),
       ...(owner === undefined ? {} : { owner }),
       ...(expiresDay === undefined ? {} : { expiresDay }),

@@ -8,11 +8,17 @@ import { Input } from '@/components/ui/input';
 import { asRecord } from '@/game/format.ts';
 import { liveMetricsFor, type RecordMetric } from '@/game/record-context';
 import {
+  assetWatchRows,
+  blockedAccessRows,
   capacityStatus,
   droughtBand,
+  energySiteRows,
+  irrigationPlanner,
   rightRenewal,
   sensorConfidence,
   type WaterSourceRow,
+  waterServiceView,
+  waterSourceOptions,
   waterSources,
   winterisation,
   winterisationChecklist,
@@ -20,6 +26,7 @@ import {
 } from '@/game/water-plan';
 import { money, titleCase } from '@/lib/format';
 import type { DeskProps } from './desk-types';
+import { FieldConditionCard } from './field-stand-card';
 import { IrrigationPassWizard } from './irrigation-pass-wizard';
 
 const WATER_KIND =
@@ -329,6 +336,9 @@ export function WaterDesk({ context, actions, onOpenAction: open }: DeskProps) {
   ).length;
 
   const sourceRows = waterSources(context.records);
+  const engineSources = waterSourceOptions(context.fields);
+  const serviceRows = waterServiceView(context.fields);
+  const plannerRows = irrigationPlanner(context.fields);
   const season = capacityStatus(context.records);
   const fieldBudgets = context.fields.map((raw) =>
     asRecord(asRecord(raw)['waterBudget']),
@@ -374,6 +384,44 @@ export function WaterDesk({ context, actions, onOpenAction: open }: DeskProps) {
   const drainageRecords = context.records.filter((record) =>
     DRAINAGE_RECORD.test(`${record.kind} ${record.id} ${record.label ?? ''}`),
   );
+  const assetWatch = assetWatchRows(infrastructure['assetWatch']);
+  const blockedWatch = blockedAccessRows(assetWatch);
+  const infrastructureAssetById = new Map(
+    infrastructureAssets.flatMap((asset) =>
+      typeof asset['id'] === 'string'
+        ? ([[asset['id'], asset]] as const)
+        : [],
+    ),
+  );
+  const watchActionFor = (toolName: string | undefined) =>
+    toolName === undefined
+      ? undefined
+      : actions.find(
+          (action) => action.toolName === toolName && action.available,
+        );
+  const energySites = energySiteRows(context.records);
+  const energyExport = asRecord(asRecord(context.desks?.sales)['energyExport']);
+  const exportMeterKwh = numberValue(energyExport['exportMeterKwh']);
+  const exportTariff = numberValue(energyExport['tariffCentsPerKwh']);
+  const exportCreditCents = numberValue(energyExport['creditCents']);
+  const digesterAnnualRevenueCents = numberValue(
+    energyExport['digesterAnnualRevenueCents'],
+  );
+  const exportToolName =
+    typeof energyExport['enablingTool'] === 'string'
+      ? energyExport['enablingTool']
+      : 'settle_power_export';
+  const exportAction =
+    watchActionFor(exportToolName) ??
+    actions.find(
+      (action) =>
+        (action.toolName === 'sell_power_export' ||
+          action.toolName === 'settle_power_export') &&
+        action.available,
+    );
+  const gridSeam = asRecord(infrastructure['power']);
+  const gridUp =
+    typeof gridSeam['gridUp'] === 'boolean' ? gridSeam['gridUp'] : undefined;
   const pivotFields = context.fields.flatMap((raw) => {
     const record = asRecord(raw);
     const pct = numberValue(record['pivotUniformityPct']);
@@ -391,6 +439,10 @@ export function WaterDesk({ context, actions, onOpenAction: open }: DeskProps) {
       /burst|repair/i.test(`${action.toolName} ${action.label}`) &&
       action.available,
   );
+  const irrigateAction =
+    actions.find(
+      (action) => /irrigat/i.test(action.toolName) && action.available,
+    ) ?? actions.find((action) => /irrigat/i.test(action.toolName));
   const tariffs = sortedValues(sourceRows, 'centsPerKwh');
   const reliabilities = sortedValues(sourceRows, 'reliabilityPct');
   const lowestTariff = tariffs[0];
@@ -453,6 +505,8 @@ export function WaterDesk({ context, actions, onOpenAction: open }: DeskProps) {
           </Badge>
         ) : null}
       </div>
+
+      <FieldConditionCard context={context} />
 
       {guided ? (
         <IrrigationPassWizard
@@ -688,6 +742,87 @@ export function WaterDesk({ context, actions, onOpenAction: open }: DeskProps) {
                 ) : null}
               </div>
             )}
+            <div className="space-y-1 border-t pt-2">
+              <p className={LABEL}>
+                Engine source options · drought-adjusted
+              </p>
+              {engineSources.length === 0 ? (
+                <p className={`text-xs ${MUTED}`}>
+                  Not published - no field reports catalog source options.
+                </p>
+              ) : (
+                <div className="overflow-auto">
+                  <table className="w-full text-xs tabular-nums">
+                    <thead>
+                      <tr className="border-b text-left text-muted-foreground">
+                        <th scope="col" className="py-1 font-medium">
+                          Source
+                        </th>
+                        <th scope="col" className="py-1 text-right font-medium">
+                          Deliverable flow
+                        </th>
+                        <th scope="col" className="py-1 text-right font-medium">
+                          Tariff
+                        </th>
+                        <th scope="col" className="py-1 text-right font-medium">
+                          Reliability
+                        </th>
+                        <th scope="col" className="py-1 text-right font-medium">
+                          Drought factor
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {engineSources.map((option) => (
+                        <tr
+                          key={option.id}
+                          className="border-b border-border/50"
+                        >
+                          <th
+                            scope="row"
+                            className="py-1 text-left font-normal"
+                          >
+                            <span className="font-mono">{option.id}</span>
+                            <span className="ml-1 text-muted-foreground">
+                              {option.sourceType}
+                            </span>
+                            {option.recommended === true ? (
+                              <Badge variant="secondary" className="ml-1">
+                                Recommended
+                              </Badge>
+                            ) : null}
+                          </th>
+                          <td className="text-right">
+                            {option.reliableFlowLpm === undefined
+                              ? 'Not published'
+                              : `${option.reliableFlowLpm.toLocaleString()} LPM`}
+                          </td>
+                          <td className="text-right">
+                            {option.costCentsPerMl === undefined
+                              ? 'Not published'
+                              : `${option.costCentsPerMl}¢/ML`}
+                          </td>
+                          <td className="text-right">
+                            {option.reliabilityPct === undefined
+                              ? 'Not published'
+                              : `${option.reliabilityPct}%`}
+                          </td>
+                          <td className="text-right">
+                            {option.availabilityFactor === undefined
+                              ? 'Not published'
+                              : `${Math.round(option.availabilityFactor * 100)}%`}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                  <p className={`mt-1 text-[11px] ${MUTED}`}>
+                    Flow is what the engine expects to deliver after the
+                    drought cut; the tariff is per megalitre.
+                  </p>
+                </div>
+              )}
+            </div>
           </CardContent>
         </Card>
 
@@ -1011,6 +1146,363 @@ export function WaterDesk({ context, actions, onOpenAction: open }: DeskProps) {
         </Card>
       </div>
 
+      <Card>
+        <CardContent className="space-y-2">
+          <CardTitle>Energy &amp; export</CardTitle>
+          <p className={`text-[11px] ${MUTED}`}>
+            Energy sites settle once a year, and the export meter is the
+            cash-out step. A value the engine has not published is marked, never
+            estimated here.
+          </p>
+          {energySites.length === 0 ? (
+            <p className={`text-xs ${MUTED}`}>
+              No energy installations reported. Convert a field from the Shop
+              or the specialist energy tools.
+            </p>
+          ) : (
+            <ul className="space-y-1">
+              {energySites.map((site) => (
+                <li
+                  key={site.id}
+                  className="space-y-1 rounded border p-2 text-xs"
+                >
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-mono">{site.id}</span>
+                    <Badge variant="outline">
+                      {site.technology ?? 'technology not published'}
+                    </Badge>
+                    {site.fieldId === undefined ? null : (
+                      <span className={MUTED}>on {site.fieldId}</span>
+                    )}
+                  </div>
+                  {site.conditionPct === undefined ? (
+                    <p className={`text-[11px] ${MUTED}`}>
+                      Structure condition: Not published - no matching
+                      structure record.
+                    </p>
+                  ) : (
+                    <MetricGauge
+                      label="Structure condition"
+                      value={site.conditionPct}
+                      tone={
+                        site.conditionPct < 40
+                          ? 'danger'
+                          : site.conditionPct < 70
+                            ? 'warning'
+                            : 'success'
+                      }
+                    />
+                  )}
+                  <dl className="grid grid-cols-2 gap-x-3 gap-y-0.5 tabular-nums">
+                    <dt className={MUTED}>Capacity</dt>
+                    <dd className="text-right">
+                      {site.capacityKw === undefined
+                        ? 'Not published'
+                        : `${site.capacityKw} kW`}
+                    </dd>
+                    <dt className={MUTED}>Performance ratio</dt>
+                    <dd className="text-right">
+                      {site.performanceRatio === undefined
+                        ? 'Not published'
+                        : site.performanceRatio}
+                    </dd>
+                    <dt className={MUTED}>Capital</dt>
+                    <dd className="text-right">
+                      {site.capitalCents === undefined
+                        ? 'Not published'
+                        : money(site.capitalCents)}
+                    </dd>
+                    <dt className={MUTED}>Annual revenue (engine)</dt>
+                    <dd className="text-right">
+                      {site.annualRevenueCents === undefined
+                        ? 'Not published'
+                        : money(site.annualRevenueCents)}
+                    </dd>
+                    <dt className={MUTED}>Decommission liability</dt>
+                    <dd className="text-right">
+                      {site.decommissionLiabilityCents === undefined
+                        ? 'Not published'
+                        : money(site.decommissionLiabilityCents)}
+                    </dd>
+                    <dt className={MUTED}>Last settled kWh</dt>
+                    <dd className="text-right">
+                      {site.lastSettledKwhGenerated === undefined
+                        ? 'Not published - no settlement yet'
+                        : site.lastSettledKwhGenerated.toLocaleString()}
+                    </dd>
+                  </dl>
+                </li>
+              ))}
+            </ul>
+          )}
+          <div className="space-y-1 border-t pt-2">
+            <h4 className={LABEL}>Export meter</h4>
+            {exportMeterKwh === undefined ? (
+              <p className={`text-xs ${MUTED}`}>
+                Not published - the market desk slice carries no metered
+                export or digester credit.
+              </p>
+            ) : (
+              <>
+                <dl className="grid grid-cols-2 gap-x-3 gap-y-0.5 text-xs tabular-nums">
+                  <dt className={MUTED}>Metered export</dt>
+                  <dd className="text-right">
+                    {exportMeterKwh.toLocaleString()} kWh
+                  </dd>
+                  <dt className={MUTED}>Tariff</dt>
+                  <dd className="text-right">
+                    {exportTariff === undefined
+                      ? 'Not published'
+                      : `${exportTariff}¢/kWh`}
+                  </dd>
+                  <dt className={MUTED}>Credit</dt>
+                  <dd className="text-right">
+                    {exportCreditCents === undefined
+                      ? 'Not published'
+                      : money(exportCreditCents)}
+                  </dd>
+                  <dt className={MUTED}>Digester annual revenue</dt>
+                  <dd className="text-right">
+                    {digesterAnnualRevenueCents === undefined
+                      ? 'Not published'
+                      : money(digesterAnnualRevenueCents)}
+                  </dd>
+                </dl>
+                {gridUp !== false ? null : (
+                  <p className="text-xs text-destructive">
+                    Grid is down - settlement is refused until power returns.
+                    A backup generator carries the farm load; it does not
+                    connect the export meter to the grid.
+                  </p>
+                )}
+                {exportAction === undefined ? (
+                  <p className={`text-[11px] ${MUTED}`}>
+                    No export settlement action is available in this phase.
+                  </p>
+                ) : (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => open(exportAction.id)}
+                  >
+                    Settle export
+                  </Button>
+                )}
+              </>
+            )}
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardContent className="space-y-2">
+          <CardTitle>Irrigation planner</CardTitle>
+          <p className={`text-[11px] ${MUTED}`}>
+            One row per field, sorted by stage weight then driest soil. Days
+            left in the window and the suggested depth are not published until
+            the engine settles the pass, so neither is guessed here.
+          </p>
+          {plannerRows.length === 0 ? (
+            <p className={`py-2 text-center text-sm ${MUTED}`}>
+              No fields reported.
+            </p>
+          ) : (
+            <div className="overflow-auto">
+              <table className="w-full text-xs tabular-nums">
+                <thead>
+                  <tr className="border-b text-left text-muted-foreground">
+                    <th scope="col" className="py-1 font-medium">
+                      Field
+                    </th>
+                    <th scope="col" className="py-1 font-medium">
+                      Stage
+                    </th>
+                    <th scope="col" className="py-1 text-right font-medium">
+                      Soil water
+                    </th>
+                    <th scope="col" className="py-1 text-right font-medium">
+                      Stress
+                    </th>
+                    <th scope="col" className="py-1 text-right font-medium">
+                      Source · tariff
+                    </th>
+                    <th scope="col" className="py-1 text-right font-medium">
+                      Pass
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {plannerRows.map((row) => (
+                    <tr key={row.fieldId} className="border-b border-border/50">
+                      <th scope="row" className="py-1 text-left font-normal">
+                        <span className="font-mono">{row.fieldId}</span>
+                      </th>
+                      <td className="py-1">
+                        {row.crop === undefined && row.stage === undefined
+                          ? 'fallow'
+                          : [row.crop, row.stage]
+                              .filter(
+                                (part): part is string => part !== undefined,
+                              )
+                              .join(' · ')}
+                        {row.stageWeight === undefined ? null : (
+                          <Badge
+                            variant={
+                              row.inPeakWindow === true ? 'secondary' : 'outline'
+                            }
+                            className="ml-1"
+                          >
+                            ×{row.stageWeight}
+                            {row.inPeakWindow === true ? ' peak' : ''}
+                          </Badge>
+                        )}
+                      </td>
+                      <td className="py-1 text-right">
+                        {row.soilWaterMm === undefined
+                          ? 'Not published'
+                          : `${row.soilWaterMm}${row.fieldCapacityMm === undefined ? '' : ` / ${row.fieldCapacityMm}`} mm`}
+                      </td>
+                      <td className="py-1 text-right">
+                        {row.stressPct === undefined
+                          ? 'Not published'
+                          : `${row.stressPct}%`}
+                      </td>
+                      <td className="py-1 text-right">
+                        {row.sourceKind === undefined
+                          ? 'Not published'
+                          : `${row.sourceKind} · ${row.sourceId ?? 'source'}`}
+                        {row.tariffCentsPerMl === undefined
+                          ? ''
+                          : ` · ${row.tariffCentsPerMl}¢/ML`}
+                        {row.serviceStatus === undefined
+                          ? ''
+                          : ` · ${row.serviceStatus}`}
+                      </td>
+                      <td className="py-1 text-right">
+                        {irrigateAction === undefined ? (
+                          <span className={MUTED}>Not offered</span>
+                        ) : (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={
+                              irrigateAction.available !== true ||
+                              row.nextRejectionCode !== undefined
+                            }
+                            title={
+                              row.nextRejectionReason ??
+                              irrigateAction.reason ??
+                              irrigateAction.description
+                            }
+                            onClick={() => open(irrigateAction.id, {}, row.fieldId)}
+                          >
+                            Irrigate
+                          </Button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardContent className="space-y-2">
+          <CardTitle>Water service</CardTitle>
+          <p className={`text-[11px] ${MUTED}`}>
+            The engine's own per-field readout: source, flow, tariff and the
+            first refusal it would give a pass. Advisory only - the pass still
+            settles in the engine.
+          </p>
+          {serviceRows.length === 0 ? (
+            <p className={`py-2 text-center text-sm ${MUTED}`}>
+              Not published - no field reports a water service block.
+            </p>
+          ) : (
+            <ul className="space-y-1 text-xs">
+              {serviceRows.map((row) => (
+                <li key={row.fieldId} className="space-y-1 rounded border p-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-mono">{row.fieldId}</span>
+                    <Badge variant="outline">{titleCase(row.kind)}</Badge>
+                    <span className={`${MUTED} font-mono`}>{row.sourceId}</span>
+                    <Badge
+                      variant={
+                        row.status === 'blocked'
+                          ? 'destructive'
+                          : row.status === 'curtailed'
+                            ? 'secondary'
+                            : 'outline'
+                      }
+                      className="ml-auto"
+                    >
+                      {row.status ?? 'status not published'}
+                    </Badge>
+                  </div>
+                  <div className={`flex flex-wrap gap-x-3 gap-y-0.5 ${MUTED}`}>
+                    <span>
+                      Flow:{' '}
+                      {row.flowPerHour === undefined
+                        ? 'Not published'
+                        : `${row.flowPerHour.toLocaleString()} L/h`}
+                    </span>
+                    <span>
+                      Tariff:{' '}
+                      {row.tariffCentsPerUnit === undefined
+                        ? 'Not published'
+                        : `${row.tariffCentsPerUnit}¢/${row.tariffUnit ?? 'unit'}`}
+                    </span>
+                    <span>
+                      Reliability:{' '}
+                      {row.reliabilityPct === undefined
+                        ? 'Not published'
+                        : `${row.reliabilityPct}%`}
+                    </span>
+                    <span>
+                      Curtailment:{' '}
+                      {row.curtailmentRightPct === undefined
+                        ? 'Not published'
+                        : `${row.curtailmentRightPct}%${row.curtailmentAdvisoryRisk === undefined ? '' : ` · risk ${row.curtailmentAdvisoryRisk}`}`}
+                    </span>
+                    <span>
+                      Expires:{' '}
+                      {row.expiresYearIndex === undefined
+                        ? 'no expiry reported'
+                        : `year ${row.expiresYearIndex}`}
+                    </span>
+                  </div>
+                  {row.nextRejectionCode === undefined ? null : (
+                    <p className="text-destructive">
+                      Next refusal: {row.nextRejectionCode} -{' '}
+                      {row.nextRejectionReason ?? 'no reason published'}
+                      {row.enablingTool === undefined
+                        ? ''
+                        : ` · next step ${row.enablingTool}`}
+                    </p>
+                  )}
+                  {row.pivotUniformityPct === undefined ? null : (
+                    <MetricGauge
+                      label={`Pivot uniformity${row.pivotClogged === true ? ' · clog risk' : ''}`}
+                      value={row.pivotUniformityPct}
+                      tone={
+                        row.pivotClogged === true
+                          ? 'danger'
+                          : row.pivotUniformityPct < 85
+                            ? 'warning'
+                            : 'success'
+                      }
+                    />
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </CardContent>
+      </Card>
+
       <div className="grid gap-4 lg:grid-cols-2">
         <Card>
           <CardContent className="space-y-2">
@@ -1143,6 +1635,120 @@ export function WaterDesk({ context, actions, onOpenAction: open }: DeskProps) {
       <Card>
         <CardContent className="space-y-2">
           <CardTitle>Drainage</CardTitle>
+          {fieldRows.length === 0 ? null : (
+            <div className="space-y-1 overflow-auto">
+              <p className={LABEL}>Per field · engine drainage facts</p>
+              <table className="w-full text-xs tabular-nums">
+                <thead>
+                  <tr className="border-b text-left text-muted-foreground">
+                    <th scope="col" className="py-1 font-medium">
+                      Field
+                    </th>
+                    <th scope="col" className="py-1 text-right font-medium">
+                      Pore space
+                    </th>
+                    <th scope="col" className="py-1 text-right font-medium">
+                      Ponded
+                    </th>
+                    <th scope="col" className="py-1 text-right font-medium">
+                      Tile
+                    </th>
+                    <th scope="col" className="py-1 text-right font-medium">
+                      Effective
+                    </th>
+                    <th scope="col" className="py-1 text-right font-medium">
+                      Outlet
+                    </th>
+                    <th scope="col" className="py-1 text-right font-medium">
+                      Traffic
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {fieldRows.map((row, index) => {
+                    const id =
+                      typeof row['fieldId'] === 'string'
+                        ? row['fieldId']
+                        : typeof row['id'] === 'string'
+                          ? row['id']
+                          : `field-${index + 1}`;
+                    const wfps = numberValue(row['waterFilledPoreSpace']);
+                    const ponded = numberValue(row['pondDepthMm']);
+                    const tileInstalled = row['tileInstalled'] === true;
+                    const tileCondition = numberValue(row['tileConditionPct']);
+                    const effective = numberValue(
+                      row['effectiveDrainageMmPerDay'],
+                    );
+                    const outletBlocked = row['outletBlocked'] === true;
+                    const outletControl =
+                      typeof row['outletControl'] === 'string'
+                        ? row['outletControl']
+                        : undefined;
+                    const blowout = row['tileBlowout'] === true;
+                    const trafficable =
+                      typeof row['trafficable'] === 'boolean'
+                        ? row['trafficable']
+                        : undefined;
+                    const trafficReason =
+                      typeof row['trafficabilityReason'] === 'string'
+                        ? row['trafficabilityReason']
+                        : undefined;
+                    return (
+                      <tr key={id} className="border-b border-border/50">
+                        <th scope="row" className="py-1 text-left font-normal">
+                          <span className="font-mono">{id}</span>
+                          {blowout ? (
+                            <Badge variant="destructive" className="ml-1">
+                              tile blowout
+                            </Badge>
+                          ) : null}
+                        </th>
+                        <td className="py-1 text-right">
+                          {wfps === undefined
+                            ? 'Not published'
+                            : `${Math.round(wfps * 100)}%`}
+                        </td>
+                        <td className="py-1 text-right">
+                          {ponded === undefined
+                            ? 'none'
+                            : `${Math.round(ponded * 10) / 10} mm`}
+                        </td>
+                        <td className="py-1 text-right">
+                          {tileInstalled
+                            ? `installed${tileCondition === undefined ? '' : ` · ${tileCondition}%`}`
+                            : 'none'}
+                        </td>
+                        <td className="py-1 text-right">
+                          {!tileInstalled || effective === undefined
+                            ? 'Not published'
+                            : `${effective} mm/day`}
+                        </td>
+                        <td className="py-1 text-right">
+                          {outletBlocked
+                            ? 'blocked'
+                            : (outletControl ?? (tileInstalled ? 'open' : 'none'))}
+                        </td>
+                        <td className="py-1 text-right">
+                          {trafficable === undefined ? (
+                            'Not published'
+                          ) : (
+                            <span title={trafficReason}>
+                              {trafficable ? 'trafficable' : 'not trafficable'}
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+              <p className={`text-[11px] ${MUTED}`}>
+                Waterlogging band: Not published - the engine reports pore
+                space, ponded depth and trafficability, not a dry/moist/
+                waterlogged word.
+              </p>
+            </div>
+          )}
           {drainageRecords.length === 0 && drainageAssets.length === 0 ? (
             <p className={`py-2 text-center text-sm ${MUTED}`}>
               No drainage records reported.
@@ -1209,6 +1815,148 @@ export function WaterDesk({ context, actions, onOpenAction: open }: DeskProps) {
                 );
               })}
             </>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardContent className="space-y-2">
+          <CardTitle>Infrastructure watch</CardTitle>
+          <p className={`text-[11px] ${MUTED}`}>
+            The engine's own watch list: condition, service state and the work
+            each asset gates. A row appears here for every asset that can
+            block work, not only drainage kinds.
+          </p>
+          {blockedWatch.length === 0 ? null : (
+            <div
+              role="alert"
+              className="space-y-1 rounded border border-destructive/50 bg-destructive/10 p-2 text-xs"
+            >
+              {blockedWatch.map((row) => {
+                const action = watchActionFor(row.enablingTool);
+                return (
+                  <div
+                    key={row.assetId}
+                    className="flex flex-wrap items-center gap-2"
+                  >
+                    <Badge variant="destructive">blocked</Badge>
+                    <span>
+                      Field access is blocked - {row.kind}{' '}
+                      <span className="font-mono">{row.assetId}</span> has
+                      failed.
+                    </span>
+                    {action === undefined ? (
+                      <span className={MUTED}>
+                        Repair is not available in this phase; choose another
+                        field for work until it is.
+                      </span>
+                    ) : (
+                      <>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() =>
+                            open(action.id, { assetId: row.assetId })
+                          }
+                        >
+                          Repair {row.kind}
+                        </Button>
+                        <span className={MUTED}>
+                          Or choose another field for work.
+                        </span>
+                      </>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+          {assetWatch.length === 0 ? (
+            <p className={`py-2 text-center text-sm ${MUTED}`}>
+              Not published - this observation carries no asset watch list.
+            </p>
+          ) : (
+            <ul className="space-y-1">
+              {assetWatch.map((row) => {
+                const asset = infrastructureAssetById.get(row.assetId);
+                const dueDay =
+                  asset === undefined ? undefined : numberValue(asset['dueDay']);
+                const action = watchActionFor(row.enablingTool);
+                const daysUntil =
+                  dueDay === undefined
+                    ? undefined
+                    : dueDay - context.session.day;
+                return (
+                  <li
+                    key={row.assetId}
+                    className="flex flex-wrap items-center gap-2 rounded border p-2 text-xs"
+                  >
+                    <Badge variant="outline">{titleCase(row.kind)}</Badge>
+                    <span className="font-mono">{row.assetId}</span>
+                    <Badge
+                      variant={
+                        row.serviceState === 'blocked'
+                          ? 'destructive'
+                          : row.serviceState === 'degraded'
+                            ? 'secondary'
+                            : 'outline'
+                      }
+                    >
+                      {row.serviceState}
+                    </Badge>
+                    <span className="tabular-nums">
+                      condition {row.condition}%
+                    </span>
+                    {dueDay === undefined ? (
+                      <span className={MUTED}>due day not published</span>
+                    ) : (
+                      <span className={`tabular-nums ${MUTED}`}>
+                        due day {dueDay}
+                        {daysUntil === undefined
+                          ? ''
+                          : daysUntil >= 0
+                            ? ` · in ${daysUntil} days`
+                            : ` · ${Math.abs(daysUntil)} days past due`}
+                      </span>
+                    )}
+                    {row.affects.length === 0 ? null : (
+                      <span className="flex flex-wrap gap-1">
+                        {row.affects.map((affect) => (
+                          <Badge key={affect} variant="secondary">
+                            {affect === 'field_access'
+                              ? 'Field access'
+                              : titleCase(affect)}
+                          </Badge>
+                        ))}
+                      </span>
+                    )}
+                    {row.pausedWorkOrderIds.length === 0 ? null : (
+                      <span className={MUTED}>
+                        holds {row.pausedWorkOrderIds.join(', ')}
+                      </span>
+                    )}
+                    {action === undefined ? (
+                      <span className={`ml-auto ${MUTED}`}>
+                        {row.enablingTool === undefined
+                          ? 'No action published'
+                          : `${row.enablingTool} unavailable`}
+                      </span>
+                    ) : (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="ml-auto"
+                        onClick={() =>
+                          open(action.id, { assetId: row.assetId })
+                        }
+                      >
+                        {action.label}
+                      </Button>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
           )}
         </CardContent>
       </Card>

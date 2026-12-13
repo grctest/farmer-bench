@@ -34,6 +34,7 @@ import {
 } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { buildEntityOptions } from '@/game/entity-options';
+import { withCallIds } from '@/game/plan';
 import { useEventStream } from '@/hooks/use-event-stream';
 import { useStore } from '@/hooks/use-store';
 import { money } from '@/lib/format';
@@ -338,7 +339,7 @@ function PlayScreenInner() {
     void act(async () => {
       const response = await api.submitTurn(sessionId, {
         turnId: context.turnId,
-        calls: staged,
+        calls: withCallIds(staged, `${context.turnId}:play`),
       });
       setLastResult(response.result);
       setStaged([]);

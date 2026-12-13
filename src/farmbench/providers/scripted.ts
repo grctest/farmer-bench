@@ -9,7 +9,7 @@ import {
   type ProviderRequest,
   type ProviderResponse,
   type ProviderUsage,
-  promptFingerprint,
+  requestFingerprint,
   splitUsage,
 } from './types.ts';
 
@@ -103,7 +103,7 @@ export class ScriptedProvider implements ProviderAdapter {
         name: call.name,
         args: call.args ?? {},
       })),
-      promptFingerprint: promptFingerprint(request.prompt),
+      promptFingerprint: requestFingerprint(request),
     };
   }
 

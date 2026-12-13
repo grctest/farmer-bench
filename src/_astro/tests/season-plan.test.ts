@@ -137,9 +137,111 @@ describe('season plan', () => {
     expect(plan.nextStep).toContain('withdrawal');
   });
 
+  test('animal plan names the care-verb skill gate and reproduction timing', () => {
+    const procedure = animalPlan(
+      { id: 'H-2', species: 'dairy_cow', head: 10, flags: [] },
+      action({
+        id: 'dehorn',
+        verb: 'animals',
+        label: 'Dehorn or disbud',
+        toolName: 'manage_livestock',
+      }),
+      [],
+    );
+    expect(procedure.warnings.join(' ')).toContain('SKILL_TOO_LOW');
+    const protocol = animalPlan(
+      { id: 'H-3', species: 'dairy_cow', head: 10, flags: [] },
+      action({
+        id: 'sync-protocol',
+        verb: 'animals',
+        label: 'Schedule a sync protocol',
+        toolName: 'schedule_sync_protocol',
+      }),
+      [],
+    );
+    expect(protocol.warnings.join(' ')).toContain('next Night');
+  });
+
   test('animal plan is empty without a herd', () => {
     const plan = animalPlan(undefined, undefined, []);
     expect(plan.lines).toEqual([]);
     expect(plan.nextStep).toBeUndefined();
+  });
+});
+
+describe('planting confirm preview', () => {
+  const corn = {
+    plantingWindow: {
+      start: { month: 4, day: 15 },
+      end: { month: 6, day: 5 },
+    },
+    optimalPlantingWindow: {
+      start: { month: 4, day: 25 },
+      end: { month: 5, day: 20 },
+    },
+  };
+
+  test('shows the window ribbon, soil gauge, insurance gap, rotation effect and plant-back', () => {
+    const plan = cropPlan(
+      { id: 'F-1', acres: 40, soilTemperatureC: 12 },
+      action({}),
+      {
+        crop: corn,
+        history: {
+          fieldId: 'F-1',
+          seasons: ['soybean'],
+          distinctCrops: 1,
+          rotation: {
+            cropId: 'corn',
+            accepted: false,
+            rejected: false,
+            penaltyFactor: 0.85,
+            reasons: ['corn after corn'],
+          },
+        },
+        plantBack: {
+          elapsedDays: 10,
+          requiredDays: 21,
+          open: false,
+          text: 'Plant-back 10 of 21 day(s) - wait 11 more.',
+        },
+      },
+    );
+    const byLabel = new Map(plan.lines.map((line) => [line.label, line.value]));
+    expect(byLabel.get('Planting window')).toBe('Apr 15 - Jun 5');
+    expect(byLabel.get('Optimum window')).toBe('Apr 25 - May 20');
+    expect(byLabel.get('Insurance deadline')).toBe(
+      'not published to this view',
+    );
+    expect(byLabel.get('Soil temp gauge')).toContain('12 °C of 10 °C');
+    expect(byLabel.get('Soil temp gauge')).toContain('gate open');
+    expect(byLabel.get('Rotation effect')).toContain('×0.85');
+    expect(byLabel.get('Rotation effect')).toContain('corn after corn');
+    expect(byLabel.get('Plant-back')).toContain('wait 11 more');
+  });
+
+  test('warns below 10 °C for a spring crop but not a fall crop', () => {
+    const cold = cropPlan(
+      { id: 'F-1', acres: 10, soilTemperatureC: 8 },
+      action({}),
+      { crop: corn },
+    );
+    expect(cold.warnings.join(' ')).toContain('below the 10 °C');
+    const wheat = cropPlan(
+      { id: 'F-1', acres: 10, soilTemperatureC: 8 },
+      action({}),
+      {
+        crop: {
+          plantingWindow: {
+            start: { month: 9, day: 1 },
+            end: { month: 9, day: 20 },
+          },
+        },
+      },
+    );
+    expect(wheat.warnings.join(' ')).not.toContain('below the 10 °C');
+    expect(
+      wheat.lines.find((line) => line.label === 'Soil temp gauge')?.value,
+    ).toContain('fall planting');
   });
 });

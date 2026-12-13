@@ -345,8 +345,10 @@ export function manageLivestock(
   const chargeDirectChore = (
     result: ToolInvocationResult,
   ): ToolInvocationResult => {
+    // A toxic mineral dose commits its work (and its deaths) under the
+    // COPPER_TOXICITY informational code, so it still charges the chore.
     if (
-      result.code !== 'OK' ||
+      (result.code !== 'OK' && result.code !== 'COPPER_TOXICITY') ||
       result.state === state ||
       !DIRECT_LIVESTOCK_CHORE_ACTIONS.has(action)
     ) {

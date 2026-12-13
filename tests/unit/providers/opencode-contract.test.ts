@@ -154,6 +154,60 @@ describe('opencode adapter contract', () => {
     });
   });
 
+  test('renders a multi-turn conversation into the chat body', async () => {
+    const { http, calls } = recordingHttp(() =>
+      jsonResponse({
+        choices: [{ message: { content: 'ok' } }],
+        usage: {},
+      }),
+    );
+    const provider = new OpencodeProvider('test-key', { http });
+    await provider.invoke({
+      model: 'm',
+      prompt: 'next',
+      messages: [
+        { role: 'user', content: 'first' },
+        {
+          role: 'assistant',
+          content: '',
+          toolCalls: [
+            {
+              id: 'call-1',
+              name: 'get_observation',
+              args: { phase: 'morning' },
+            },
+          ],
+        },
+        {
+          role: 'tool',
+          content: '{"ok":true}',
+          toolCallId: 'call-1',
+          toolName: 'get_observation',
+        },
+        { role: 'user', content: 'next' },
+      ],
+    });
+    expect(JSON.parse(calls[0]?.request.body ?? '{}').messages).toEqual([
+      { role: 'user', content: 'first' },
+      {
+        role: 'assistant',
+        content: '',
+        tool_calls: [
+          {
+            id: 'call-1',
+            type: 'function',
+            function: {
+              name: 'get_observation',
+              arguments: '{"phase":"morning"}',
+            },
+          },
+        ],
+      },
+      { role: 'tool', content: '{"ok":true}', tool_call_id: 'call-1' },
+      { role: 'user', content: 'next' },
+    ]);
+  });
+
   test('preserves Retry-After on classified HTTP errors', async () => {
     const limited = new OpencodeProvider('test-key', {
       http: async () =>

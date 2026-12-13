@@ -386,6 +386,9 @@ export function LandDesk({ context, actions, onOpenAction }: DeskProps) {
                     <th scope="col" className="py-1 font-medium">
                       Tenure
                     </th>
+                    <th scope="col" className="py-1 font-medium">
+                      Soil
+                    </th>
                     <th scope="col" className="py-1 text-right font-medium">
                       Rent / acre
                     </th>
@@ -418,6 +421,11 @@ export function LandDesk({ context, actions, onOpenAction }: DeskProps) {
                         ) : (
                           <Badge variant="outline">{row.tenure}</Badge>
                         )}
+                      </td>
+                      <td className="py-1">
+                        {row.soilClass === undefined
+                          ? NOT_REPORTED
+                          : row.soilClass}
                       </td>
                       <td className="py-1 text-right">
                         {row.rentCentsPerAcre === undefined

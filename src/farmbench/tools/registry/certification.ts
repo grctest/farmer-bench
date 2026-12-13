@@ -4,6 +4,7 @@ import {
   activeCertifications,
   type CertificationDefinition,
   certificationAuditFires,
+  certificationCoversCrop,
   certificationDaysRemaining,
   certificationEvidenceCorroborated,
   certificationExpectedRecords,
@@ -417,7 +418,12 @@ export const certificationToolEntries: readonly OrderedToolDefinition[] = [
               feeCentsPerAcre: definition.fee_cents_per_acre,
               auditProbabilityPct: definition.audit_probability_pct,
               annualRecordRequirement: definition.annual_record_requirement,
-              eligibleCrops: definition.crop_ids,
+              // The coverage authority decides which catalog ids can pay, so
+              // a livestock program never advertises its feed crops.
+              eligibleCrops: definition.crop_ids.filter((cropId) =>
+                certificationCoversCrop(definition, cropId),
+              ),
+              eligibleProducts: definition.product_ids ?? [],
               reachableThisRun: !certificationUnreachableThisRun(
                 definition,
                 state.clock,

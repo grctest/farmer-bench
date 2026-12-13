@@ -44,6 +44,12 @@ export interface CloseTrend {
   readonly points: readonly ClosePoint[];
 }
 
+export interface SeasonalBaseline {
+  readonly averageCents: number;
+  readonly samples: number;
+  readonly deltaPct?: number;
+}
+
 export type CurveShapeKind = 'contango' | 'backwardation' | 'flat' | 'unknown';
 
 export interface CurveShape {
@@ -80,14 +86,15 @@ function round2(value: number): number {
 }
 
 /**
- * Where the current price sits against the engine's own base. The base is
- * recovered from the engine's price and change (price - change); the UI never
- * substitutes a base of its own. Undefined change means the engine published
- * no comparison, so the direction is unknown rather than assumed flat.
+ * Where the current price sits against the engine's own base. The base comes
+ * from the projection when it publishes one; older callers without it fall
+ * back to price - change. Undefined change means the engine published no
+ * comparison, so the direction is unknown rather than assumed flat.
  */
 export function pricePosition(
   priceCents: number,
   changeCents: number | undefined,
+  basePriceCents?: number,
 ): PricePosition {
   if (
     changeCents === undefined ||
@@ -99,7 +106,7 @@ export function pricePosition(
   if (changeCents === 0) {
     return { direction: 'flat', label: 'At base', deltaPct: 0 };
   }
-  const baseCents = priceCents - changeCents;
+  const baseCents = basePriceCents ?? priceCents - changeCents;
   const deltaPct =
     baseCents === 0 ? undefined : round2((changeCents / baseCents) * 100);
   const direction: PriceDirection = changeCents > 0 ? 'up' : 'down';
@@ -146,6 +153,96 @@ export function closeTrend(
     minCents,
     maxCents,
     points: bounded,
+  };
+}
+
+/** Same-calendar-day prices from earlier years, current year excluded. */
+function seasonalSamples(
+  closes: readonly MarketClose[],
+  productId: string,
+  day: number,
+  currentYearIndex?: number,
+): number[] {
+  const samples: number[] = [];
+  for (const close of closes) {
+    if (close.day !== day) continue;
+    if (
+      currentYearIndex !== undefined &&
+      close.yearIndex >= currentYearIndex
+    ) {
+      continue;
+    }
+    const priceCents = close.pricesCents[productId];
+    if (priceCents === undefined || !Number.isFinite(priceCents)) continue;
+    samples.push(priceCents);
+  }
+  return samples;
+}
+
+/**
+ * Same-calendar-day average from earlier years' realized closes. The current
+ * year is excluded when its index is known so today is never compared with
+ * itself. Undefined when no earlier close covers that day for the product -
+ * the caller then says the seasonal comparison is not published.
+ */
+export function seasonalBaseline(
+  closes: readonly MarketClose[],
+  productId: string,
+  day: number,
+  currentYearIndex?: number,
+  currentPriceCents?: number,
+): SeasonalBaseline | undefined {
+  const samples = seasonalSamples(closes, productId, day, currentYearIndex);
+  if (samples.length === 0) return undefined;
+  const averageCents = Math.round(
+    samples.reduce((total, price) => total + price, 0) / samples.length,
+  );
+  const deltaPct =
+    currentPriceCents === undefined ||
+    !Number.isFinite(currentPriceCents) ||
+    averageCents === 0
+      ? undefined
+      : round2(((currentPriceCents - averageCents) / averageCents) * 100);
+  return {
+    averageCents,
+    samples: samples.length,
+    ...(deltaPct === undefined ? {} : { deltaPct }),
+  };
+}
+
+export interface SeasonalBand {
+  readonly p10Cents: number;
+  readonly medianCents: number;
+  readonly p90Cents: number;
+  readonly samples: number;
+}
+
+/**
+ * Same-calendar-day spread across earlier years: the 10th percentile, median
+ * and 90th percentile of the published closes. Descriptive statistics over
+ * engine closes, never a forecast. Undefined when there is no earlier close.
+ */
+export function seasonalBand(
+  closes: readonly MarketClose[],
+  productId: string,
+  day: number,
+  currentYearIndex?: number,
+): SeasonalBand | undefined {
+  const samples = seasonalSamples(closes, productId, day, currentYearIndex);
+  if (samples.length === 0) return undefined;
+  const sorted = [...samples].sort((left, right) => left - right);
+  const at = (quantile: number): number => {
+    const index = Math.min(
+      sorted.length - 1,
+      Math.max(0, Math.round((sorted.length - 1) * quantile)),
+    );
+    return sorted[index] ?? sorted[0] ?? 0;
+  };
+  return {
+    p10Cents: at(0.1),
+    medianCents: at(0.5),
+    p90Cents: at(0.9),
+    samples: sorted.length,
   };
 }
 

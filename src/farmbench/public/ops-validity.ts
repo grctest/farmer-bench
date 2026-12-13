@@ -24,6 +24,19 @@ export {
 } from '../validity/calibration.ts';
 export { authorityLivenessGate } from '../validity/capabilities.ts';
 export type {
+  CatalogProvenanceConstant,
+  CatalogProvenanceCounts,
+  CatalogProvenanceOptions,
+  CatalogProvenanceRegister,
+  CatalogProvenanceTag,
+} from '../validity/catalog-provenance.ts';
+export {
+  CATALOG_PROVENANCE_ROW_LIMIT,
+  catalogProvenanceConstantIds,
+  catalogProvenanceRegister,
+  catalogProvenanceTag,
+} from '../validity/catalog-provenance.ts';
+export type {
   ArchiveEvidenceInput,
   AutomatedValidityEvidenceInput,
   CalibrationEvidenceMetrics,

@@ -10,9 +10,11 @@ import {
   coopCapital,
   covenantRows,
   creditLine,
+  emergencyCredit,
   financeCalendar,
   loanRows,
   navBreakdown,
+  obligationRows,
   policyDetail,
   policyRows,
 } from '../src/game/finance-plan.ts';
@@ -608,5 +610,254 @@ describe('finance desk', () => {
     ]) {
       expect(markup).toContain(text);
     }
+  });
+});
+
+describe('emergencyCredit', () => {
+  test('reads the published terms and open loans', () => {
+    const credit = emergencyCredit({
+      emergencyLoan: {
+        capCents: 500_000,
+        periodRatePct: 0.08,
+        periodDays: 10,
+        annualEquivalentPct: 292,
+        distressReason: 'NEGATIVE_CASH',
+        openLoans: [
+          {
+            id: 'EMERG-MICRO-0-10-1',
+            principalCents: 100_000,
+            balanceCents: 108_000,
+            accruedChargeCents: 8_000,
+            dueYearIndex: 0,
+            dueDay: 20,
+            nextChargeYearIndex: 0,
+            nextChargeDay: 20,
+            defaulted: false,
+          },
+        ],
+      },
+    });
+    expect(credit.capCents).toBe(500_000);
+    expect(credit.periodRatePct).toBe(8);
+    expect(credit.periodDays).toBe(10);
+    expect(credit.annualEquivalentPct).toBe(292);
+    expect(credit.distressReason).toBe('NEGATIVE_CASH');
+    expect(credit.loans).toEqual([
+      {
+        id: 'EMERG-MICRO-0-10-1',
+        principalCents: 100_000,
+        balanceCents: 108_000,
+        accruedChargeCents: 8_000,
+        dueYearIndex: 0,
+        dueDay: 20,
+        nextChargeYearIndex: 0,
+        nextChargeDay: 20,
+        defaulted: false,
+      },
+    ]);
+  });
+
+  test('is empty without a slice and never derives the annual equivalent', () => {
+    expect(emergencyCredit(undefined)).toEqual({ loans: [] });
+    const credit = emergencyCredit({ emergencyLoan: { periodRatePct: 0.08 } });
+    expect(credit.periodRatePct).toBe(8);
+    expect(credit.annualEquivalentPct).toBeUndefined();
+    expect(credit.loans).toEqual([]);
+  });
+});
+
+describe('emergency credit card', () => {
+  const baseContext = {
+    turnId: 'turn-emergency',
+    session: { day: 10, yearIndex: 0, phase: 'planning' },
+    observation: undefined,
+    weather: { today: {}, days: [] },
+    alerts: [],
+    deadlines: [
+      {
+        id: 'term_loan:due:EMERG-MICRO-0-10-1',
+        kind: 'term_loan_due',
+        daysUntil: 2,
+        amountCents: 108_000,
+        enablingTool: 'repay_term_loan',
+      },
+    ],
+    fields: [],
+    herds: [],
+    workOrders: [],
+    machines: [],
+    workers: [],
+    housings: [],
+    inventory: [],
+    crops: [],
+    products: [],
+    records: [],
+    marketPrices: [],
+    finance: {
+      cashCents: -50_000,
+      debtCents: 0,
+      operatingLineCents: 0,
+      navCents: 400_000,
+    },
+    tools: [],
+    roundBudget: { used: 0, left: 3, max: 3 },
+  };
+
+  test('renders the distress draw card with the annual equivalent', () => {
+    const context = {
+      ...baseContext,
+      desks: {
+        finance: {
+          emergencyLoan: {
+            capCents: 500_000,
+            periodRatePct: 0.08,
+            periodDays: 10,
+            annualEquivalentPct: 292,
+            distressReason: 'NEGATIVE_CASH',
+            openLoans: [],
+          },
+        },
+      },
+    } as unknown as TurnContext;
+    const markup = renderToStaticMarkup(
+      createElement(FinanceDesk, {
+        context,
+        detail: undefined,
+        actions: [],
+        onOpenAction: () => undefined,
+      }),
+    );
+    expect(markup).toContain('Emergency credit');
+    expect(markup).toContain('Cash short');
+    expect(markup).toContain('every 10 days');
+    expect(markup).toContain('about');
+    expect(markup).toContain('292%');
+    expect(markup).toContain('Borrow up to');
+    expect(markup).toContain('Repay by day 20');
+  });
+
+  test('renders the open loan with a repay action and the empty state', () => {
+    const context = {
+      ...baseContext,
+      desks: {
+        finance: {
+          emergencyLoan: {
+            capCents: 500_000,
+            periodRatePct: 0.08,
+            periodDays: 10,
+            annualEquivalentPct: 292,
+            openLoans: [
+              {
+                id: 'EMERG-MICRO-0-10-1',
+                principalCents: 100_000,
+                balanceCents: 108_000,
+                accruedChargeCents: 8_000,
+                dueYearIndex: 0,
+                dueDay: 20,
+                nextChargeYearIndex: 0,
+                nextChargeDay: 20,
+                defaulted: false,
+              },
+            ],
+          },
+        },
+      },
+    } as unknown as TurnContext;
+    const markup = renderToStaticMarkup(
+      createElement(FinanceDesk, {
+        context,
+        detail: undefined,
+        actions: [],
+        onOpenAction: () => undefined,
+      }),
+    );
+    expect(markup).toContain('EMERG-MICRO-0-10-1');
+    expect(markup).toContain('Principal');
+    expect(markup).toContain('Accrued charge');
+    expect(markup).toContain('Repay');
+    expect(markup).toContain('Emergency loan due');
+
+    const empty = renderToStaticMarkup(
+      createElement(FinanceDesk, {
+        context: baseContext as unknown as TurnContext,
+        detail: undefined,
+        actions: [],
+        onOpenAction: () => undefined,
+      }),
+    );
+    expect(empty).toContain(
+      'No emergency loan. This option appears only when cash is short.',
+    );
+  });
+});
+
+describe('obligationRows', () => {
+  const action = (id: string, toolName: string, available = true) => ({
+    id,
+    label: `Do ${id}`,
+    toolName,
+    available,
+  });
+
+  test('orders by severity then days and attaches the inline verb', () => {
+    const rows = obligationRows(
+      [
+        { id: 'later', kind: 'insurance', daysUntil: 12, amountCents: 500 },
+        { id: 'undated', kind: 'tax' },
+        {
+          id: 'late',
+          kind: 'payroll',
+          daysUntil: -2,
+          amountCents: 900,
+          dueYearIndex: 1,
+          dueDay: 30,
+          enablingTool: 'pay_payroll',
+        },
+        { id: 'soon', kind: 'rent', daysUntil: 5 },
+        { id: 'critical', kind: 'filing', daysUntil: 1 },
+      ],
+      [action('pay-payroll', 'pay_payroll')],
+    );
+    expect(rows.map((row) => row.id)).toEqual([
+      'late',
+      'critical',
+      'soon',
+      'later',
+      'undated',
+    ]);
+    const late = rows[0];
+    expect(late).toMatchObject({
+      severity: 'overdue',
+      amountCents: 900,
+      dueYearIndex: 1,
+      dueDay: 30,
+      enablingTool: 'pay_payroll',
+      actionId: 'pay-payroll',
+      actionLabel: 'Do pay-payroll',
+      actionAvailable: true,
+    });
+    expect(rows[4]?.severity).toBe('undated');
+    expect(rows[4]?.daysUntil).toBeUndefined();
+  });
+
+  test('keeps an unavailable verb visible but marked unavailable', () => {
+    const rows = obligationRows(
+      [{ id: 'file', kind: 'filing', daysUntil: 2, enablingTool: 'file_tax' }],
+      [action('file-tax', 'file_tax', false)],
+    );
+    expect(rows[0]).toMatchObject({
+      actionId: 'file-tax',
+      actionAvailable: false,
+      severity: 'critical',
+    });
+  });
+
+  test('leaves the tool name when no action matches', () => {
+    const rows = obligationRows([
+      { id: 'fuel', kind: 'fuel', daysUntil: 9, enablingTool: 'refuel' },
+    ]);
+    expect(rows[0]?.enablingTool).toBe('refuel');
+    expect(rows[0]?.actionId).toBeUndefined();
+    expect(rows[0]?.actionAvailable).toBe(false);
   });
 });

@@ -14,9 +14,12 @@ import { Input } from '@/components/ui/input';
 import {
   type AutomationPlan,
   automationChoices,
+  automationLogEntries,
   automationPlan,
+  automationStatusSlice,
   backupAssets,
   powerSummary,
+  ruleSummary,
   serviceQueue,
 } from '@/game/automation-plan';
 import { asRecord } from '@/game/format.ts';
@@ -241,6 +244,7 @@ function MachineRow({
 }) {
   const condition = conditionOf(record);
   const down = record.fields?.['outOfService'] === true;
+  const laidUp = record.fields?.['laidUp'] === true;
   const repair = record.fields?.['repairTimeDays'];
   return (
     <li
@@ -256,6 +260,7 @@ function MachineRow({
         <span className="font-medium">{record.label ?? record.id}</span>
         <span className={`font-mono text-[11px] ${MUTED}`}>{record.id}</span>
         {down ? <Badge variant="destructive">Down</Badge> : null}
+        {laidUp ? <Badge variant="secondary">Laid up</Badge> : null}
         {typeof repair === 'number' ? (
           <Badge variant="outline">Repair {repair}d</Badge>
         ) : null}
@@ -318,6 +323,27 @@ export function EquipmentDesk({ context, actions, onOpenAction }: DeskProps) {
   const outOfService = machineRecords.filter(
     (record) => record.fields?.['outOfService'] === true,
   ).length;
+  const laidUp = machineRecords.filter(
+    (record) => record.fields?.['laidUp'] === true,
+  );
+  const winter = asRecord(
+    asRecord(context.desks?.infrastructure)['winterisation'],
+  );
+  const winterDue =
+    typeof winter['dueCount'] === 'number' ? winter['dueCount'] : undefined;
+  const winterDeadline =
+    typeof winter['deadlineDay'] === 'number'
+      ? winter['deadlineDay']
+      : undefined;
+  const winterMinC =
+    typeof winter['forecastMinC'] === 'number'
+      ? winter['forecastMinC']
+      : undefined;
+  const winterBurstCents =
+    typeof winter['burstCostEstimateCents'] === 'number'
+      ? winter['burstCostEstimateCents']
+      : undefined;
+  const freezeRisk = winter['freezeRiskTonight'] === true;
   const equipmentRecords = context.records.filter(
     (record) =>
       EQUIPMENT_KIND.test(record.kind) &&
@@ -330,6 +356,11 @@ export function EquipmentDesk({ context, actions, onOpenAction }: DeskProps) {
     AUCTION_KIND.test(record.kind),
   ).length;
   const automations = automationChoices(context.records);
+  const infrastructureRecord = asRecord(context.desks?.infrastructure);
+  const automationSlice = automationStatusSlice(
+    infrastructureRecord['automation'],
+  );
+  const nightlyLog = automationLogEntries(context.notices ?? []);
   const power = powerSummary(context.machines);
   const serviceRows = serviceQueue(context.records);
   const backups = backupAssets(context.records);
@@ -340,6 +371,86 @@ export function EquipmentDesk({ context, actions, onOpenAction }: DeskProps) {
     selectedAutomation === undefined
       ? undefined
       : automationPlan(selectedAutomation);
+  const fuel = context.desks?.equipment?.fuel;
+  const refuelAction = actions.find(
+    (action) => action.toolName === 'refuel',
+  );
+  const forageWindrows = context.desks?.equipment?.forageWindrows ?? [];
+  const forageEarlyCutPremium =
+    context.desks?.equipment?.forageEarlyCutPremium;
+  const forageRainPriceFactor =
+    context.desks?.equipment?.forageRainPriceFactor;
+  const forageCutWindow = context.desks?.equipment?.forageCutWindow;
+  const mowForageAction = actions.find((action) => action.id === 'mow-forage');
+  const rakeForageAction = actions.find(
+    (action) => action.id === 'rake-forage',
+  );
+  const baleForageAction = actions.find(
+    (action) => action.id === 'bale-forage',
+  );
+  const machineFuelCapacity = new Map(
+    context.machines.map(asRecord).flatMap((machine) => {
+      const id = machine['machineId'];
+      const capacity = machine['fuelCapacityL'];
+      return typeof id === 'string' && typeof capacity === 'number'
+        ? ([[id, capacity]] as const)
+        : [];
+    }),
+  );
+  const fuelPausedOrders = context.workOrders
+    .map(asRecord)
+    .filter(
+      (order) =>
+        typeof order['pausedReason'] === 'string' &&
+        /refuel|fuel|dry tank/i.test(order['pausedReason']),
+    )
+    .slice(0, 4);
+  // Depot readouts join only published values: the diesel market row for the
+  // price move, the ladder for the tier a full fill reaches, and the dealer
+  // catalog for a machine's rated burn.
+  const dieselMarketRow = context.marketPrices.find((row) =>
+    /diesel/i.test(row.productId),
+  );
+  const fuelHeadroomL =
+    fuel?.yardCapacityL === undefined
+      ? undefined
+      : Math.max(0, Math.round(fuel.yardCapacityL - fuel.yardDieselL));
+  const sortedFuelTiers =
+    fuel?.bulkTiers === undefined
+      ? []
+      : [...fuel.bulkTiers].sort(
+          (left, right) => right.minLitres - left.minLitres,
+        );
+  const activeFuelTier =
+    fuelHeadroomL === undefined
+      ? undefined
+      : sortedFuelTiers.find((tier) => fuelHeadroomL >= tier.minLitres);
+  const deliveryEstimateCents =
+    fuel?.quoteCentsPerL === undefined ||
+    fuel.deliveryFeeCentsPerL === undefined ||
+    fuelHeadroomL === undefined
+      ? undefined
+      : Math.round(
+          fuelHeadroomL *
+            (fuel.quoteCentsPerL + fuel.deliveryFeeCentsPerL) *
+            (1 - (activeFuelTier?.discountRate ?? 0)),
+        );
+  const dealerFuelRate = new Map(
+    (context.desks?.equipment?.dealerMachines ?? []).flatMap((machine) =>
+      machine.fuelLPerHour === undefined
+        ? []
+        : ([[machine.id, machine.fuelLPerHour]] as const),
+    ),
+  );
+  const machineFuelRate = new Map(
+    context.machines.flatMap((machine) => {
+      const rate =
+        machine.equipmentId === undefined
+          ? undefined
+          : dealerFuelRate.get(machine.equipmentId);
+      return rate === undefined ? [] : ([[machine.machineId, rate]] as const);
+    }),
+  );
 
   const needle = query.trim().toLowerCase();
   const matches = (hay: string) =>
@@ -418,6 +529,12 @@ export function EquipmentDesk({ context, actions, onOpenAction }: DeskProps) {
       ? []
       : quoteComparison(context.records, selectedMachineId);
   const capacity = capacityDays(bookings, currentDay);
+  const rawMachine =
+    selectedMachineId === undefined
+      ? undefined
+      : context.machines
+          .map(asRecord)
+          .find((entry) => entry['machineId'] === selectedMachineId);
   const machineDetail: Record<string, unknown> | undefined =
     selected === undefined
       ? undefined
@@ -427,6 +544,7 @@ export function EquipmentDesk({ context, actions, onOpenAction }: DeskProps) {
             ? {}
             : (context.records.find((record) => record.id === selectedMachineId)
                 ?.fields ?? {})),
+          ...(rawMachine ?? {}),
         };
   const machineFields = asRecord(machineDetail);
   const implementId =
@@ -440,7 +558,26 @@ export function EquipmentDesk({ context, actions, onOpenAction }: DeskProps) {
       ? undefined
       : (machineRecords.find((record) => record.id === implementId) ??
         context.records.find((record) => record.id === implementId));
-  const powerMatch = powerCheck(machineDetail, implement);
+  const implementEquipmentId = asRecord(implement?.fields)['equipmentId'];
+  const implementCatalog =
+    typeof implementEquipmentId !== 'string'
+      ? undefined
+      : (context.desks?.equipment?.dealerMachines ?? []).find(
+          (machine) => machine.id === implementEquipmentId,
+        );
+  const implementForCheck =
+    implement === undefined
+      ? undefined
+      : {
+          ...(implement.fields ?? {}),
+          ...(implementCatalog?.requiredPowerHp === undefined
+            ? {}
+            : { requiredPowerHp: implementCatalog.requiredPowerHp }),
+          ...(implementCatalog?.workingWidthM === undefined
+            ? {}
+            : { workingWidthM: implementCatalog.workingWidthM }),
+        };
+  const powerMatch = powerCheck(machineDetail, implementForCheck);
   const headerRows = headerLoss(machineDetail);
   const rolling = rollingWindow(machineDetail, currentDay);
   const service = serviceMarker(machineDetail);
@@ -456,6 +593,32 @@ export function EquipmentDesk({ context, actions, onOpenAction }: DeskProps) {
     selectedMachineId === undefined
       ? []
       : calibrationBoard(machineDetail, currentDayOrdinal);
+  const calibrateAction = actions.find((action) =>
+    /calibrat/i.test(action.toolName),
+  );
+  const calibrateMachineKey = calibrateAction?.propertyKeys.find((key) =>
+    /^machine(_id|Id)?$/i.test(key),
+  );
+  const calibrateKindKey = calibrateAction?.propertyKeys.find((key) =>
+    /^kind$/i.test(key),
+  );
+  const loaderRecords = machineRecords.filter(
+    (record) =>
+      /loader/i.test(`${record.label ?? ''} ${record.id}`) &&
+      !/bucket|blade|fork/i.test(record.label ?? ''),
+  );
+  const attachmentRecords = machineRecords.filter((record) =>
+    /bucket|blade|fork/i.test(`${record.label ?? ''} ${record.id}`),
+  );
+  const configureAction = actions.find((action) =>
+    /configure_machine/i.test(action.toolName),
+  );
+  const configureMachineKey = configureAction?.propertyKeys.find((key) =>
+    /machine/i.test(key),
+  );
+  const configureAttachmentKey = configureAction?.propertyKeys.find((key) =>
+    /attachment|implement/i.test(key),
+  );
   const shopRows = mergeQuotes(quotes, shopCompare(machineDetail));
   const linkedFieldId =
     (['installedFieldId', 'fieldId', 'lastFieldId']
@@ -600,6 +763,7 @@ export function EquipmentDesk({ context, actions, onOpenAction }: DeskProps) {
     ['Machines', String(machineRecords.length)],
     ['Avg condition', averageCondition],
     ['Out of service', String(outOfService)],
+    ['Laid up', String(laidUp.length)],
     ['Storage structures', String(storageCount)],
     ['Auction listings', String(auctionCount)],
   ];
@@ -634,6 +798,273 @@ export function EquipmentDesk({ context, actions, onOpenAction }: DeskProps) {
           <Button size="sm" onClick={() => setCareOpen(true)}>
             Guided machine care
           </Button>
+        </div>
+      )}
+
+      {fuel === undefined ? null : (
+        <Card size="sm">
+          <CardHeader>
+            <CardTitle>Fuel</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-2 text-xs">
+            <div className="flex flex-wrap items-baseline gap-2">
+              <span className="font-medium tabular-nums">
+                Yard tank {fuel.yardDieselL}
+                {fuel.yardCapacityL === undefined
+                  ? ' L'
+                  : ` / ${fuel.yardCapacityL} L`}
+              </span>
+              {fuel.quoteCentsPerL === undefined ? null : (
+                <span className={MUTED}>
+                  {money(fuel.quoteCentsPerL)}/L quoted
+                  {dieselMarketRow?.changeCents === undefined
+                    ? ''
+                    : ` (${dieselMarketRow.changeCents >= 0 ? '+' : ''}${dieselMarketRow.changeCents}¢/L since last quote)`}
+                </span>
+              )}
+              {fuel.lowReserveCount === 0 ? null : (
+                <Badge variant="destructive">
+                  {fuel.lowReserveCount} at reserve
+                </Badge>
+              )}
+            </div>
+            {fuel.yardCapacityL === undefined ||
+            fuel.yardCapacityL <= 0 ? null : (
+              <MetricGauge
+                label="Yard diesel"
+                value={Math.round(
+                  (fuel.yardDieselL / fuel.yardCapacityL) * 100,
+                )}
+                tone={
+                  fuel.yardDieselL <= 0
+                    ? 'danger'
+                    : fuel.yardDieselL / fuel.yardCapacityL < 0.2
+                      ? 'warning'
+                      : 'success'
+                }
+              />
+            )}
+            {dieselMarketRow?.changeCents === undefined ? null : (
+              <p
+                role={
+                  Math.abs(dieselMarketRow.changeCents) >= 10
+                    ? 'alert'
+                    : 'status'
+                }
+                className={
+                  Math.abs(dieselMarketRow.changeCents) >= 10
+                    ? 'rounded border border-warning/40 bg-warning/10 px-2 py-1 text-warning'
+                    : `rounded border px-2 py-1 ${MUTED}`
+                }
+              >
+                Diesel {dieselMarketRow.changeCents >= 0 ? 'up' : 'down'}{' '}
+                {Math.abs(dieselMarketRow.changeCents)}¢/L since the last quote.
+                The supply-shock and macro split behind the move is not
+                published.
+              </p>
+            )}
+            <div className="space-y-0.5">
+              <p className="text-[10px] uppercase tracking-wide text-muted-foreground">
+                Delivery ladder
+              </p>
+              {sortedFuelTiers.length === 0 ? (
+                <p className={MUTED}>Delivery tiers: Not published.</p>
+              ) : (
+                <ul className="space-y-0.5">
+                  {[...sortedFuelTiers].reverse().map((tier) => {
+                    const active = activeFuelTier?.minLitres === tier.minLitres;
+                    return (
+                      <li
+                        key={tier.minLitres}
+                        className={active ? 'font-medium' : MUTED}
+                      >
+                        {tier.minLitres.toLocaleString()} L+ ·{' '}
+                        {Math.round(tier.discountRate * 100)}% off
+                        {active ? ' - this fill' : ''}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+              {fuel.deliveryFeeCentsPerL === undefined ? null : (
+                <p className={MUTED}>
+                  Delivery adds {fuel.deliveryFeeCentsPerL}¢/L
+                  {fuel.elevatorPumpPremiumCentsPerL === undefined
+                    ? ''
+                    : ` · elevator pump costs ${fuel.elevatorPumpPremiumCentsPerL}¢/L more`}
+                  .
+                </p>
+              )}
+            </div>
+            <div className="space-y-0.5 rounded border px-2 py-1">
+              <p className="text-[10px] uppercase tracking-wide text-muted-foreground">
+                Delivery review
+              </p>
+              {fuelHeadroomL === undefined ? (
+                <p className={MUTED}>Not published - no yard tank capacity.</p>
+              ) : (
+                <>
+                  <p className="tabular-nums">
+                    Max {fuelHeadroomL.toLocaleString()} L · tank after{' '}
+                    {(fuel.yardDieselL + fuelHeadroomL).toLocaleString()} L
+                  </p>
+                  {deliveryEstimateCents === undefined ? (
+                    <p className={MUTED}>
+                      Cost not published - no diesel quote for this day.
+                    </p>
+                  ) : (
+                    <p className={`tabular-nums ${MUTED}`}>
+                      About {money(deliveryEstimateCents)} at the{' '}
+                      {activeFuelTier === undefined
+                        ? 'no discount'
+                        : `${Math.round(activeFuelTier.discountRate * 100)}% tier`}
+                      ; the engine settles the delivered price.
+                    </p>
+                  )}
+                </>
+              )}
+            </div>
+            <p className={MUTED}>
+              A machine tank keeps its reserve as an unreachable floor; field
+              work pauses when only the reserve is left.
+            </p>
+            {fuel.machines.length === 0 ? (
+              <p className={MUTED}>No machine tank readings published.</p>
+            ) : (
+              <ul className="space-y-0.5">
+                {fuel.machines.map((machine) => {
+                  const capacity = machineFuelCapacity.get(machine.machineId);
+                  return (
+                    <li
+                      key={machine.machineId}
+                      className="flex flex-wrap items-baseline gap-2"
+                    >
+                      <span className="font-mono">{machine.machineId}</span>
+                      <span className="tabular-nums">
+                        tank {machine.fuelL}
+                        {capacity === undefined ? ' L' : ` / ${capacity} L`} ·
+                        usable {machine.usableFuelL} L
+                        {machineFuelRate.get(machine.machineId) === undefined
+                          ? ''
+                          : ` · ~${machineFuelRate.get(machine.machineId)} L/h rated`}
+                      </span>
+                      {machine.lowReserve ? (
+                        <Badge variant="destructive">
+                          at {machine.reserveL} L reserve
+                        </Badge>
+                      ) : null}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+            {fuelPausedOrders.length === 0 ? null : (
+              <div className="space-y-1 rounded border border-warning/40 bg-warning/10 px-2 py-1">
+                {fuelPausedOrders.map((order) => {
+                  const orderId =
+                    typeof order['id'] === 'string' ? order['id'] : 'order';
+                  const machineId =
+                    typeof order['machineId'] === 'string'
+                      ? order['machineId']
+                      : undefined;
+                  const operation =
+                    typeof order['operation'] === 'string'
+                      ? order['operation']
+                      : 'work';
+                  const key =
+                    refuelAction === undefined
+                      ? undefined
+                      : refuelAction.propertyKeys.find((entry) =>
+                          /^machine(_id|Id)?$/i.test(entry),
+                        );
+                  return (
+                    <div
+                      key={orderId}
+                      className="flex flex-wrap items-baseline gap-2"
+                    >
+                      <span>
+                        Held: out of fuel - {operation} order{' '}
+                        <span className="font-mono">{orderId}</span>
+                        {machineId === undefined ? '' : ` on ${machineId}`}{' '}
+                        keeps its place.
+                      </span>
+                      {refuelAction === undefined ? null : (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={!refuelAction.available}
+                          title={
+                            refuelAction.reason ?? refuelAction.description
+                          }
+                          onClick={() =>
+                            onOpenAction(
+                              refuelAction.id,
+                              machineId === undefined || key === undefined
+                                ? {}
+                                : { [key]: machineId },
+                            )
+                          }
+                        >
+                          Refuel
+                        </Button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+            {fuel.lowReserveCount > 0 || fuel.yardDieselL <= 0 ? (
+              <p className={MUTED}>
+                {fuel.yardDieselL > 0
+                  ? 'Machines at the reserve pause their orders; refuel to resume.'
+                  : 'No diesel in the yard tank. Order a delivery to keep machines working.'}
+              </p>
+            ) : null}
+          </CardContent>
+        </Card>
+      )}
+
+      {winterDue === undefined && winterMinC === undefined ? null : (
+        <div
+          role={freezeRisk ? 'alert' : 'status'}
+          className={`rounded-lg border p-2 text-xs ${
+            freezeRisk
+              ? 'border-destructive/40 bg-destructive/10 text-destructive'
+              : 'border-border bg-muted/30'
+          }`}
+        >
+          <span className="font-medium">Winter lay-up: </span>
+          {winterDue === undefined ? null : (
+            <span>
+              {winterDue} machine{winterDue === 1 ? '' : 's'} not yet winterised
+              {winterDeadline === undefined
+                ? ''
+                : ` · do it by day ${winterDeadline}`}
+              .{' '}
+            </span>
+          )}
+          {winterMinC === undefined ? null : (
+            <span>Tonight's low {winterMinC} °C. </span>
+          )}
+          {freezeRisk ? (
+            <span>Freeze risk tonight - burst pipes are possible. </span>
+          ) : null}
+          {winterBurstCents === undefined ? null : (
+            <span className={MUTED}>
+              Estimated burst repair {money(winterBurstCents)}.
+            </span>
+          )}
+          <span className={MUTED}>
+            {' '}
+            Laid-up machines: {laidUp.length}
+            {laidUp.length === 0
+              ? ''
+              : ` (${laidUp
+                  .slice(0, 4)
+                  .map((record) => record.id)
+                  .join(', ')})`}
+            .
+          </span>
         </div>
       )}
 
@@ -725,6 +1156,39 @@ export function EquipmentDesk({ context, actions, onOpenAction }: DeskProps) {
                   {selected.detail === undefined ? null : (
                     <p className={`text-xs ${MUTED}`}>{selected.detail}</p>
                   )}
+                  {selectedMachineId === undefined ? null : (
+                    <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                      {typeof machineFields['tier'] === 'string' ? (
+                        <Badge variant="outline">
+                          Tier {machineFields['tier']}
+                        </Badge>
+                      ) : null}
+                      {typeof machineFields['powerHp'] === 'number' ? (
+                        <Badge variant="outline">
+                          {machineFields['powerHp']} hp
+                        </Badge>
+                      ) : null}
+                      {typeof machineFields['requiredPowerHp'] ===
+                      'number' ? (
+                        <Badge variant="secondary">
+                          needs {machineFields['requiredPowerHp']} hp
+                        </Badge>
+                      ) : null}
+                      {typeof machineFields['workingWidthM'] === 'number' ? (
+                        <Badge variant="outline">
+                          {machineFields['workingWidthM']} m width
+                        </Badge>
+                      ) : null}
+                      {typeof machineFields['tier'] !== 'string' &&
+                      typeof machineFields['powerHp'] !== 'number' &&
+                      typeof machineFields['workingWidthM'] !== 'number' ? (
+                        <span className={MUTED}>
+                          Catalog tier, power and width are not published for
+                          this machine.
+                        </span>
+                      ) : null}
+                    </div>
+                  )}
                   {selectedCondition === undefined ? null : (
                     <MetricGauge
                       label={`Condition ${selected.id}`}
@@ -773,17 +1237,33 @@ export function EquipmentDesk({ context, actions, onOpenAction }: DeskProps) {
                     />
                   )}
                   {dossier.fuelPct === undefined ? null : (
-                    <MetricGauge
-                      label="Fuel"
-                      value={Math.round(dossier.fuelPct)}
-                      tone={
-                        dossier.fuelPct < 20
-                          ? 'danger'
-                          : dossier.fuelPct < 40
-                            ? 'warning'
-                            : 'success'
-                      }
-                    />
+                    <div>
+                      <MetricGauge
+                        label={
+                          dossier.fuelL === undefined
+                            ? 'Fuel'
+                            : `Fuel ${dossier.fuelL}${
+                                dossier.fuelCapacityL === undefined
+                                  ? ' L'
+                                  : ` / ${dossier.fuelCapacityL} L`
+                              }`
+                        }
+                        value={Math.round(dossier.fuelPct)}
+                        tone={
+                          dossier.fuelPct < 20
+                            ? 'danger'
+                            : dossier.fuelPct < 40
+                              ? 'warning'
+                              : 'success'
+                        }
+                      />
+                      {dossier.fuelPct < 20 ? (
+                        <p className="mt-0.5 text-[10px] text-warning">
+                          Refuel before dispatch; field work pauses when the
+                          tank runs dry.
+                        </p>
+                      ) : null}
+                    </div>
                   )}
                   {dossier.outOfService === true ? (
                     <Badge variant="destructive">Out of service</Badge>
@@ -985,56 +1465,90 @@ export function EquipmentDesk({ context, actions, onOpenAction }: DeskProps) {
                       No calibration stamps reported for this machine.
                     </p>
                   ) : (
-                    <div className="overflow-auto">
-                      <table className="w-full text-xs tabular-nums">
-                        <thead>
-                          <tr className="border-b text-left text-muted-foreground">
-                            <th scope="col" className="py-1 font-medium">
-                              Kind
-                            </th>
-                            <th
-                              scope="col"
-                              className="py-1 text-right font-medium"
-                            >
-                              Last calibrated
-                            </th>
-                            <th
-                              scope="col"
-                              className="py-1 text-right font-medium"
-                            >
-                              Days since
-                            </th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {calibration.map((row) => (
-                            <tr
-                              key={row.kind}
-                              className="border-b border-border/50"
-                            >
-                              <th
-                                scope="row"
-                                className="py-1 text-left font-normal"
+                    <ul className="space-y-1">
+                      {calibration.map((row) => (
+                        <li
+                          key={row.kind}
+                          className={`rounded border px-2 py-1 text-xs ${
+                            row.overdue === true
+                              ? 'border-destructive/40 bg-destructive/5'
+                              : ''
+                          }`}
+                        >
+                          <div className="flex flex-wrap items-baseline gap-2">
+                            <span className="font-medium">
+                              {titleCase(row.kind)}
+                            </span>
+                            <span className={`tabular-nums ${MUTED}`}>
+                              last{' '}
+                              {row.lastDayOrdinal === undefined
+                                ? 'not recorded'
+                                : `day ${row.lastDayOrdinal}`}
+                            </span>
+                            <span className={`tabular-nums ${MUTED}`}>
+                              {row.dueDayOrdinal === undefined
+                                ? 'due date not published'
+                                : `due day ${row.dueDayOrdinal}`}
+                            </span>
+                            {row.overdue === true ? (
+                              <Badge variant="destructive">overdue</Badge>
+                            ) : row.daysLeft === undefined ? (
+                              <Badge variant="outline">
+                                interval not published
+                              </Badge>
+                            ) : (
+                              <Badge
+                                variant={
+                                  row.tone === 'warning'
+                                    ? 'secondary'
+                                    : 'outline'
+                                }
                               >
-                                {row.kind}
-                              </th>
-                              <td className="py-1 text-right">
-                                {row.lastDayOrdinal === undefined
-                                  ? 'not recorded'
-                                  : `day ${row.lastDayOrdinal}`}
-                              </td>
-                              <td className="py-1 text-right">
-                                {row.daysSince === undefined
-                                  ? '—'
-                                  : row.daysSince < 0
-                                    ? `in ${Math.abs(row.daysSince)} d`
-                                    : `${row.daysSince} d`}
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
+                                due in {row.daysLeft} d
+                              </Badge>
+                            )}
+                            {calibrateAction === undefined ? null : (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                className="ml-auto"
+                                disabled={!calibrateAction.available}
+                                title={
+                                  calibrateAction.reason ??
+                                  calibrateAction.description
+                                }
+                                onClick={() =>
+                                  onOpenAction(calibrateAction.id, {
+                                    ...(calibrateMachineKey === undefined ||
+                                    selectedMachineId === undefined
+                                      ? {}
+                                      : {
+                                          [calibrateMachineKey]:
+                                            selectedMachineId,
+                                        }),
+                                    ...(calibrateKindKey === undefined
+                                      ? {}
+                                      : { [calibrateKindKey]: row.kind }),
+                                  })
+                                }
+                              >
+                                Calibrate
+                              </Button>
+                            )}
+                          </div>
+                          <p
+                            className={`mt-0.5 text-[10px] ${
+                              row.overdue === true
+                                ? 'text-destructive'
+                                : MUTED
+                            }`}
+                          >
+                            {row.consequence ??
+                              'The engine calibration interval is not published for this kind, so no due date or consequence is shown.'}
+                          </p>
+                        </li>
+                      ))}
+                    </ul>
                   )}
                 </section>
 
@@ -1331,6 +1845,152 @@ export function EquipmentDesk({ context, actions, onOpenAction }: DeskProps) {
         </div>
       </div>
 
+      {loaderRecords.length === 0 ? null : (
+        <Card size="sm">
+          <CardHeader>
+            <CardTitle>Loader bay</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3 text-xs">
+            {loaderRecords.map((loader) => {
+              const fields = asRecord(loader.fields);
+              const mountedId =
+                typeof fields['attachmentId'] === 'string'
+                  ? fields['attachmentId']
+                  : undefined;
+              const fuelL =
+                typeof fields['fuelTankL'] === 'number'
+                  ? fields['fuelTankL']
+                  : undefined;
+              const fuelCapacity =
+                typeof fields['fuelCapacityL'] === 'number'
+                  ? fields['fuelCapacityL']
+                  : undefined;
+              const slots = [
+                { label: 'Bucket', pattern: /bucket/i },
+                { label: 'Blade', pattern: /blade/i },
+                { label: 'Forks', pattern: /fork/i },
+              ];
+              return (
+                <section
+                  key={loader.id}
+                  aria-label={`Loader bay for ${loader.id}`}
+                  className="space-y-2"
+                >
+                  <div className="flex flex-wrap items-baseline gap-2">
+                    <span className="font-medium">
+                      {loader.label ?? loader.id}
+                    </span>
+                    <span className={`font-mono ${MUTED}`}>{loader.id}</span>
+                    {typeof fields['condition'] === 'number' ? (
+                      <Badge variant="outline">
+                        condition {Math.round(fields['condition'])}%
+                      </Badge>
+                    ) : null}
+                    {fuelL === undefined ? null : (
+                      <Badge variant="outline">
+                        fuel {fuelL}
+                        {fuelCapacity === undefined
+                          ? ' L'
+                          : ` / ${fuelCapacity} L`}
+                      </Badge>
+                    )}
+                    <span className={`ml-auto ${MUTED}`}>
+                      {mountedId === undefined
+                        ? 'No attachment mounted'
+                        : `Mounted: ${mountedId}`}
+                    </span>
+                  </div>
+                  <p className={MUTED}>
+                    Attachments draw fuel and wear from the loader tank.
+                    {configureAction === undefined
+                      ? ' Switch cost is not published in this session.'
+                      : ' The configure action quotes the switch hours and travel before it confirms.'}
+                  </p>
+                  <div className="grid gap-1.5 sm:grid-cols-3">
+                    {slots.map((slot) => {
+                      const attachment = attachmentRecords.find((record) =>
+                        slot.pattern.test(
+                          `${record.label ?? ''} ${record.id}`,
+                        ),
+                      );
+                      const mounted =
+                        attachment !== undefined &&
+                        mountedId === attachment.id;
+                      const attachmentFields = asRecord(
+                        attachment?.fields,
+                      );
+                      return (
+                        <div
+                          key={slot.label}
+                          className={`space-y-1 rounded border p-2 ${
+                            mounted ? 'border-primary/60 bg-muted' : ''
+                          }`}
+                        >
+                          <div className="flex flex-wrap items-baseline gap-1.5">
+                            <span className="font-medium">{slot.label}</span>
+                            {mounted ? (
+                              <Badge>Mounted</Badge>
+                            ) : attachment === undefined ? null : (
+                              <Badge variant="outline">Available</Badge>
+                            )}
+                          </div>
+                          {attachment === undefined ? (
+                            <p className={MUTED}>
+                              No {slot.label.toLowerCase()} asset in the
+                              fleet.
+                            </p>
+                          ) : (
+                            <>
+                              <p className="font-mono">{attachment.id}</p>
+                              <p className={MUTED}>
+                                {attachment.label ?? 'Unnamed attachment'}
+                              </p>
+                              {typeof attachmentFields['condition'] ===
+                              'number' ? (
+                                <p className="tabular-nums">
+                                  Condition{' '}
+                                  {Math.round(
+                                    attachmentFields['condition'],
+                                  )}
+                                  %
+                                </p>
+                              ) : null}
+                              {mounted ||
+                              configureAction === undefined ||
+                              configureMachineKey === undefined ||
+                              configureAttachmentKey === undefined ? null : (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  disabled={!configureAction.available}
+                                  title={
+                                    configureAction.reason ??
+                                    configureAction.description
+                                  }
+                                  onClick={() =>
+                                    onOpenAction(configureAction.id, {
+                                      [configureMachineKey]: loader.id,
+                                      [configureAttachmentKey]:
+                                        attachment.id,
+                                    })
+                                  }
+                                >
+                                  Mount
+                                </Button>
+                              )}
+                            </>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </section>
+              );
+            })}
+          </CardContent>
+        </Card>
+      )}
+
       <Card size="sm">
         <CardHeader>
           <CardTitle>Automation</CardTitle>
@@ -1432,10 +2092,254 @@ export function EquipmentDesk({ context, actions, onOpenAction }: DeskProps) {
                   {warning}
                 </p>
               ))}
+              {selectedAutomationPlan?.ruleBound === false
+                ? (() => {
+                    const bind = actions.find(
+                      (action) =>
+                        action.toolName === 'set_automation' && action.available,
+                    );
+                    return bind === undefined ? (
+                      <p className={`text-[11px] ${MUTED}`}>
+                        No rule is bound, so this asset does nothing at Night.
+                        The bind action is not available in this phase.
+                      </p>
+                    ) : (
+                      <Button
+                        size="sm"
+                        className="mt-1"
+                        onClick={() =>
+                          onOpenAction(bind.id, {
+                            assetId: selectedAutomation.id,
+                          })
+                        }
+                      >
+                        Bind rule
+                      </Button>
+                    );
+                  })()
+                : null}
             </section>
           )}
 
-          <PowerPanel machines={context.machines} records={context.records} />
+          {automationSlice.assets.length === 0 ? null : (
+            <section aria-labelledby="automation-assets-heading">
+              <h4 id="automation-assets-heading" className={HEADING}>
+                Installed automation
+                {automationSlice.maxAssets === undefined
+                  ? ''
+                  : ` (${automationSlice.assets.length} / ${automationSlice.maxAssets})`}
+              </h4>
+              <p className={`mb-1 text-[11px] ${MUTED}`}>
+                {automationSlice.totalLoadKw === undefined
+                  ? 'Load: Not published'
+                  : `Load ${automationSlice.totalLoadKw} kW`}
+                {automationSlice.backupCapacityKw === undefined
+                  ? ''
+                  : ` · backup ${automationSlice.backupCapacityKw} kW`}
+                {automationSlice.loadWithinBackup === undefined
+                  ? ''
+                  : automationSlice.loadWithinBackup
+                    ? ' · within backup'
+                    : ' · exceeds backup'}
+                {automationSlice.hoursSavedPerDay === undefined
+                  ? ''
+                  : ` · ${automationSlice.hoursSavedPerDay} h/day saved`}
+                {automationSlice.hoursStillRequiredPerDay === undefined
+                  ? ''
+                  : ` / ${automationSlice.hoursStillRequiredPerDay} h still needed`}
+                {` · autonomy ${context.session.autonomyLabel}`}
+              </p>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {automationSlice.assets.map((asset) => {
+                  const service = actions.find(
+                    (action) =>
+                      action.toolName === 'service_automation' &&
+                      action.available,
+                  );
+                  const sell = actions.find(
+                    (action) =>
+                      action.toolName === 'sell_automation' &&
+                      action.available,
+                  );
+                  return (
+                    <article
+                      key={asset.assetId}
+                      aria-label={`Automation asset ${asset.assetId}`}
+                      className="space-y-1 rounded border p-2 text-xs"
+                    >
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-mono">{asset.assetId}</span>
+                        <span className={MUTED}>{asset.label}</span>
+                        {asset.ruleBound ? (
+                          <Badge variant="outline">
+                            Rule: {asset.ruleKind ?? 'bound'}
+                          </Badge>
+                        ) : (
+                          <Badge variant="destructive">No rule</Badge>
+                        )}
+                        {asset.ruleKind === undefined ? null : (
+                          <p className={`w-full text-[11px] ${MUTED}`}>
+                            {ruleSummary(asset.ruleKind)}
+                          </p>
+                        )}
+                        {asset.powerKw === undefined ? null : (
+                          <Badge variant="outline">{asset.powerKw} kW</Badge>
+                        )}
+                        {asset.serviceDue ? (
+                          <Badge variant="destructive">
+                            {asset.wornOut ? 'Worn out' : 'Service due'}
+                          </Badge>
+                        ) : null}
+                      </div>
+                      <MetricGauge
+                        label="Condition"
+                        value={asset.conditionPct}
+                        target={10}
+                        tone={
+                          asset.conditionPct <= 10
+                            ? 'danger'
+                            : asset.conditionPct < 40
+                              ? 'warning'
+                              : 'success'
+                        }
+                      />
+                      <div
+                        className={`flex flex-wrap gap-x-3 gap-y-0.5 ${MUTED}`}
+                      >
+                        <span>Target: {asset.targetId ?? 'none bound'}</span>
+                        <span>
+                          {asset.hoursSavedPerDay === undefined
+                            ? 'Labour: Not published'
+                            : `${asset.hoursSavedPerDay} h/day saved${
+                                asset.hoursStillRequiredPerDay === undefined
+                                  ? ''
+                                  : ` / ${asset.hoursStillRequiredPerDay} h still needed`
+                              }`}
+                        </span>
+                        <span>
+                          Last run:{' '}
+                          {asset.lastRunApplied === undefined
+                            ? 'Not published'
+                            : `${asset.lastRunApplied ? 'ran' : 'did not run'} · ${asset.lastRunReason ?? 'reason not published'}`}
+                        </span>
+                        {asset.serviceDueDay === undefined ? null : (
+                          <span>Service by day {asset.serviceDueDay}</span>
+                        )}
+                      </div>
+                      {service === undefined && sell === undefined ? null : (
+                        <div className="flex flex-wrap gap-2">
+                          {service === undefined ? null : (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() =>
+                                onOpenAction(service.id, {
+                                  assetId: asset.assetId,
+                                })
+                              }
+                            >
+                              Service
+                              {asset.serviceCostCents === undefined
+                                ? ''
+                                : ` · ${money(asset.serviceCostCents)}`}
+                            </Button>
+                          )}
+                          {sell === undefined ? null : (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() =>
+                                onOpenAction(sell.id, {
+                                  assetId: asset.assetId,
+                                })
+                              }
+                            >
+                              Sell
+                            </Button>
+                          )}
+                        </div>
+                      )}
+                    </article>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+
+          <section aria-labelledby="nightly-log-heading">
+            <h4 id="nightly-log-heading" className={HEADING}>
+              Nightly farm log ({nightlyLog.length})
+            </h4>
+            {nightlyLog.length === 0 ? (
+              <p className={`text-xs ${MUTED}`}>
+                No automation, power or generator notices yet. A Night that ran
+                nothing is logged here with its reason.
+              </p>
+            ) : (
+              <ul className="space-y-1">
+                {nightlyLog.slice(0, 12).map((entry) => {
+                  const fix =
+                    entry.enablingTool === undefined
+                      ? undefined
+                      : actions.find(
+                          (action) =>
+                            action.toolName === entry.enablingTool &&
+                            action.available,
+                        );
+                  return (
+                    <li
+                      key={entry.id}
+                      className="rounded border p-2 text-xs"
+                    >
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Badge variant="outline">day {entry.day}</Badge>
+                        <Badge
+                          variant={
+                            entry.outcome === 'delivered'
+                              ? 'secondary'
+                              : entry.outcome === 'no-op' ||
+                                  entry.outcome === 'power'
+                                ? 'destructive'
+                                : 'outline'
+                          }
+                        >
+                          {entry.outcomeLabel}
+                        </Badge>
+                        <span className={`font-mono text-[11px] ${MUTED}`}>
+                          {entry.code}
+                        </span>
+                        {fix === undefined ? null : (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="ml-auto"
+                            onClick={() => onOpenAction(fix.id)}
+                          >
+                            {fix.label}
+                          </Button>
+                        )}
+                      </div>
+                      <p className="mt-0.5">{entry.message}</p>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+            {nightlyLog.length > 12 ? (
+              <p className={`mt-1 text-[11px] ${MUTED}`}>
+                Showing 12 of {nightlyLog.length}; older notices stay in the
+                Journal.
+              </p>
+            ) : null}
+          </section>
+
+          <PowerPanel
+            machines={context.machines}
+            records={context.records}
+            powerSeam={asRecord(context.desks?.infrastructure)['power']}
+            actions={actions}
+            onOpenAction={onOpenAction}
+          />
 
           {context.desks?.equipment?.dryer === undefined ? null : (
             <section aria-labelledby="dryer-heading">
@@ -1484,6 +2388,146 @@ export function EquipmentDesk({ context, actions, onOpenAction }: DeskProps) {
               </p>
             </section>
           )}
+
+          <section aria-labelledby="forage-planner-heading">
+            <h2 id="forage-planner-heading" className={HEADING}>
+              Forage planner
+            </h2>
+            <div className="flex flex-wrap gap-1.5">
+              {[mowForageAction, rakeForageAction, baleForageAction].flatMap(
+                (action) =>
+                  action === undefined
+                    ? []
+                    : [
+                        <Button
+                          key={action.id}
+                          size="sm"
+                          variant="outline"
+                          disabled={!action.available}
+                          title={action.reason ?? action.description}
+                          onClick={() => onOpenAction(action.id)}
+                        >
+                          {action.label}
+                        </Button>,
+                      ],
+              )}
+            </div>
+            {forageCutWindow === undefined ? null : (
+              <p
+                className={`mt-1 text-xs ${forageCutWindow.canCut ? MUTED : 'text-warning'}`}
+              >
+                {forageCutWindow.canCut
+                  ? 'Cut window open: '
+                  : 'Cut window closed: '}
+                {forageCutWindow.detail}
+              </p>
+            )}
+            {forageWindrows.length === 0 ? (
+              <p className={`mt-1 text-xs ${MUTED}`}>
+                No windrows curing. Mow alfalfa or a cover mix to start one.
+              </p>
+            ) : (
+              <ul className="mt-1 space-y-1.5">
+                {forageWindrows.map((windrow) => (
+                  <li
+                    key={windrow.fieldId}
+                    className="rounded border p-2 text-xs"
+                  >
+                    <div className="flex flex-wrap items-baseline gap-2">
+                      <span className="font-mono">{windrow.fieldId}</span>
+                      <Badge variant="outline">{windrow.cropId}</Badge>
+                      <Badge
+                        variant={
+                          windrow.status === 'ready' ? 'secondary' : 'outline'
+                        }
+                      >
+                        {windrow.status}
+                      </Badge>
+                      {windrow.rainHits > 0 ? (
+                        <RiskBadge level="medium" />
+                      ) : null}
+                      {windrow.rainRiskDays > 0 ? (
+                        <Badge variant="outline">
+                          rain risk {windrow.rainRiskDays} d
+                        </Badge>
+                      ) : null}
+                      <span className={`ml-auto tabular-nums ${MUTED}`}>
+                        {windrow.moisturePct}% · {windrow.daysCuring} d curing
+                      </span>
+                    </div>
+                    <div className="mt-1 grid gap-1 sm:grid-cols-2">
+                      <MetricGauge
+                        label="Quality"
+                        value={Math.round(windrow.qualityPct)}
+                        tone={
+                          windrow.qualityPct >= 80
+                            ? 'success'
+                            : windrow.qualityPct >= 60
+                              ? 'warning'
+                              : 'danger'
+                        }
+                      />
+                      <MetricGauge
+                        label="Moisture"
+                        value={windrow.moisturePct}
+                        target={windrow.safeMoistureMaxPct}
+                        tone={
+                          windrow.moisturePct <= windrow.safeMoistureMaxPct
+                            ? 'success'
+                            : 'warning'
+                        }
+                      />
+                    </div>
+                    <p className={`mt-0.5 ${MUTED}`}>
+                      {windrow.cureAdvice}
+                      {windrow.daysToBaleWindow === null
+                        ? ` · no bale window in the ${windrow.horizonDays}-day outlook (est.)`
+                        : ` · bale in ~${windrow.daysToBaleWindow} d (est.)`}
+                    </p>
+                    <div className="mt-1 flex flex-wrap gap-1.5">
+                      {rakeForageAction === undefined ? null : (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={!rakeForageAction.available}
+                          onClick={() =>
+                            onOpenAction(rakeForageAction.id, {
+                              field_id: windrow.fieldId,
+                            })
+                          }
+                        >
+                          Rake
+                        </Button>
+                      )}
+                      {baleForageAction === undefined ? null : (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={!baleForageAction.available}
+                          onClick={() =>
+                            onOpenAction(baleForageAction.id, {
+                              field_id: windrow.fieldId,
+                            })
+                          }
+                        >
+                          Bale
+                        </Button>
+                      )}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {forageEarlyCutPremium === undefined ? null : (
+              <p className={`mt-1 text-[10px] ${MUTED}`}>
+                Early cut pays ×{forageEarlyCutPremium}
+                {forageRainPriceFactor === undefined
+                  ? ''
+                  : `; rain on the windrow costs ×${forageRainPriceFactor}`}
+                . Multipliers are estimates, not a settlement.
+              </p>
+            )}
+          </section>
 
           <section aria-labelledby="forage-lots-heading">
             <h2 id="forage-lots-heading" className={HEADING}>

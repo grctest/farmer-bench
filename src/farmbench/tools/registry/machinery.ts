@@ -72,7 +72,10 @@ import {
 } from '../../engine/machinery.ts';
 import { equipmentDealerQuote } from '../../engine/quote.ts';
 import { getCounterpartyReputation } from '../../engine/reputation.ts';
-import { boundMachineIds } from '../../engine/scheduler/work-orders.ts';
+import {
+  boundMachineIds,
+  orderHoldsMachine,
+} from '../../engine/scheduler/work-orders.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import {
   DEFAULT_TILE_SYSTEM,
@@ -1522,7 +1525,16 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
           return {
             state,
             code: 'MACHINE_IN_USE',
-            data: { machineId },
+            data: {
+              machineId,
+              workOrderIds: state.workOrders
+                .filter(
+                  (order) =>
+                    order.machineId === machineId && orderHoldsMachine(order),
+                )
+                .map((order) => order.id),
+              enablingTool: 'cancel_work_order',
+            },
           };
         }
         // Canonical engine quote applies condition once; auction settlement

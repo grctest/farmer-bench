@@ -10,12 +10,20 @@ import {
   harvestLots,
   lossFactors,
 } from '@/game/harvest-attribution';
+import { asRecord } from '@/game/format.ts';
 import {
+  beneficialCatalogue,
+  beneficialComparison,
+  beneficialPlanner,
   beneficialRelease,
+  efficacyHonesty,
   PEST_GROUP_KINDS,
-  type PlantBackWindow,
   pestGroups,
-  plantBackWindow,
+  type PlantBackGate,
+  plantBackGate,
+  type ProtectionOption,
+  protectionCompare,
+  protectionReadouts,
   type ResistanceBand,
   type ResistanceHistoryEntry,
   type ResistanceRisk,
@@ -24,11 +32,19 @@ import {
   resistanceRisk,
   type ThresholdStatus,
   thresholdStatus,
+  weedScreens,
+  weedStageStep,
+  wildlifeBreakEvenCentsPerAcre,
+  wildlifeCatalogue,
   wildlifeControls,
+  wildlifeFieldChips,
+  wildlifeSpeciesCards,
 } from '@/game/pest-plan';
 import { liveMetricsFor, type RecordMetric } from '@/game/record-context';
 import { money, titleCase } from '@/lib/format';
+import { WorkspaceTabs } from '@/components/common/workspace-tabs';
 import type { DeskProps } from './desk-types';
+import { FieldConditionCard } from './field-stand-card';
 import { PestTriageWizard } from './pest-triage-wizard';
 
 const PEST_KIND =
@@ -143,9 +159,47 @@ export function PestDesk({ context, actions, onOpenAction }: DeskProps) {
   );
   const groups = pestGroups(context.records);
   const releases = beneficialRelease(context.records);
+  const releaseCatalogue = beneficialCatalogue(context.desks?.beneficials);
+  const releasePlanner = beneficialPlanner(releaseCatalogue, releases);
+  const releaseComparison = beneficialComparison(releasePlanner);
+  const releaseCap =
+    releaseCatalogue.maxActivePerField ??
+    releases.reduce<number | undefined>(
+      (found, card) =>
+        card.cap === undefined ? found : Math.max(found ?? 0, card.cap),
+      undefined,
+    );
   const wildlife = wildlifeControls(context.records);
+  const wildlifeCat = wildlifeCatalogue(context.desks?.ecology?.wildlife);
+  const wildlifeCards = wildlifeSpeciesCards(
+    wildlifeCat,
+    context.records,
+    context.session.day,
+  );
+  const wildlifeChips = wildlifeFieldChips(context.fields);
+  const scoutedFieldId = wildlifeChips[0]?.fieldId;
+  const allWildlifeStale =
+    wildlifeChips.length > 0 && wildlifeChips.every((chip) => chip.stale);
+  const installAction = actions.find(
+    (action) => action.toolName === 'install_wildlife_control',
+  );
+  const installArgs = (controlId: string): Record<string, unknown> => {
+    if (installAction === undefined) return {};
+    const args: Record<string, unknown> = {};
+    for (const key of ['control_id', 'controlId']) {
+      if (installAction.propertyKeys.includes(key)) args[key] = controlId;
+    }
+    for (const key of ['field_id', 'fieldId']) {
+      if (scoutedFieldId !== undefined && installAction.propertyKeys.includes(key)) {
+        args[key] = scoutedFieldId;
+      }
+    }
+    return args;
+  };
   const history = resistanceHistory(context.records);
-  const plantBack = plantBackWindow(context.fields);
+  const plantBack = plantBackGate(
+    asRecord(asRecord(context.observation)['v6'])['labelGateInputs'],
+  );
   const countOf = (pattern: RegExp): number =>
     pestRecords.filter((record) => pattern.test(record.kind)).length;
 
@@ -271,6 +325,15 @@ export function PestDesk({ context, actions, onOpenAction }: DeskProps) {
         />
       ) : null}
 
+      <CropProtectionDrawer
+        context={context}
+        actions={actions}
+        onOpenAction={onOpenAction}
+        plantBack={plantBack}
+      />
+
+      <WeedScreen context={context} />
+
       <div className="grid gap-4 lg:grid-cols-2">
         <Card>
           <CardContent className="space-y-2">
@@ -370,10 +433,7 @@ export function PestDesk({ context, actions, onOpenAction }: DeskProps) {
                   <h3 className={LABEL}>Pressure &amp; treatment</h3>
                   <ThresholdMeter status={threshold} />
                   <ResistanceSegments risk={resistance} />
-                  <StageWindowStrip
-                    entries={windowFacts}
-                    plantBack={plantBack}
-                  />
+                  <StageWindowStrip entries={windowFacts} />
                   {gdd === undefined ? null : (
                     <section
                       aria-label="Degree-day advisory"
@@ -552,9 +612,9 @@ export function PestDesk({ context, actions, onOpenAction }: DeskProps) {
                         className="rounded bg-muted px-1.5 py-0.5"
                         title={`${profile.kind} · action threshold ${Math.round(
                           profile.actionThreshold * 100,
-                        )}% · up to ${Math.round(
+                        )}% (advisory) · up to ${Math.round(
                           profile.maxYieldLossPct * 100,
-                        )}% yield loss`}
+                        )}% yield loss (estimate band)`}
                       >
                         {profile.name}
                         {profile.provisional ? (
@@ -573,7 +633,18 @@ export function PestDesk({ context, actions, onOpenAction }: DeskProps) {
       <div className="grid gap-4 lg:grid-cols-2">
         <Card>
           <CardContent className="space-y-2">
-            <h2 className="font-medium">Beneficial releases</h2>
+            <div className="flex flex-wrap items-baseline gap-2">
+              <h2 className="font-medium">Beneficial releases</h2>
+              {releaseCap === undefined ? null : (
+                <Badge
+                  variant={
+                    releases.length >= releaseCap ? 'destructive' : 'outline'
+                  }
+                >
+                  {releases.length} of {releaseCap} releases
+                </Badge>
+              )}
+            </div>
             {releases.length === 0 ? (
               <p className={`text-sm ${MUTED}`}>
                 No beneficial release records reported.
@@ -619,6 +690,94 @@ export function PestDesk({ context, actions, onOpenAction }: DeskProps) {
                 </div>
               ))
             )}
+            {(() => {
+              const expiring = releases.filter(
+                (card) =>
+                  card.expiresDay !== undefined &&
+                  card.expiresDay >= context.session.day &&
+                  card.expiresDay - context.session.day <= 7,
+              );
+              if (expiring.length === 0) return null;
+              return (
+                <p className="text-xs text-warning">
+                  Expiring within 7 days:{' '}
+                  {expiring
+                    .map((card) => `${card.id} day ${card.expiresDay}`)
+                    .join(', ')}
+                  . Re-release only while the pest is still present.
+                </p>
+              );
+            })()}
+            {releasePlanner.length === 0 ? null : (
+              <div className="space-y-1 border-t pt-2">
+                <div className="flex flex-wrap items-baseline gap-2">
+                  <h3 className={LABEL}>Plan a release</h3>
+                  {releaseCatalogue.maxActivePerField === undefined ? null : (
+                    <Badge
+                      variant={
+                        releases.length >= releaseCatalogue.maxActivePerField
+                          ? 'destructive'
+                          : 'outline'
+                      }
+                    >
+                      {releases.length} of{' '}
+                      {releaseCatalogue.maxActivePerField} active
+                    </Badge>
+                  )}
+                </div>
+                {releasePlanner.map((row) => (
+                  <div
+                    key={row.id}
+                    className="space-y-1 rounded border px-2 py-1.5 text-xs"
+                  >
+                    <div className="flex flex-wrap items-baseline gap-1.5">
+                      <span className="font-medium">{row.name}</span>
+                      <span className={MUTED}>
+                        {Math.round(row.efficacy * 100)}% efficacy ·{' '}
+                        {money(row.costCentsPerAcre)}/ac · {row.persistenceDays}{' '}
+                        d
+                      </span>
+                      {row.cap === undefined ? null : (
+                        <Badge
+                          variant={row.capReached ? 'destructive' : 'outline'}
+                        >
+                          {row.activeReleases} of {row.cap}
+                        </Badge>
+                      )}
+                    </div>
+                    <ul className="flex flex-wrap gap-1">
+                      {row.targetPestIds.map((target) => {
+                        const covered = row.coveredTargets.includes(target);
+                        return (
+                          <li
+                            key={target}
+                            className={`rounded px-1.5 py-0.5 ${
+                              covered
+                                ? 'bg-success/15'
+                                : 'bg-muted text-muted-foreground'
+                            }`}
+                          >
+                            {target}
+                            {covered ? ' · released' : ''}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                    {row.capReached ? (
+                      <p className="text-destructive">
+                        Cap reached for this field: settle an expired release
+                        before adding another.
+                      </p>
+                    ) : null}
+                  </div>
+                ))}
+                {releaseComparison === undefined ? null : (
+                  <p className={`text-[11px] ${MUTED}`}>
+                    {releaseComparison.note}
+                  </p>
+                )}
+              </div>
+            )}
           </CardContent>
         </Card>
 
@@ -627,6 +786,12 @@ export function PestDesk({ context, actions, onOpenAction }: DeskProps) {
             <div className="flex flex-wrap items-baseline gap-2">
               <h2 className="font-medium">Wildlife controls</h2>
               <Badge variant="secondary">{wildlife.text}</Badge>
+              {wildlifeCat.maxDamageShare === undefined ? null : (
+                <Badge variant="outline">
+                  Damage capped at{' '}
+                  {Math.round(wildlifeCat.maxDamageShare * 100)}% of crop value
+                </Badge>
+              )}
             </div>
             {wildlife.rows.length === 0 ? (
               <p className={`text-sm ${MUTED}`}>
@@ -666,9 +831,240 @@ export function PestDesk({ context, actions, onOpenAction }: DeskProps) {
                 ))}
               </ul>
             )}
+            {wildlifeCards.length === 0 ? null : (
+              <div className="space-y-2 border-t pt-2">
+                <h3 className={LABEL}>Species cards</h3>
+                {wildlifeCards.map((card) => (
+                  <div
+                    key={card.id}
+                    className="space-y-1 rounded border px-2 py-1.5 text-xs"
+                  >
+                    <div className="flex flex-wrap items-baseline gap-1.5">
+                      <span className="font-medium">{card.name}</span>
+                      <Badge variant={card.inSeason ? 'secondary' : 'outline'}>
+                        {card.inSeason ? 'In season' : 'Off season'}
+                      </Badge>
+                      <Badge
+                        variant={card.capReached ? 'destructive' : 'outline'}
+                      >
+                        {card.installed.length}
+                        {card.cap === undefined ? '' : ` of ${card.cap}`}{' '}
+                        controls
+                      </Badge>
+                      {card.maxDamageShare === undefined ? null : (
+                        <span className={MUTED}>
+                          cap {Math.round(card.maxDamageShare * 100)}%
+                        </span>
+                      )}
+                    </div>
+                    <p className={MUTED}>{card.seasonSummary}</p>
+                    <p>
+                      Break-even pressure{' '}
+                      <span className="tabular-nums">
+                        {card.economicThreshold.toFixed(3)}
+                      </span>{' '}
+                      - below it, controls cost more than the damage they
+                      prevent. Crops: {card.crops.join(', ')}.
+                    </p>
+                    <p className="tabular-nums">
+                      {(() => {
+                        const breakEven = wildlifeBreakEvenCentsPerAcre(
+                          card.controls,
+                        );
+                        if (breakEven === undefined) {
+                          return 'Treatment price not published for this species.';
+                        }
+                        const crop =
+                          card.cropValueCentsPerAcre === undefined
+                            ? ''
+                            : ` on a ${money(card.cropValueCentsPerAcre)}/acre crop`;
+                        return `At the line the damage avoided is about ${money(breakEven)}/acre - the price of the cheapest control${crop}.`;
+                      })()}
+                    </p>
+                    <table className="w-full text-left">
+                      <caption className="sr-only">
+                        {card.name} control catalogue
+                      </caption>
+                      <thead>
+                        <tr className="border-b text-muted-foreground">
+                          <th scope="col" className="py-0.5 font-medium">
+                            Control
+                          </th>
+                          <th scope="col" className="py-0.5 font-medium">
+                            Cost
+                          </th>
+                          <th scope="col" className="py-0.5 font-medium">
+                            Efficacy
+                          </th>
+                          <th scope="col" className="py-0.5 font-medium">
+                            Lasts
+                          </th>
+                          <th scope="col" className="py-0.5 font-medium">
+                            Action
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {card.controls.map((control) => {
+                          const args = installArgs(control.id);
+                          return (
+                            <tr
+                              key={control.id}
+                              className="border-b border-border/50"
+                            >
+                              <th scope="row" className="py-0.5 text-left font-normal">
+                                {control.name}
+                              </th>
+                              <td className="py-0.5 tabular-nums">
+                                {money(control.costCentsPerAcre)}/ac
+                              </td>
+                              <td className="py-0.5 tabular-nums">
+                                {Math.round(control.efficacy * 100)}%
+                              </td>
+                              <td className="py-0.5 tabular-nums">
+                                {control.persistenceDays} d
+                              </td>
+                              <td className="py-0.5">
+                                {installAction === undefined ? (
+                                  <span className={MUTED}>No install action</span>
+                                ) : (
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    disabled={
+                                      !installAction.available ||
+                                      allWildlifeStale ||
+                                      card.capReached
+                                    }
+                                    title={
+                                      allWildlifeStale
+                                        ? 'Scout again: the last wildlife observation is stale.'
+                                        : card.capReached
+                                          ? 'Control cap reached on this field.'
+                                          : (installAction.reason ??
+                                            installAction.description)
+                                    }
+                                    onClick={() =>
+                                      onOpenAction(installAction.id, args)
+                                    }
+                                  >
+                                    Install
+                                  </Button>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                    {card.installed.length === 0 ? (
+                      <p className={MUTED}>
+                        No {card.name.toLowerCase()} control installed.
+                      </p>
+                    ) : (
+                      <ul className="space-y-0.5">
+                        {card.installed.map((row) => (
+                          <li
+                            key={row.id}
+                            className="flex flex-wrap items-baseline gap-2"
+                          >
+                            <span className="font-mono">{row.id}</span>
+                            <span>{titleCase(row.control)}</span>
+                            <span className={MUTED}>
+                              habituation:{' '}
+                              {row.habituated === undefined
+                                ? 'not reported'
+                                : row.habituated
+                                  ? 'ignored'
+                                  : 'fresh'}
+                            </span>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              disabled
+                              title="removal is not available yet"
+                            >
+                              Remove
+                            </Button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    <p className={`text-[10px] ${MUTED}`}>
+                      Installed controls persist only their id and install day;
+                      efficacy, days left and habituation stay "not reported"
+                      until the projection carries them.
+                    </p>
+                  </div>
+                ))}
+              </div>
+            )}
           </CardContent>
         </Card>
       </div>
+
+      <Card>
+        <CardContent className="space-y-2">
+          <div className="flex flex-wrap items-baseline gap-2">
+            <h2 className="font-medium">Wildlife scouting</h2>
+            <Badge variant="secondary">{wildlifeChips.length} field(s)</Badge>
+          </div>
+          {wildlifeChips.length === 0 ? (
+            <p className={`text-sm ${MUTED}`}>
+              No wildlife observation on any field. Scout to start a season log.
+            </p>
+          ) : (
+            <ul className="space-y-1 text-xs">
+              {wildlifeChips.map((chip) => (
+                <li
+                  key={chip.fieldId}
+                  className="flex flex-wrap items-baseline gap-2"
+                >
+                  <span className="font-mono">{chip.fieldId}</span>
+                  <span>
+                    Pressure{' '}
+                    <span className="tabular-nums">
+                      {chip.pressure === null ? 'not published' : chip.pressure}
+                    </span>
+                  </span>
+                  <Badge
+                    variant={
+                      chip.stale
+                        ? 'destructive'
+                        : (chip.ageDays ?? 0) > 14
+                          ? 'outline'
+                          : 'secondary'
+                    }
+                  >
+                    {chip.stale
+                      ? 'stale'
+                      : (chip.ageDays ?? 0) > 14
+                        ? 'aging'
+                        : 'fresh'}
+                    {chip.ageDays === null ? '' : ` · ${chip.ageDays} d`}
+                  </Badge>
+                  {chip.confidencePct === null ? null : (
+                    <span className={MUTED}>
+                      confidence {chip.confidencePct}%
+                    </span>
+                  )}
+                  {chip.birdDamagePct === undefined ? null : (
+                    <span className={MUTED}>
+                      bird damage {chip.birdDamagePct}%
+                    </span>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+          {allWildlifeStale ? (
+            <p className="text-xs text-destructive">
+              Every scouted field is stale: install is disabled until you scout
+              again.
+            </p>
+          ) : null}
+        </CardContent>
+      </Card>
 
       <Card>
         <CardContent className="space-y-2">
@@ -753,6 +1149,490 @@ export function PestDesk({ context, actions, onOpenAction }: DeskProps) {
         </CardContent>
       </Card>
     </div>
+  );
+}
+
+function WeedScreen({ context }: Pick<DeskProps, 'context'>) {
+  const rows = weedScreens(context.fields, context.alerts, context.records);
+  const stages = ['small', 'medium', 'large'] as const;
+  return (
+    <Card>
+      <CardContent className="space-y-2">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 className="font-medium">Weed screen</h2>
+          <p className={`text-xs ${MUTED}`}>
+            Stage band, seedbank projection, carryover and resistance per field.
+          </p>
+        </div>
+        {rows.length === 0 ? (
+          <p className={`text-sm ${MUTED}`}>
+            No weed pressure or carryover reported. Scout a field to start the
+            record.
+          </p>
+        ) : (
+          <div className="overflow-auto">
+            <table className="w-full text-xs tabular-nums">
+              <caption className="sr-only">
+                Weed stage, seedbank, carryover and resistance by field
+              </caption>
+              <thead>
+                <tr className="border-b text-left text-muted-foreground">
+                  <th scope="col" className="py-0.5 font-medium">
+                    Field
+                  </th>
+                  <th scope="col" className="py-0.5 font-medium">
+                    Stage band
+                  </th>
+                  <th scope="col" className="py-0.5 text-right font-medium">
+                    Pressure
+                  </th>
+                  <th scope="col" className="py-0.5 font-medium">
+                    Seedbank
+                  </th>
+                  <th scope="col" className="py-0.5 text-right font-medium">
+                    Carryover
+                  </th>
+                  <th scope="col" className="py-0.5 text-right font-medium">
+                    Resistance
+                  </th>
+                  <th scope="col" className="py-0.5 text-right font-medium">
+                    Passes
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((row) => {
+                  const step = weedStageStep(row.stage);
+                  return (
+                    <tr
+                      key={row.fieldId}
+                      className="border-b border-border/50 align-top"
+                    >
+                      <th
+                        scope="row"
+                        className="py-0.5 text-left font-mono font-normal"
+                      >
+                        {row.fieldId}
+                      </th>
+                      <td className="py-0.5">
+                        <span className="flex gap-0.5" aria-hidden="true">
+                          {stages.map((stage, index) => (
+                            <span
+                              key={stage}
+                              title={stage}
+                              className={`h-1.5 w-4 rounded-sm ${
+                                step !== undefined && index <= step
+                                  ? index >= 2
+                                    ? 'bg-destructive'
+                                    : index === 1
+                                      ? 'bg-warning'
+                                      : 'bg-success'
+                                  : 'bg-muted'
+                              }`}
+                            />
+                          ))}
+                        </span>
+                        <span className="sr-only">
+                          {row.stage ?? 'stage not reported'}
+                        </span>
+                        <span className={MUTED}> {row.stage ?? 'not reported'}</span>
+                      </td>
+                      <td className="py-0.5 text-right">
+                        {row.pressure === undefined
+                          ? 'not reported'
+                          : `${Math.round(row.pressure * 100)}%`}
+                      </td>
+                      <td className="py-0.5">
+                        {row.persistedSeedbank === undefined ? (
+                          <span className={MUTED}>
+                            not published (only inside a weed alert)
+                          </span>
+                        ) : (
+                          <span>
+                            {row.persistedSeedbank.toFixed(2)} now
+                            {row.projectedSeedbank === undefined
+                              ? ''
+                              : ` → ${row.projectedSeedbank.toFixed(2)} ${row.forecastLabel ?? 'projection'}`}
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-0.5 text-right">
+                        {row.carryover === undefined
+                          ? 'not reported'
+                          : row.carryover.toFixed(2)}
+                      </td>
+                      <td className="py-0.5 text-right">
+                        {row.resistance === undefined
+                          ? 'not reported'
+                          : `${Math.round(row.resistance * 100)}%`}
+                      </td>
+                      <td className="py-0.5 text-right">{row.passes}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+            <p className={`mt-1 text-[10px] ${MUTED}`}>
+              The seedbank projection is a one-season advisory forecast with its
+              assumptions named; it is excluded from settlement. A raw seedbank
+              is never reconstructed in the UI - it appears only when the
+              engine publishes it inside a weed alert.
+            </p>
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+type ProtectionView = 'decide' | 'compare' | 'review';
+
+const PROTECTION_VIEWS: readonly { id: ProtectionView; label: string }[] = [
+  { id: 'decide', label: 'Decide' },
+  { id: 'compare', label: 'Compare' },
+  { id: 'review', label: 'Review' },
+];
+
+function resistanceBand(value: number): string {
+  if (value >= 0.75) return 'Resistant';
+  if (value >= 0.5) return 'Reduced';
+  if (value >= 0.2) return 'Watch';
+  return 'Fresh';
+}
+
+function OptionCard({
+  option,
+  action,
+  fieldId,
+  onOpenAction,
+  disabledReason,
+}: {
+  option: ProtectionOption;
+  action: DeskProps['actions'][number] | undefined;
+  fieldId: string;
+  onOpenAction: DeskProps['onOpenAction'];
+  disabledReason?: string;
+}) {
+  const border =
+    option.tone === 'danger'
+      ? 'border-destructive/40'
+      : option.tone === 'success'
+        ? 'border-success/40'
+        : 'border-border';
+  return (
+    <div className={`space-y-1 rounded border p-2 text-xs ${border}`}>
+      <div className="flex flex-wrap items-baseline gap-1.5">
+        <span className="font-medium">{option.label}</span>
+        {option.costCents === undefined ? (
+          <span className={MUTED}>no cost</span>
+        ) : (
+          <span className="tabular-nums">{money(option.costCents)}</span>
+        )}
+        {option.costPerAcreCents === undefined ? null : (
+          <span className={MUTED}>
+            {money(option.costPerAcreCents)}/ac
+          </span>
+        )}
+        {option.efficacyPct === undefined ? null : (
+          <Badge variant="outline">
+            {Math.round(option.efficacyPct)}% efficacy · catalog
+          </Badge>
+        )}
+      </div>
+      <p className={`text-[10px] ${MUTED}`}>
+        Authority: catalog profile
+        {option.id === 'spray' ? ' · loss band is advisory' : ''}
+      </p>
+      <p className={MUTED}>{option.resistance}</p>
+      <p>{option.note}</p>
+      {action === undefined ? null : (
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={!action.available || disabledReason !== undefined}
+          title={disabledReason ?? action.reason ?? action.description}
+          onClick={() =>
+            onOpenAction(
+              action.id,
+              action.propertyKeys.includes('field_id')
+                ? { field_id: fieldId }
+                : {},
+            )
+          }
+        >
+          {option.id === 'wait' ? 'Re-scout' : option.label}
+        </Button>
+      )}
+    </div>
+  );
+}
+
+function CropProtectionDrawer({
+  context,
+  actions,
+  onOpenAction,
+  plantBack,
+}: Pick<DeskProps, 'context' | 'actions' | 'onOpenAction'> & {
+  plantBack: PlantBackGate;
+}) {
+  const [view, setView] = useState<ProtectionView>('decide');
+  const [selectedKey, setSelectedKey] = useState<string | undefined>();
+  const readouts = protectionReadouts(
+    context.fields,
+    context.desks?.pest?.fieldPests ?? [],
+  );
+  if (readouts.length === 0) {
+    return (
+      <Card>
+        <CardContent className="space-y-2">
+          <h2 className="font-medium">Crop protection</h2>
+          <p className={`text-sm ${MUTED}`}>
+            No standing crop has a pest profile yet. Plant a crop, then scout
+            to start the pressure record.
+          </p>
+        </CardContent>
+      </Card>
+    );
+  }
+  const selected =
+    readouts.find((row) => `${row.fieldId}:${row.profileId}` === selectedKey) ??
+    readouts[0];
+  if (selected === undefined) return null;
+  const threshold = thresholdStatus({
+    pressure: selected.pressure,
+    actionThreshold: selected.actionThreshold,
+  });
+  const catalogue = beneficialCatalogue(context.desks?.beneficials);
+  const releaseProfile = catalogue.profiles
+    .filter((profile) => profile.targetPestIds.includes(selected.profileId))
+    .sort((left, right) => right.efficacy - left.efficacy)[0];
+  const options = protectionCompare({
+    ...(selected.acres === undefined ? {} : { acres: selected.acres }),
+    ...(selected.treatmentCostCentsPerAcre === undefined
+      ? {}
+      : { treatmentCostCentsPerAcre: selected.treatmentCostCentsPerAcre }),
+    ...(selected.treatmentEfficacy === undefined
+      ? {}
+      : { treatmentEfficacy: selected.treatmentEfficacy }),
+    maxYieldLossPct: selected.maxYieldLossPct,
+    ...(selected.pressure === undefined ? {} : { pressure: selected.pressure }),
+    ...(selected.resistance === undefined
+      ? {}
+      : { resistance: selected.resistance }),
+    provisional: selected.provisional,
+    ...(releaseProfile === undefined
+      ? {}
+      : {
+          release: {
+            name: releaseProfile.name ?? releaseProfile.id,
+            efficacy: releaseProfile.efficacy,
+            costCentsPerAcre: releaseProfile.costCentsPerAcre,
+            persistenceDays: releaseProfile.persistenceDays,
+          },
+        }),
+  });
+  const sprayAction = actions.find(
+    (action) =>
+      /spray/i.test(`${action.toolName} ${action.label}`) &&
+      action.propertyKeys.includes('field_id'),
+  );
+  const releaseAction = actions.find((action) =>
+    /release_beneficial/i.test(action.toolName),
+  );
+  const reScoutAction = actions.find((action) =>
+    /scout/i.test(`${action.toolName} ${action.label}`),
+  );
+  const actionFor = (option: ProtectionOption) =>
+    option.id === 'spray'
+      ? sprayAction
+      : option.id === 'release'
+        ? releaseAction
+        : reScoutAction;
+  const disabledReason = (option: ProtectionOption): string | undefined => {
+    if (option.id !== 'spray') return undefined;
+    if (selected.provisional) {
+      return 'Provisional profile: the loss band is estimate/low and never settles. Treat only on a scout reading.';
+    }
+    if (selected.stageSusceptible === false) {
+      return 'The stand is outside this pest\'s susceptible stages.';
+    }
+    return undefined;
+  };
+  return (
+    <Card>
+      <CardContent className="space-y-2">
+        <FieldConditionCard context={context} />
+        <div className="flex flex-wrap items-center gap-1.5">
+          <h2 className="font-medium">Crop protection</h2>
+          <ModeBadge mode="guided" />
+          <WorkspaceTabs
+            className="ml-auto"
+            label="Crop protection views"
+            tabs={PROTECTION_VIEWS}
+            active={view}
+            onSelect={(id) => setView(id as ProtectionView)}
+          />
+        </div>
+
+        <div className="flex flex-wrap gap-1">
+          {readouts.slice(0, 10).map((row) => {
+            const key = `${row.fieldId}:${row.profileId}`;
+            return (
+              <Button
+                key={key}
+                size="sm"
+                variant={
+                  key === `${selected.fieldId}:${selected.profileId}`
+                    ? 'secondary'
+                    : 'outline'
+                }
+                aria-pressed={
+                  key === `${selected.fieldId}:${selected.profileId}`
+                }
+                onClick={() => setSelectedKey(key)}
+              >
+                {row.fieldId} · {row.name}
+              </Button>
+            );
+          })}
+        </div>
+
+        <div className="flex flex-wrap items-baseline gap-2 text-xs">
+          <span className="font-mono font-semibold">{selected.fieldId}</span>
+          {selected.cropId === undefined ? null : (
+            <Badge variant="secondary">{titleCase(selected.cropId)}</Badge>
+          )}
+          {selected.acres === undefined ? null : (
+            <span className={MUTED}>{selected.acres} ac</span>
+          )}
+          <span className="font-medium">{selected.name}</span>
+          <Badge variant="outline">{selected.kind}</Badge>
+          {selected.provisional ? (
+            <Badge variant="destructive">provisional · no settlement</Badge>
+          ) : null}
+        </div>
+
+        {view === 'decide' ? (
+          <div className="space-y-2 rounded border p-2 text-xs">
+            <ThresholdMeter status={threshold} />
+            <p className={MUTED}>
+              Published action threshold {selected.actionThreshold} - an
+              advisory trigger. The scout&apos;s economic threshold is
+              today&apos;s break-even from crop value, efficacy and cost, and is
+              only in the scout result.
+            </p>
+            {selected.susceptibleStages === undefined ? (
+              <p className={MUTED}>Susceptible stages not published.</p>
+            ) : (
+              <p>
+                Vulnerable stages:{' '}
+                {selected.susceptibleStages.join(', ')}
+                {selected.stageSusceptible === undefined
+                  ? ' · current stage not published'
+                  : selected.stageSusceptible
+                    ? ' · vulnerable now'
+                    : ' · outside the vulnerable stage'}
+                .
+              </p>
+            )}
+            <p className={MUTED}>
+              {selected.degreeDayThreshold === undefined
+                ? 'Degree-day threshold not published.'
+                : `Degree-day threshold ${selected.degreeDayThreshold}${selected.degreeDayShare === undefined ? '' : ` · ${Math.round(selected.degreeDayShare * 100)}% accrued`} - advisory forecast, not a loss estimate.`}
+              {selected.leafWetnessThresholdHours === undefined
+                ? ''
+                : ` Leaf-wetness threshold ${selected.leafWetnessThresholdHours} h/day.`}
+            </p>
+            {selected.pressure === undefined ? (
+              <p className={MUTED}>
+                No live pressure reading for this profile yet - scout the
+                field to publish one.
+              </p>
+            ) : null}
+          </div>
+        ) : null}
+
+        {view === 'compare' ? (
+          <div className="space-y-2">
+            <div className="grid gap-2 md:grid-cols-3">
+              {options.map((option) => (
+                <OptionCard
+                  key={option.id}
+                  option={option}
+                  action={actionFor(option)}
+                  fieldId={selected.fieldId}
+                  onOpenAction={onOpenAction}
+                  disabledReason={disabledReason(option)}
+                />
+              ))}
+            </div>
+            <p className="text-xs text-warning">{efficacyHonesty(selected.treatmentEfficacy)}</p>
+            {selected.bloomSprayHiveRisk ? (
+              <p className="text-xs text-destructive">
+                Bloom spray hazard: foraging hives are beside this field. Do
+                not spray at bloom; release or wait instead.
+              </p>
+            ) : null}
+            {selected.provisional ? (
+              <p className="text-xs text-destructive">
+                Provisional profile: this loss band is estimate/low. No
+                treatment here can imply a loss that will settle.
+              </p>
+            ) : null}
+          </div>
+        ) : null}
+
+        {view === 'review' ? (
+          <div className="space-y-2 rounded border p-2 text-xs">
+            <div>
+              <div className="flex items-baseline justify-between">
+                <span className={MUTED}>Resistance · persisted factor</span>
+                <span className="tabular-nums">
+                  {selected.resistance === undefined
+                    ? 'not reported'
+                    : `${Math.round(selected.resistance * 100)}% · ${resistanceBand(selected.resistance)}`}
+                </span>
+              </div>
+              <div
+                aria-hidden="true"
+                className="mt-0.5 flex gap-0.5"
+              >
+                {[0, 1, 2, 3].map((index) => (
+                  <span
+                    key={index}
+                    className={`h-1.5 flex-1 rounded-sm ${
+                      selected.resistance !== undefined &&
+                      index < Math.ceil(selected.resistance * 4)
+                        ? selected.resistance >= 0.5
+                          ? 'bg-destructive'
+                          : 'bg-warning'
+                        : 'bg-muted'
+                    }`}
+                  />
+                ))}
+              </div>
+              <p className={MUTED}>
+                {selected.lastSprayMode === undefined
+                  ? 'No spray recorded on this field.'
+                  : `Last spray mode ${selected.lastSprayMode}${selected.lastSprayDay === undefined ? '' : ` on day ${selected.lastSprayDay}`}.`}
+              </p>
+            </div>
+            <p
+              className={
+                plantBack.open === false ? 'text-warning' : MUTED
+              }
+            >
+              {plantBack.text}
+            </p>
+            <p className={MUTED}>
+              Treated does not mean safe: the efficacy gap stays in the field,
+              and the harvest attribution names causes rather than a final
+              loss.
+            </p>
+          </div>
+        ) : null}
+      </CardContent>
+    </Card>
   );
 }
 
@@ -955,14 +1835,8 @@ function ResistanceSegments({ risk }: { risk: ResistanceRisk | undefined }) {
   );
 }
 
-function StageWindowStrip({
-  entries,
-  plantBack,
-}: {
-  entries: readonly Fact[];
-  plantBack: PlantBackWindow | undefined;
-}) {
-  if (entries.length === 0 && plantBack === undefined) {
+function StageWindowStrip({ entries }: { entries: readonly Fact[] }) {
+  if (entries.length === 0) {
     return (
       <p className={`text-xs ${MUTED}`}>No stage window or PHI reported.</p>
     );
@@ -977,11 +1851,6 @@ function StageWindowStrip({
           {titleCase(entry.label)} {formatValue(entry.label, entry.value)}
         </span>
       ))}
-      {plantBack === undefined ? null : (
-        <span className="rounded bg-muted px-1.5 py-0.5 font-mono">
-          Plant-back {plantBack.fieldId} day {plantBack.safeDay}
-        </span>
-      )}
     </div>
   );
 }

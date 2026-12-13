@@ -1,0 +1,153 @@
+import type { TurnContext } from '@/api/types.ts';
+import { MetricGauge, NotPublished } from '@/components/common/game-ui';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { salesDesk } from '@/game/desk-views';
+import { asRecord } from '@/game/format.ts';
+import { type DestinationSlotRow, destinationBoard } from '@/game/haul-plan';
+import { money } from '@/lib/format';
+
+const MUTED = 'text-muted-foreground';
+
+/**
+ * The elevator's own catalog name from the crop outlet rows, when the crops
+ * slice is present. The id is never shown in place of a name.
+ */
+function elevatorName(context: TurnContext): string | undefined {
+  for (const raw of context.crops ?? []) {
+    const outlets = asRecord(raw)['marketOutlets'];
+    if (!Array.isArray(outlets)) continue;
+    for (const outlet of outlets) {
+      const row = asRecord(outlet);
+      if (
+        row['channelType'] === 'elevator' &&
+        typeof row['name'] === 'string'
+      ) {
+        return row['name'];
+      }
+    }
+  }
+  return undefined;
+}
+
+function statusVariant(
+  status: DestinationSlotRow['status'],
+): 'secondary' | 'outline' | 'destructive' {
+  if (status === 'full') return 'destructive';
+  return status === 'nearly-full' ? 'outline' : 'secondary';
+}
+
+/**
+ * One receiving board shared by the Settlement desk and the haul wizard's
+ * first step. It renders only the elevator facts the turn context publishes;
+ * the ranked net matrix is listed as not published with its reason.
+ */
+export function DestinationBoard({
+  context,
+  maxRows = 7,
+}: {
+  context: TurnContext;
+  maxRows?: number;
+}) {
+  const board = destinationBoard(salesDesk(context)?.elevator);
+  const rows = board.rows.slice(0, maxRows);
+  const receiver = elevatorName(context) ?? 'Elevator';
+  const gaugeTone =
+    board.fillPct === undefined
+      ? 'default'
+      : board.fillPct >= 95
+        ? 'danger'
+        : board.fillPct >= 80
+          ? 'warning'
+          : 'success';
+  return (
+    <section
+      aria-label="Settlement destinations"
+      className="space-y-1.5 rounded border p-2 text-xs"
+    >
+      <div className="flex flex-wrap items-baseline gap-2">
+        <h3 className="font-medium">Destinations</h3>
+        {board.queueDays === undefined ? null : (
+          <Badge variant="outline">Queue {board.queueDays} days</Badge>
+        )}
+        {board.handlingCentsPerBu === undefined ? null : (
+          <Badge variant="outline">
+            Handling {money(board.handlingCentsPerBu)}/bu
+          </Badge>
+        )}
+        {board.queueCostCentsPerHour === undefined ? null : (
+          <span className={`ml-auto tabular-nums ${MUTED}`}>
+            Idle {money(board.queueCostCentsPerHour)}/h
+          </span>
+        )}
+      </div>
+      {board.capacityUnits === undefined ? (
+        <p className={MUTED}>
+          No elevator receiving slots are published this turn.
+        </p>
+      ) : (
+        <>
+          <MetricGauge
+            label="Elevator capacity booked"
+            value={board.fillPct ?? 0}
+            tone={gaugeTone}
+          />
+          <p className="tabular-nums">{board.capacityWords}</p>
+        </>
+      )}
+      {rows.length === 0 ? null : (
+        <>
+          <p className="font-medium">{receiver}</p>
+          <ul aria-label="Receiving days" className="space-y-0.5">
+            {rows.map((row) => (
+              <li
+                key={row.slotId}
+                className="flex flex-wrap items-baseline gap-2"
+              >
+                <span className="font-mono">{row.slotId}</span>
+                <span className={MUTED}>day {row.day}</span>
+                <span className="tabular-nums">
+                  {row.availableUnits.toLocaleString()} of{' '}
+                  {row.capacityUnits.toLocaleString()} bu free
+                </span>
+                {row.farmBookedUnits > 0 ? (
+                  <span className={MUTED}>
+                    {row.farmBookedUnits.toLocaleString()} bu yours
+                  </span>
+                ) : null}
+                <Badge variant={statusVariant(row.status)} className="ml-auto">
+                  {row.statusLabel}
+                </Badge>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      <div className="flex flex-wrap gap-1">
+        <Button
+          size="sm"
+          variant="outline"
+          disabled
+          title="Ranking needs get_elevator_matrix, whose output is not in this turn's context."
+        >
+          Best net
+        </Button>
+        <Button
+          size="sm"
+          variant="outline"
+          disabled
+          title="Distances are computed inside get_elevator_matrix and are not in this turn's context."
+        >
+          Closest
+        </Button>
+      </div>
+      {board.notPublished.map((entry) => (
+        <NotPublished
+          key={entry.field}
+          field={entry.field}
+          reason={entry.reason}
+        />
+      ))}
+    </section>
+  );
+}

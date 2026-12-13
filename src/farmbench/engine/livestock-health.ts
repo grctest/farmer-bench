@@ -1,4 +1,5 @@
 /** Tracks livestock treatments, withdrawal timelines, and sale eligibility. */
+import { PHASES_PER_DAY } from '../core/calendar.ts';
 import { ToolInputError } from '../core/errors.ts';
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import { calibratedFeedConversionRatio } from './calibrated-livestock.ts';
@@ -180,6 +181,11 @@ export function withdrawalTicksRemaining(
     throw new ToolInputError('current tick must be a non-negative integer');
   }
   return Math.max(0, record.startedTick + record.withdrawalTicks - currentTick);
+}
+
+/** Days (rounded up) covered by a tick countdown; one day is four phases. */
+export function withdrawalDaysRemaining(ticksRemaining: number): number {
+  return Math.ceil(Math.max(0, ticksRemaining) / PHASES_PER_DAY);
 }
 
 /** True once the treatment withdrawal period has fully elapsed. */

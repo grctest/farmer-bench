@@ -131,8 +131,24 @@ function CompareScreenInner() {
                 {view.left.truncated || view.right.truncated
                   ? ' · frame series truncated'
                   : ''}
+                {view.sameRuleset === false
+                  ? ' · mixed rulesets'
+                  : view.sameRuleset === true
+                    ? ' · same ruleset'
+                    : ''}
               </CardDescription>
             </CardHeader>
+            {view.sameRuleset === false ? (
+              <p
+                role="alert"
+                className="mx-6 mb-2 rounded border border-warning/50 bg-warning/10 p-2 text-xs"
+              >
+                These runs were played under different rulesets (
+                {view.left.rulesetId ?? 'unknown'} vs{' '}
+                {view.right.rulesetId ?? 'unknown'}). The chart is descriptive
+                only; NAV and cash are not comparable as a ranking.
+              </p>
+            ) : null}
             <CardContent className="overflow-x-auto">
               <LineChart
                 width={760}
@@ -222,6 +238,15 @@ function SideCard({
       <CardContent className="space-y-2 text-sm">
         <Row label="Provider" value={header.provider} />
         <Row label="Model" value={header.modelKey} />
+        <Row label="Ruleset" value={header.rulesetId ?? 'not reported'} />
+        <Row
+          label="Catalog pin"
+          value={
+            header.catalogHash === undefined
+              ? 'not reported'
+              : header.catalogHash.slice(0, 12)
+          }
+        />
         <Row label="Latest day" value={String(point?.day ?? '—')} />
         <Row label="Latest NAV" value={money(nav)} />
         <Row label="Latest cash" value={money(cash)} />

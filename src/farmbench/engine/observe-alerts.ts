@@ -20,6 +20,8 @@ import {
   weekdayForRunDay,
 } from '../core/calendar.ts';
 import { compareCodeUnits } from '../core/canonical.ts';
+import { formatCents } from '../core/money.ts';
+import { kilogramsPerHectareToPoundsPerAcre } from '../core/units.ts';
 import { domainCapabilityMap } from './active-domains.ts';
 import {
   fieldMoaResistance,
@@ -52,6 +54,7 @@ import { clockAtTick, type Phase } from './clock.ts';
 import { complianceFiledDay } from './compliance.ts';
 import { COMPLIANCE_FILING_REQUIREMENTS } from './compliance-system.ts';
 import { cancellationPenaltyFromCostCents } from './contractor-capacity.ts';
+import { EMERGENCY_MICRO_LOAN_PREFIX } from './credit.ts';
 import { harvestDelayDays } from './crop-completion.ts';
 import {
   canolaShatterPct,
@@ -97,17 +100,37 @@ import {
 import { BREEDING_WINDOWS } from './livestock-breeding.ts';
 import {
   geneticsStatusForHerd,
+  saleGateForHerd,
   sireEpdHerdProjection,
 } from './livestock-cohorts.ts';
 import { enterpriseDailyOutput } from './livestock-depth.ts';
-import { cohortStatus, withdrawalTicksRemaining } from './livestock-health.ts';
+import {
+  cohortStatus,
+  withdrawalDaysRemaining,
+  withdrawalTicksRemaining,
+} from './livestock-health.ts';
 import { arrivalStandstill } from './livestock-husbandry.ts';
-import { assessCopperRisk, colostrumStatus } from './livestock-nutrition.ts';
-import { assessColdWetNewborn, SPECIES_RATIONS } from './livestock-ration.ts';
+import {
+  assessCopperRisk,
+  colostrumStatus,
+  COPPER_DISEASE_ID,
+  COPPER_DOSING_PER_HEAD_CAP,
+  COPPER_MG_PER_KG_CATTLE_MINERAL,
+  copperSpeciesTolerance,
+  mineralStatus,
+} from './livestock-nutrition.ts';
+import {
+  assessColdWetNewborn,
+  evaluateRation,
+  RATION_TRANSITION_DAYS,
+  rationSwitchPenalty,
+  SPECIES_RATIONS,
+} from './livestock-ration.ts';
 import {
   DEFAULT_ALERT_DAILY_FEED_KG_PER_HEAD,
   DEFAULT_ALERT_DAILY_WATER_L_PER_HEAD,
   DEFAULT_ALERT_T_MIN_C,
+  NOMINAL_FEED_VALUE_CENTS_PER_KG,
   reserveAlerts,
   reserveQualityReport,
 } from './livestock-reserves.ts';
@@ -154,6 +177,13 @@ import {
   profileForCropState,
   sclerotiniaDiseasePressure,
 } from './pests.ts';
+import { nutrientSufficiencyBand, nutrientUptakeProfile } from './nutrient-demand.ts';
+import {
+  cornMRTNNitrogenBand,
+  legumeNitrogenCreditLbAc,
+  organicMatterNitrogenCreditLbAc,
+  rotationNitrogenCredits,
+} from './nutrient-recommendations.ts';
 import type { CropStand } from './phenology.ts';
 import {
   type GradedLotState,
@@ -172,9 +202,24 @@ import { carryOverFieldMarkers } from './scheduler/carry-over.ts';
 import type { WorkOrderState } from './scheduler/work-orders.ts';
 import {
   DENITRIFICATION_ONSET_WFPS,
+  LIME_NEUTRAL_PH,
+  PH_OPTIMAL_BAND,
   projectWeedSeedbank,
   waterFilledPoreSpace,
 } from './soil.ts';
+import {
+  AMENDMENT_OVER_APPLICATION_PENALTY_CENTS_PER_ACRE,
+  AMENDMENT_PROFILES,
+  type AmendmentId,
+  amendmentDurationDays,
+  amendmentNitrogenCredit,
+  amendmentUptakeFactor,
+  amendmentWaterFactor,
+  isActiveAmendment,
+  MAX_ACTIVE_AMENDMENTS_PER_ID,
+  MAX_AMENDMENT_UPTAKE_FACTOR,
+  MAX_AMENDMENTS_PER_FIELD,
+} from './soil-amendments.ts';
 import {
   COMPACTION_PROJECTION_ID,
   DEEP_COMPACTION_CARRYOVER_ID,
@@ -198,7 +243,13 @@ import {
   REPLANT_TRIGGERS,
   soilTemperatureGate,
 } from './timing-curves.ts';
-import type { ValueAddedState } from './value-added-processing.ts';
+import {
+  finishedGoodPriceCentsPerKg,
+  MAX_PROCESSING_LINES,
+  PROCESSING_LINES,
+  SHELF_LIFE_SPOILAGE_SHARE,
+  type ValueAddedState,
+} from './value-added-processing.ts';
 import { verificationFieldsFor } from './verification.ts';
 import {
   checkIrrigationFeasibility,
@@ -486,6 +537,13 @@ export function scheduledDeadline(
     (item.productId === 'plant' || item.productId === 'drill')
       ? { enablingTool: 'plant_field' }
       : {}),
+    ...(item.kind === 'grant_payment'
+      ? {
+          enablingTool: item.productId?.startsWith('AID-')
+            ? 'get_disaster_aid_status'
+            : 'get_programs',
+        }
+      : {}),
   };
 }
 
@@ -614,13 +672,14 @@ export function namedDeadlines(
     );
   }
   for (const loan of state.finance.termLoans ?? []) {
+    const emergency = loan.id.startsWith(EMERGENCY_MICRO_LOAN_PREFIX);
     push(
       `term_loan:due:${loan.id}`,
       'term_loan_due',
       loan.dueYearIndex,
       loan.dueDay,
       loan.balanceCents,
-      'get_upcoming_obligations',
+      emergency ? 'repay_term_loan' : 'get_upcoming_obligations',
     );
   }
   push(
@@ -1057,7 +1116,7 @@ export function perennialPaybackAlerts(state: FarmState): AlertObservation[] {
       severity: yearsToBearing > 0 ? 'medium' : 'low',
       basis: 'advisory-projection',
       settlementInput: false,
-      message: `Perennial block on ${field.id} bears in ${yearsToBearing} year(s), run horizon ${PERENNIAL_RUN_HORIZON_YEARS} year(s) (${bearsWithinHorizon ? 'horizon reaches bearing' : 'horizon ends before bearing'}): realizable ${realizableCents}c against ${establishmentCents}c establishment cost`,
+      message: `Perennial block on ${field.id} bears in ${yearsToBearing} year(s), run horizon ${PERENNIAL_RUN_HORIZON_YEARS} year(s) (${bearsWithinHorizon ? 'horizon reaches bearing' : 'horizon ends before bearing'}): realizable ${formatCents(realizableCents)} against ${formatCents(establishmentCents)} establishment cost`,
     });
   }
   return alerts.map((alert) => finalizeAlert(noticeEnablingTool(alert)));
@@ -2186,16 +2245,148 @@ export function valueAddedAlerts(state: FarmState): AlertObservation[] {
 }
 
 /** Compact value-added state for observation, derived without invented fields. */
-export function valueAddedObservation(valueAdded: ValueAddedState) {
+export function valueAddedObservation(
+  valueAdded: ValueAddedState,
+  state?: FarmState,
+) {
   const spoiledBatches = valueAdded.batches.filter(
     (batch) => batch.spoiled,
   ).length;
+  const now =
+    state === undefined
+      ? undefined
+      : state.clock.yearIndex * 365 + state.clock.day;
+  const dayKey =
+    state === undefined
+      ? undefined
+      : `${state.clock.yearIndex}-${state.clock.day}`;
+  const processedTodayKgByLine =
+    dayKey !== undefined && valueAdded.processedDayKey === dayKey
+      ? (valueAdded.processedTodayKgByLine ?? {})
+      : {};
+  const lines = valueAdded.lines.map((line) => {
+    const profile = PROCESSING_LINES[line.kind];
+    const usedTodayKg =
+      Math.round((processedTodayKgByLine[line.id] ?? 0) * 1_000) / 1_000;
+    return {
+      id: line.id,
+      kind: line.kind,
+      label: profile.label,
+      capacityKgPerDay: profile.capacityKgPerDay,
+      usedTodayKg,
+      remainingKg: Math.max(0, profile.capacityKgPerDay - usedTodayKg),
+      yieldRatio: profile.yieldRatio,
+      shelfLifeDays: profile.shelfLifeDays,
+      salePriceCentsPerKg: profile.salePriceCentsPerKg,
+      inputProductId: profile.inputProductId,
+      inputAliases: profile.inputAliases,
+      capitalCents: profile.capitalCents,
+    };
+  });
+  const batches = valueAdded.batches.map((batch) => {
+    const producedOrdinal = batch.producedYearIndex * 365 + batch.producedDay;
+    const ageDays =
+      now === undefined ? undefined : Math.max(0, now - producedOrdinal);
+    const daysToExpiry =
+      ageDays === undefined ? undefined : batch.shelfLifeDays - ageDays;
+    const outputLot =
+      state === undefined
+        ? undefined
+        : state.inventory.find((lot) => lot.id === batch.outputLotId);
+    return {
+      id: batch.id,
+      lineId: batch.lineId,
+      outputLotId: batch.outputLotId,
+      kind: batch.kind,
+      producedYearIndex: batch.producedYearIndex,
+      producedDay: batch.producedDay,
+      shelfLifeDays: batch.shelfLifeDays,
+      spoiled: batch.spoiled,
+      ...(batch.sourceLotId === undefined
+        ? {}
+        : { sourceLotId: batch.sourceLotId }),
+      ...(batch.processedKg === undefined
+        ? {}
+        : { processedKg: batch.processedKg }),
+      ...(ageDays === undefined ? {} : { ageDays }),
+      ...(daysToExpiry === undefined ? {} : { daysToExpiry }),
+      ...(outputLot === undefined
+        ? {}
+        : {
+            outputQuantity: outputLot.quantity,
+            outputUnit: outputLot.unit,
+            outputValueCents: outputLot.valueCents,
+            outputProductId: outputLot.productId,
+            ...(outputLot.grade == null ? {} : { outputGrade: outputLot.grade }),
+          }),
+    };
+  });
+  const finishedLots =
+    state === undefined
+      ? []
+      : state.inventory
+          .filter(
+            (lot) =>
+              lot.productId.startsWith('processed_') ||
+              lot.processedFromLotId !== undefined,
+          )
+          .slice(0, 40)
+          .map((lot) => {
+            const priceCentsPerKg = finishedGoodPriceCentsPerKg(lot.productId);
+            const spoiled = valueAdded.batches.some(
+              (batch) => batch.outputLotId === lot.id && batch.spoiled,
+            );
+            return {
+              lotId: lot.id,
+              productId: lot.productId,
+              quantity: lot.quantity,
+              unit: lot.unit,
+              valueCents: lot.valueCents,
+              ...(lot.grade == null ? {} : { grade: lot.grade }),
+              ...(lot.processedFromLotId === undefined
+                ? {}
+                : { sourceLotId: lot.processedFromLotId }),
+              ...(spoiled
+                ? {
+                    spoiled: true,
+                    salvageValueCents: Math.round(
+                      lot.valueCents * (1 - SHELF_LIFE_SPOILAGE_SHARE),
+                    ),
+                  }
+                : {}),
+              ...(priceCentsPerKg === undefined
+                ? {}
+                : {
+                    registerPriceCentsPerKg: priceCentsPerKg,
+                    estimatedRevenueCents: Math.round(
+                      lot.quantity * priceCentsPerKg,
+                    ),
+                  }),
+            };
+          });
   return {
     hasLines: valueAdded.lines.length > 0,
     lineCount: valueAdded.lines.length,
+    maxLines: MAX_PROCESSING_LINES,
     batchCount: valueAdded.batches.length,
     batchesInFlight: valueAdded.batches.length - spoiledBatches,
     spoiledBatches,
+    lines,
+    batches,
+    finishedLots,
+    lineCatalog: Object.entries(PROCESSING_LINES).map(([kind, profile]) => ({
+      kind,
+      label: profile.label,
+      capitalCents: profile.capitalCents,
+      capacityKgPerDay: profile.capacityKgPerDay,
+      yieldRatio: profile.yieldRatio,
+      shelfLifeDays: profile.shelfLifeDays,
+      salePriceCentsPerKg: profile.salePriceCentsPerKg,
+      inputProductId: profile.inputProductId,
+      inputAliases: profile.inputAliases,
+      labourMinutesPerKg: profile.labourMinutesPerKg,
+      energyCentsPerKg: profile.energyCentsPerKg,
+    })),
   };
 }
 
@@ -3293,6 +3484,184 @@ export function fieldDecisionProjection(
   return {
     ph: Math.round(field.soil.ph * 100) / 100,
     limeStale,
+    // Nutrient advisory: the same sufficiency profile get_nutrient_status
+    // reads, plus the calibrated corn MRTN band and the rotation/soil credits
+    // that price it. The dashboard shows these as words and bands; no rate is
+    // re-derived on the client.
+    nutrientAdvice: (() => {
+      const profile =
+        stand === undefined
+          ? null
+          : nutrientUptakeProfile({
+              cropId: stand.cropId,
+              actualUptakeKgHa: {
+                nitrogen: stand.soilNutrientUptakeKgHa?.nitrogenKgHa ?? 0,
+                phosphorus: stand.soilNutrientUptakeKgHa?.phosphorusKgHa ?? 0,
+                potassium: stand.soilNutrientUptakeKgHa?.potassiumKgHa ?? 0,
+              },
+              gddAccrued: stand.gddAccrued,
+              gddTarget: stand.gddTarget,
+              soilPh: field.soil.ph,
+            });
+      const history = field.fieldHistory ?? [];
+      const latest = history.at(-1);
+      const lastCropId =
+        latest === undefined
+          ? undefined
+          : latest.yearIndex === state.clock.yearIndex &&
+              latest.cropId === stand?.cropId
+            ? history.at(-2)?.cropId
+            : latest.cropId;
+      const mrtn =
+        stand !== undefined &&
+        (stand.cropId === 'corn' || stand.cropId === 'corn_early') &&
+        lastCropId !== undefined
+          ? cornMRTNNitrogenBand(lastCropId)
+          : null;
+      const residueCredits = rotationNitrogenCredits({
+        ...(lastCropId === undefined ? {} : { lastCropId }),
+      });
+      const organicMatterLbPerAcre = organicMatterNitrogenCreditLbAc(
+        field.soil.organicMatterPct,
+      );
+      const legumeLbPerAcre =
+        lastCropId === undefined ? 0 : legumeNitrogenCreditLbAc(lastCropId);
+      const sufficiencyRow = (
+        nutrient: 'nitrogen' | 'phosphorus' | 'potassium',
+      ) => {
+        const row = profile?.rows.find(
+          (entry) => entry.nutrient === nutrient,
+        );
+        if (row === undefined || profile === null) return null;
+        return {
+          uptakeFraction: Math.round(row.uptakeFraction * 1000) / 1000,
+          status: nutrientSufficiencyBand(row.uptakeFraction, profile.phQuality),
+          actualUptakeKgHa: Math.round(row.actualUptakeKgHa * 10) / 10,
+          potentialUptakeKgHa: Math.round(row.potentialUptakeKgHa * 10) / 10,
+        };
+      };
+      return {
+        basis: 'advisory-projection' as const,
+        settlementInput: false as const,
+        soilNitrogenLbPerAcre:
+          Math.round(
+            kilogramsPerHectareToPoundsPerAcre(field.soil.nitrogenKgHa) * 10,
+          ) / 10,
+        soilPhosphorusLbPerAcre:
+          Math.round(
+            kilogramsPerHectareToPoundsPerAcre(field.soil.phosphorusKgHa) * 10,
+          ) / 10,
+        soilPotassiumLbPerAcre:
+          Math.round(
+            kilogramsPerHectareToPoundsPerAcre(field.soil.potassiumKgHa) * 10,
+          ) / 10,
+        soilPh: Math.round(field.soil.ph * 100) / 100,
+        limeNeutralPh: LIME_NEUTRAL_PH,
+        phOptimalBand: { min: PH_OPTIMAL_BAND.min, max: PH_OPTIMAL_BAND.max },
+        sufficiency:
+          profile === null
+            ? null
+            : {
+                nitrogen: sufficiencyRow('nitrogen'),
+                phosphorus: sufficiencyRow('phosphorus'),
+                potassium: sufficiencyRow('potassium'),
+                limitingNutrient: profile.limitingNutrient,
+                nutrientQuality:
+                  Math.round(profile.nutrientQuality * 1000) / 1000,
+                phQuality: Math.round(profile.phQuality * 1000) / 1000,
+                relativeThermalTime:
+                  Math.round(profile.relativeThermalTime * 1000) / 1000,
+              },
+        mrtn:
+          mrtn === null
+            ? null
+            : {
+                previousCropId: mrtn.previousCropId,
+                minimumRateLbNPerAcre: mrtn.minimumRateLbNPerAcre,
+                maximumRateLbNPerAcre: mrtn.maximumRateLbNPerAcre,
+                mrtnRateLbNPerAcre: mrtn.mrtnRateLbNPerAcre,
+                source: mrtn.source,
+                edition: mrtn.edition,
+              },
+        credits: {
+          residueLbPerAcre:
+            Math.round(residueCredits.residueLbNPerAcre * 10) / 10,
+          coverLbPerAcre: Math.round(residueCredits.coverLbNPerAcre * 10) / 10,
+          legumeLbPerAcre: Math.round(legumeLbPerAcre * 10) / 10,
+          organicMatterLbPerAcre: Math.round(organicMatterLbPerAcre * 10) / 10,
+          totalLbPerAcre:
+            Math.round(
+              (residueCredits.totalLbNPerAcre +
+                legumeLbPerAcre +
+                organicMatterLbPerAcre) *
+                10,
+            ) / 10,
+        },
+      };
+    })(),
+    // Amendment drawer slice: one row per dated application with the
+    // catalog profile, authored duration and remaining days, plus the field
+    // caps the drawer and the compare picker read. `untilDay` is a capped
+    // day-of-year stamp, so the duration comes from the authored
+    // `durationDays` (legacy records fall back to the stamped window).
+    amendmentProfile: (() => {
+      const records = field.amendments ?? [];
+      const now = state.clock.yearIndex * 365 + state.clock.day;
+      const rows = records.map((record) => {
+        const profile = AMENDMENT_PROFILES[record.amendmentId as AmendmentId];
+        const durationDays = amendmentDurationDays(record);
+        const startOrdinal = record.appliedYearIndex * 365 + record.appliedDay;
+        const elapsedDays = Math.max(
+          0,
+          Math.min(durationDays, now - startOrdinal),
+        );
+        return {
+          id: record.id,
+          amendmentId: record.amendmentId,
+          ...(profile === undefined
+            ? {}
+            : {
+                name: profile.name,
+                uptakeFactor: profile.uptakeFactor,
+                waterHoldingUplift: profile.waterHoldingUplift,
+                nitrogenCreditKgHa: profile.nitrogenCreditKgHa,
+              }),
+          appliedYearIndex: record.appliedYearIndex,
+          appliedDay: record.appliedDay,
+          durationDays,
+          elapsedDays,
+          remainingDays: Math.max(0, durationDays - elapsedDays),
+          active: isActiveAmendment(record, state.clock),
+          ...(record.overApplicationPenaltyCents === undefined
+            ? {}
+            : {
+                overApplicationPenaltyCents:
+                  record.overApplicationPenaltyCents,
+              }),
+        };
+      });
+      return {
+        records: rows,
+        slotsUsed: records.length,
+        slotsCap: MAX_AMENDMENTS_PER_FIELD,
+        uptakeFactor: amendmentUptakeFactor(field, state.clock),
+        uptakeCap: MAX_AMENDMENT_UPTAKE_FACTOR,
+        waterFactor: amendmentWaterFactor(field, state.clock),
+        nitrogenCreditKgHa: amendmentNitrogenCredit(field, state.clock),
+        maxActivePerId: MAX_ACTIVE_AMENDMENTS_PER_ID,
+        penaltyCentsPerAcre:
+          AMENDMENT_OVER_APPLICATION_PENALTY_CENTS_PER_ACRE,
+        profiles: Object.values(AMENDMENT_PROFILES).map((profile) => ({
+          id: profile.id,
+          name: profile.name,
+          costCentsPerAcre: profile.costCentsPerAcre,
+          uptakeFactor: profile.uptakeFactor,
+          waterHoldingUplift: profile.waterHoldingUplift,
+          nitrogenCreditKgHa: profile.nitrogenCreditKgHa,
+          persistenceDays: profile.persistenceDays,
+        })),
+      };
+    })(),
     waterBudget: {
       rightsMl: rights.reduce((sum, right) => sum + right.annualLimitMl, 0),
       usedMl: rights.reduce((sum, right) => sum + right.usedMl, 0),
@@ -3315,6 +3684,41 @@ export function fieldDecisionProjection(
       // recommended and what one ML costs before committing cash.
       droughtSeverity,
       sources: sourceViews,
+      // Settled events this crop year on this field: the only place the recap
+      // and the pass receipt may read water, energy and cost from.
+      irrigation: (() => {
+        const events = (state.water?.irrigationEvents ?? []).filter(
+          (event) =>
+            event.yearIndex === state.clock.yearIndex &&
+            event.fieldId === field.id,
+        );
+        const round3 = (value: number): number =>
+          Math.round(value * 1000) / 1000;
+        const last = events.at(-1);
+        return {
+          events: events.length,
+          volumeMl: round3(
+            events.reduce((sum, event) => sum + event.volumeMl, 0),
+          ),
+          energyKwh: round3(
+            events.reduce((sum, event) => sum + event.energyKwh, 0),
+          ),
+          costCents: events.reduce((sum, event) => sum + event.costCents, 0),
+          ...(last === undefined
+            ? {}
+            : {
+                last: {
+                  day: last.day,
+                  volumeMl: round3(last.volumeMl),
+                  energyKwh: round3(last.energyKwh),
+                  costCents: last.costCents,
+                  ...(last.wastedWaterMm === undefined
+                    ? {}
+                    : { wastedWaterMm: round3(last.wastedWaterMm) }),
+                },
+              }),
+        };
+      })(),
       enablingTool: 'buy_water_right',
     },
     // Water service readout (P-05-3): one block built from the same right,
@@ -3460,6 +3864,7 @@ export function fieldDecisionProjection(
               horizonYears: block.horizonYears,
               bearsWithinHorizon: block.bearsWithinHorizon,
               cropLoadPct: block.cropLoadPct,
+              targetCropLoadPct: block.targetCropLoadPct,
               lastPruneYearIndex: block.lastPruneYearIndex,
               lastThinYearIndex: block.lastThinYearIndex,
               enablingTool: block.nextTool,
@@ -3612,6 +4017,83 @@ export function fieldDecisionProjection(
   };
 }
 
+/**
+ * The herd's recorded ration as the nightly pass sees it: completeness from
+ * the persisted feed-lot components, the acidosis switch clock and feed cover.
+ * Absent until a ration is fed, so an unmanaged herd publishes no card.
+ */
+function herdRationProjection(
+  herd: FarmState['livestock'][number],
+  state: FarmState,
+  feedDaysRemaining: number,
+) {
+  const feedLot = herd.feedLot;
+  if (feedLot === undefined) return undefined;
+  // Same call as the nightly husbandry authority so the card cannot disagree
+  // with the output and health penalty the herd actually pays.
+  const completeness = evaluateRation(
+    herd.speciesId,
+    feedLot.components ?? [],
+    herd.daysSinceBirth,
+  );
+  const clockOrdinal =
+    state.clock.yearIndex * DAYS_PER_CROP_YEAR + state.clock.day;
+  const lastChangeOrdinal =
+    feedLot.lastRationChangeYearIndex === undefined ||
+    feedLot.lastRationChangeDay === undefined
+      ? null
+      : feedLot.lastRationChangeYearIndex * DAYS_PER_CROP_YEAR +
+        feedLot.lastRationChangeDay;
+  const switchPenalty =
+    lastChangeOrdinal === null
+      ? undefined
+      : (() => {
+          const penalty = rationSwitchPenalty({
+            lastChangeOrdinal,
+            clockOrdinal,
+          });
+          const elapsed = Math.max(0, clockOrdinal - lastChangeOrdinal);
+          const endsOrdinal = lastChangeOrdinal + RATION_TRANSITION_DAYS;
+          return {
+            active: penalty.active,
+            daysOnRation: elapsed,
+            daysLeft: Math.max(0, RATION_TRANSITION_DAYS - elapsed),
+            endsYearIndex: Math.floor((endsOrdinal - 1) / DAYS_PER_CROP_YEAR),
+            endsDay: ((endsOrdinal - 1) % DAYS_PER_CROP_YEAR) + 1,
+            healthPenaltyPerDay: penalty.healthPenaltyPerDay,
+          };
+        })();
+  const feedValueCentsPerKg =
+    (herd.feedReserveKg ?? 0) > 0
+      ? Math.round(
+          (herd.feedReserveValueCents ?? 0) / (herd.feedReserveKg ?? 1),
+        )
+      : NOMINAL_FEED_VALUE_CENTS_PER_KG;
+  return {
+    ...(feedLot.rationId === undefined ? {} : { rationId: feedLot.rationId }),
+    ...(feedLot.phase === undefined ? {} : { phase: feedLot.phase }),
+    components: (feedLot.components ?? []).slice(0, 8),
+    missing: [...completeness.missing],
+    complete: completeness.complete,
+    completeness: completeness.completeness,
+    substituteOnly: completeness.substituteOnly,
+    outputMultiplier: completeness.outputMultiplier,
+    ...(completeness.code === undefined ? {} : { code: completeness.code }),
+    ...(completeness.forbidden === undefined
+      ? {}
+      : { forbidden: [...completeness.forbidden] }),
+    ...(feedLot.rationOutputDebitPct === undefined
+      ? {}
+      : { rationOutputDebitPct: feedLot.rationOutputDebitPct }),
+    ...(feedLot.bunkCmPerHead === undefined
+      ? {}
+      : { bunkCmPerHead: feedLot.bunkCmPerHead }),
+    feedDaysRemaining,
+    feedValueCentsPerKg,
+    ...(switchPenalty === undefined ? {} : { switchPenalty }),
+  };
+}
+
 export function herdDecisionProjection(
   herd: FarmState['livestock'][number],
   state: FarmState,
@@ -3640,16 +4122,50 @@ export function herdDecisionProjection(
   );
   const copper = assessCopperRisk({
     speciesId: herd.speciesId,
-    productId: 'mineral-mix',
+    productId: herd.minerals?.lastProductId ?? 'mineral-mix',
     quantityKg: herd.minerals?.inventoryKg ?? 0,
     head: herd.head,
   });
+  const copperTolerance = copperSpeciesTolerance(herd.speciesId);
+  const mineral = mineralStatus(herd, clock);
+  const saleGate = saleGateForHerd(herd, herd.treatments ?? [], clock.ticks);
+  const withdrawalUntil = clockAtTick(
+    clock.ticks + saleGate.withdrawalTicksRemaining,
+  );
+  const copperCause =
+    (herd.treatments ?? []).some((treatment) =>
+      treatment.product.startsWith(COPPER_DISEASE_ID),
+    ) ||
+    (herd.individuals ?? []).some(
+      (animal) => animal.diseaseId === COPPER_DISEASE_ID,
+    );
+  const copperMarginMgPerHead =
+    copperTolerance.toxicMgPerHead === null
+      ? null
+      : Math.round(
+          Math.max(0, copperTolerance.toxicMgPerHead - copper.doseMgPerHead) *
+            100,
+        ) / 100;
+  const ration = herdRationProjection(herd, state, reserve.feedDaysRemaining);
   return {
     welfare: {
       score: welfare.score,
       band: welfareBand(welfare.score),
       premiumMultiplier: welfarePremiumMultiplier(welfare.score),
       eligible: welfare.meetsMinimumStandard,
+      // Component scores come from the one welfare report, so the herd tile
+      // can show why a band is low instead of only the band.
+      components: {
+        space: welfare.spaceScore,
+        housing: welfare.housingScore,
+        health: welfare.healthScore,
+        bedding: welfare.beddingScore,
+        scc: welfare.sccScore,
+        care: welfare.careScore,
+        procedure: welfare.procedureScore,
+        facility: welfare.facilityScore,
+      },
+      issues: welfare.issues.slice(0, 12),
     },
     genetics: {
       activeRecords: genetics.active,
@@ -3666,6 +4182,7 @@ export function herdDecisionProjection(
         Math.round(reserve.frozenWaterFraction * 1000) / 1000,
       readyForMarket: cohort?.readyForMarket ?? null,
     },
+    ...(ration === undefined ? {} : { ration }),
     /** Daily enterprise flow from the one published reference helper. */
     dailyOutput: enterpriseDailyOutput(herd.speciesId, herd.head),
     dailyOutputBasis: 'catalogue-reference',
@@ -3700,6 +4217,36 @@ export function herdDecisionProjection(
     mineral: {
       deficiencyFlags: [...(herd.minerals?.deficiencyFlags ?? [])],
       copperBand: copper.band,
+      copper: {
+        speciesId: copperTolerance.speciesId,
+        sensitive: copperTolerance.sensitive,
+        toxicMgPerHead: copperTolerance.toxicMgPerHead,
+        copperMgPerKg: COPPER_MG_PER_KG_CATTLE_MINERAL,
+        mineralInventoryKg: mineral.inventoryKg,
+        dailyNeedKg: mineral.dailyNeedKg,
+        doseMgPerHead: copper.doseMgPerHead,
+        severityPct: Math.round(copper.severity * 100),
+        marginMgPerHead: copperMarginMgPerHead,
+        recommendedProductId: copper.recommendedProductId,
+        provisional: copper.provisional,
+        note: copper.doseMgPerHead > 0 ? copper.note : copperTolerance.note,
+        withdrawal: {
+          active: saleGate.withdrawalTicksRemaining > 0,
+          copperCause,
+          ticksRemaining: saleGate.withdrawalTicksRemaining,
+          daysRemaining: withdrawalDaysRemaining(
+            saleGate.withdrawalTicksRemaining,
+          ),
+          untilYearIndex: withdrawalUntil.yearIndex,
+          untilDay: withdrawalUntil.day,
+        },
+        saleGate: {
+          allowed: saleGate.allowed,
+          code: saleGate.code,
+          attributionCapped: herd.copperAttributionCapped === true,
+          attributionCapHead: COPPER_DOSING_PER_HEAD_CAP,
+        },
+      },
     },
     withdrawal: {
       ticksRemaining: withdrawalTicks,

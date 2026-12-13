@@ -3,6 +3,7 @@ import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
+import { fieldDecisionProjection } from '../../../src/farmbench/engine/observe-alerts.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import {
   amendmentNitrogenCredit,
@@ -10,6 +11,8 @@ import {
   amendmentWaterFactor,
   applySoilAmendment,
   isAmendmentId,
+  MAX_ACTIVE_AMENDMENTS_PER_ID,
+  MAX_AMENDMENT_UPTAKE_FACTOR,
   MAX_AMENDMENTS_PER_FIELD,
 } from '../../../src/farmbench/engine/soil-amendments.ts';
 import type { FieldState } from '../../../src/farmbench/engine/state/field-state.ts';
@@ -106,6 +109,30 @@ describe('soil amendments and biologicals', () => {
       ),
     };
     expect(() => assertStateInvariants(invalid)).toThrow();
+  });
+
+  test('field projection publishes the drawer slice with caps and duration', () => {
+    const state = amended('compost');
+    const field = state.fields.find((item) => item.id === FIELD);
+    if (field === undefined) throw new TypeError('no field');
+    const slice = fieldDecisionProjection(field, state).amendmentProfile;
+    expect(slice.slotsUsed).toBe(1);
+    expect(slice.slotsCap).toBe(MAX_AMENDMENTS_PER_FIELD);
+    expect(slice.uptakeFactor).toBeGreaterThan(1);
+    expect(slice.uptakeCap).toBe(MAX_AMENDMENT_UPTAKE_FACTOR);
+    expect(slice.nitrogenCreditKgHa).toBe(18);
+    expect(slice.maxActivePerId).toBe(MAX_ACTIVE_AMENDMENTS_PER_ID);
+    expect(slice.profiles.map((profile) => profile.id)).toContain('compost');
+    const [row] = slice.records;
+    expect(row).toMatchObject({
+      amendmentId: 'compost',
+      name: 'Finished compost',
+      active: true,
+      durationDays: 365,
+      elapsedDays: 0,
+      remainingDays: 365,
+      nitrogenCreditKgHa: 18,
+    });
   });
 
   test('records are capped and tools are reachable', async () => {

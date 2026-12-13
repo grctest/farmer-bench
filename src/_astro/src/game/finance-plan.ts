@@ -801,3 +801,219 @@ export function financeCalendar(
       tone: bucket.tone,
     }));
 }
+
+/** Term-loan id prefix the engine uses for emergency micro draws. */
+export const EMERGENCY_MICRO_LOAN_PREFIX = 'EMERG-MICRO-';
+
+/** One outstanding emergency micro-loan with its due and charge dates. */
+export interface EmergencyLoanRow {
+  readonly id: string;
+  readonly principalCents?: number;
+  readonly balanceCents?: number;
+  readonly accruedChargeCents?: number;
+  readonly dueYearIndex?: number;
+  readonly dueDay?: number;
+  readonly nextChargeYearIndex?: number;
+  readonly nextChargeDay?: number;
+  readonly defaulted: boolean;
+}
+
+/** Emergency micro-credit terms and loans from the finance desk slice. */
+export interface EmergencyCredit {
+  readonly capCents?: number;
+  /** Charge for one period, in percent (8 means 8% per period). */
+  readonly periodRatePct?: number;
+  readonly periodDays?: number;
+  /** Annual equivalent published by the engine, never recomputed here. */
+  readonly annualEquivalentPct?: number;
+  readonly distressReason?: string;
+  readonly loans: readonly EmergencyLoanRow[];
+  readonly defaultReceipt?: {
+    readonly loanId: string;
+    readonly outstandingCents?: number;
+    readonly lenderStanding?: number;
+    readonly creditRating?: string;
+  };
+}
+
+const MAX_EMERGENCY_LOANS = 4;
+
+function finiteNumber(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value)
+    ? value
+    : undefined;
+}
+
+function emergencyLoanRow(loan: Record<string, unknown>): EmergencyLoanRow {
+  const principalCents = finiteNumber(loan['principalCents']);
+  const balanceCents = finiteNumber(loan['balanceCents']);
+  const accruedChargeCents = finiteNumber(loan['accruedChargeCents']);
+  const dueYearIndex = finiteNumber(loan['dueYearIndex']);
+  const dueDay = finiteNumber(loan['dueDay']);
+  const nextChargeYearIndex = finiteNumber(loan['nextChargeYearIndex']);
+  const nextChargeDay = finiteNumber(loan['nextChargeDay']);
+  return {
+    id: String(loan['id']),
+    ...(principalCents === undefined ? {} : { principalCents }),
+    ...(balanceCents === undefined ? {} : { balanceCents }),
+    ...(accruedChargeCents === undefined ? {} : { accruedChargeCents }),
+    ...(dueYearIndex === undefined ? {} : { dueYearIndex }),
+    ...(dueDay === undefined ? {} : { dueDay }),
+    ...(nextChargeYearIndex === undefined ? {} : { nextChargeYearIndex }),
+    ...(nextChargeDay === undefined ? {} : { nextChargeDay }),
+    defaulted: loan['defaulted'] === true,
+  };
+}
+
+/**
+ * Reads the emergency micro-credit slice the observation publishes. Every
+ * figure is passed through as reported; the period rate is only rescaled from
+ * its published fraction to percent, and the annual equivalent is never
+ * derived because the engine owns that number.
+ */
+export function emergencyCredit(finance: unknown): EmergencyCredit {
+  const slice = asRecord(asRecord(finance)['emergencyLoan']);
+  const rawPeriod = finiteNumber(slice['periodRatePct']);
+  const periodRatePct =
+    rawPeriod === undefined
+      ? undefined
+      : round1(rawPeriod <= 1 ? rawPeriod * 100 : rawPeriod);
+  const loans = (Array.isArray(slice['openLoans']) ? slice['openLoans'] : [])
+    .map(asRecord)
+    .filter((loan) => typeof loan['id'] === 'string')
+    .slice(0, MAX_EMERGENCY_LOANS)
+    .map(emergencyLoanRow);
+  const distressReason = slice['distressReason'];
+  const receipt = asRecord(slice['defaultReceipt']);
+  const loanId = receipt['loanId'];
+  const capCents = finiteNumber(slice['capCents']);
+  const periodDays = finiteNumber(slice['periodDays']);
+  const annualEquivalentPct = finiteNumber(slice['annualEquivalentPct']);
+  return {
+    ...(capCents === undefined ? {} : { capCents }),
+    ...(periodRatePct === undefined ? {} : { periodRatePct }),
+    ...(periodDays === undefined ? {} : { periodDays }),
+    ...(annualEquivalentPct === undefined ? {} : { annualEquivalentPct }),
+    ...(typeof distressReason === 'string' ? { distressReason } : {}),
+    loans,
+    ...(typeof loanId !== 'string'
+      ? {}
+      : {
+          defaultReceipt: {
+            loanId,
+            ...(finiteNumber(receipt['outstandingCents']) === undefined
+              ? {}
+              : {
+                  outstandingCents: finiteNumber(receipt['outstandingCents']),
+                }),
+            ...(finiteNumber(receipt['lenderStanding']) === undefined
+              ? {}
+              : { lenderStanding: finiteNumber(receipt['lenderStanding']) }),
+            ...(typeof receipt['creditRating'] === 'string'
+              ? { creditRating: receipt['creditRating'] }
+              : {}),
+          },
+        }),
+  };
+}
+
+/** How urgent an obligation row is, from its published days-until. */
+export type ObligationSeverity =
+  | 'overdue'
+  | 'critical'
+  | 'soon'
+  | 'later'
+  | 'undated';
+
+/** One deadline row with its inline verb resolved from the action board. */
+export interface ObligationRow {
+  readonly id: string;
+  readonly kind: string;
+  readonly daysUntil?: number;
+  readonly dueDay?: number;
+  readonly dueYearIndex?: number;
+  readonly amountCents?: number;
+  readonly enablingTool?: string;
+  readonly actionId?: string;
+  readonly actionLabel?: string;
+  readonly actionAvailable: boolean;
+  readonly severity: ObligationSeverity;
+}
+
+const OBLIGATION_ORDER: Readonly<Record<ObligationSeverity, number>> = {
+  overdue: 0,
+  critical: 1,
+  soon: 2,
+  later: 3,
+  undated: 4,
+};
+
+function obligationSeverity(days: number | undefined): ObligationSeverity {
+  if (days === undefined) return 'undated';
+  if (days < 0) return 'overdue';
+  if (days <= 3) return 'critical';
+  if (days <= 7) return 'soon';
+  return 'later';
+}
+
+/**
+ * Turns the shared deadline projection into obligation rows: severity from
+ * the engine's own days-until, and the inline verb matched by tool name so a
+ * row can open the action that clears it. Nothing is reconstructed when a
+ * field is absent; an undated row sorts last rather than pretending to be due.
+ */
+export function obligationRows(
+  deadlines: readonly unknown[],
+  actions: readonly {
+    readonly id: string;
+    readonly label: string;
+    readonly toolName: string;
+    readonly available: boolean;
+  }[] = [],
+): ObligationRow[] {
+  const rows = deadlines.map((raw, index): ObligationRow => {
+    const deadline = asRecord(raw);
+    const days = finiteNumber(deadline['daysUntil']);
+    const tool =
+      typeof deadline['enablingTool'] === 'string'
+        ? deadline['enablingTool']
+        : undefined;
+    const action =
+      tool === undefined
+        ? undefined
+        : (actions.find(
+            (entry) => entry.toolName === tool && entry.available,
+          ) ?? actions.find((entry) => entry.toolName === tool));
+    return {
+      id:
+        typeof deadline['id'] === 'string'
+          ? deadline['id']
+          : `deadline-${index}`,
+      kind:
+        typeof deadline['kind'] === 'string' ? deadline['kind'] : 'deadline',
+      ...(days === undefined ? {} : { daysUntil: days }),
+      ...(finiteNumber(deadline['dueDay']) === undefined
+        ? {}
+        : { dueDay: finiteNumber(deadline['dueDay']) }),
+      ...(finiteNumber(deadline['dueYearIndex']) === undefined
+        ? {}
+        : { dueYearIndex: finiteNumber(deadline['dueYearIndex']) }),
+      ...(finiteNumber(deadline['amountCents']) === undefined
+        ? {}
+        : { amountCents: finiteNumber(deadline['amountCents']) }),
+      ...(tool === undefined ? {} : { enablingTool: tool }),
+      ...(action === undefined
+        ? {}
+        : { actionId: action.id, actionLabel: action.label }),
+      actionAvailable: action?.available === true,
+      severity: obligationSeverity(days),
+    };
+  });
+  return rows.sort(
+    (left, right) =>
+      OBLIGATION_ORDER[left.severity] - OBLIGATION_ORDER[right.severity] ||
+      (left.daysUntil ?? Number.MAX_SAFE_INTEGER) -
+        (right.daysUntil ?? Number.MAX_SAFE_INTEGER) ||
+      left.id.localeCompare(right.id),
+  );
+}

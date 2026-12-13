@@ -103,6 +103,28 @@ describe('farm board', () => {
     expect(button?.className).toContain('ring-2');
   });
 
+  test('exposes the apiary from the farmstead map with hive counts', () => {
+    const window = render({
+      fields: [],
+      herds: [],
+      buildings: [],
+      apiary: { hives: 3, inBloom: 1, needsAttention: 2 },
+      selection: undefined,
+      onSelect: () => undefined,
+      onOpenApiary: () => undefined,
+    });
+    const text = window.document.body.textContent ?? '';
+    expect(text).toContain('3 hives');
+    expect(text).toContain('1 in bloom');
+    expect(text).toContain('2 need attention');
+    const button = [...window.document.querySelectorAll('button')].find(
+      (entry) => (entry.textContent ?? '').includes('Apiary'),
+    );
+    expect(button?.getAttribute('aria-label')).toContain('3 hives');
+    expect(button?.getAttribute('aria-label')).toContain('1 in bloom');
+    expect(button?.getAttribute('aria-label')).toContain('2 need attention');
+  });
+
   test('keeps every herd field consumers already use and adds the richer ones', () => {
     const view = buildFarmView(
       farmContext({
@@ -184,5 +206,43 @@ describe('farm board', () => {
       capacity: 80,
       condition: 73,
     });
+  });
+});
+
+describe('field risk on the farm view', () => {
+  test('projects pest pressure and resistance onto the field tile', () => {
+    const view = buildFarmView(
+      farmContext({
+        fields: [
+          {
+            fieldId: 'F-1',
+            acres: 40,
+            pestPressure: {
+              profileId: 'corn_rootworm',
+              profileName: 'Corn rootworm',
+              kind: 'insect',
+              pressure: 0.3,
+              actionThreshold: 0.2,
+            },
+            sprayResistance: { sameModeResistance: 0.12 },
+          },
+        ],
+      }),
+    );
+    const risk = view?.fields[0]?.risk ?? [];
+    expect(risk.map((chip) => chip.id)).toEqual([
+      'pest-pressure',
+      'spray-resistance',
+    ]);
+    expect(risk[0]?.value).toContain('above threshold');
+    expect(risk[0]?.authority).toBe('advisory');
+    expect(risk[1]?.authority).toBe('persisted');
+  });
+
+  test('leaves risk absent on a clean field', () => {
+    const view = buildFarmView(
+      farmContext({ fields: [{ fieldId: 'F-1', acres: 10 }] }),
+    );
+    expect(view?.fields[0]?.risk).toBeUndefined();
   });
 });

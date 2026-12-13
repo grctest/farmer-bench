@@ -34,8 +34,8 @@ interface BenchJson {
   readonly budgetsMet?: { readonly realismMet?: boolean };
   readonly seed?: string;
   readonly fullYear?: {
-    readonly tick?: { readonly p95?: number };
-    readonly gridNightClose?: { readonly p95?: number };
+    readonly tick?: { readonly p50?: number; readonly p95?: number };
+    readonly gridNightClose?: { readonly p50?: number; readonly p95?: number };
   };
 }
 
@@ -106,24 +106,33 @@ if (raw.fullYear !== undefined) {
     const comparisons = [
       {
         label: 'tick',
-        measured: raw.fullYear.tick?.p95,
+        unit: 'ms/tick',
+        measured: raw.fullYear.tick,
         base: baseline.fullYear?.tickP95Ms,
       },
       {
         label: 'grid night-close',
-        measured: raw.fullYear.gridNightClose?.p95,
+        unit: 'ms/night-close',
+        measured: raw.fullYear.gridNightClose,
         base: baseline.fullYear?.gridNightCloseP95Ms,
       },
     ];
-    for (const { label, measured, base } of comparisons) {
-      if (measured === undefined || base === undefined) {
+    for (const { label, unit, measured, base } of comparisons) {
+      const p95 = measured?.p95;
+      if (p95 === undefined || base === undefined) {
         failures.push(`full-year ${label}: missing p95 (measured or baseline)`);
         continue;
       }
       const limit = base * P95_REGRESSION_MULTIPLIER;
-      if (!(measured <= limit)) {
+      const delta = p95 - base;
+      const within = p95 <= limit;
+      const p50 = measured?.p50;
+      console.log(
+        `full-year ${label}: p50=${p50 === undefined ? 'n/a' : `${p50.toFixed(3)}${unit}`} p95=${p95.toFixed(3)}${unit} baseline=${base.toFixed(3)}${unit} delta=${delta >= 0 ? '+' : ''}${delta.toFixed(3)}${unit} limit=${limit.toFixed(3)}${unit} ${within ? 'PASS' : 'FAIL'}`,
+      );
+      if (!within) {
         failures.push(
-          `full-year ${label} p95 ${measured.toFixed(3)}ms exceeds baseline x${P95_REGRESSION_MULTIPLIER} (${limit.toFixed(3)}ms)`,
+          `full-year ${label} p95 ${p95.toFixed(3)}ms exceeds baseline x${P95_REGRESSION_MULTIPLIER} (${limit.toFixed(3)}ms)`,
         );
       }
     }

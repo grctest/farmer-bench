@@ -4,15 +4,31 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { Progress } from '@/components/ui/progress';
+import type { PastureDeskView } from '@/game/desk-views';
 import { asRecord, summaryOf } from '@/game/format.ts';
 import { liveMetricsFor } from '@/game/record-context';
-import { money, titleCase } from '@/lib/format';
+import { money, simDate, titleCase } from '@/lib/format';
 import type { DeskProps } from './desk-types';
 import { ProgramApplicationWizard } from './program-application-wizard';
 import { ProgramRecordSections } from './programs-desk';
 
 const CERT_KIND =
-  /certif|audit|organic|welfare|grass|pollinator|csa|inspection/i;
+  /certif|audit|organic|welfare|grass|pollinator|csa|inspection|complian|ecosystem/i;
+
+/**
+ * Certification applications flatten to kind `application`, so match them by
+ * their certification reference instead of dropping the hub's main records.
+ */
+function isCertificationRecord(record: EntityRecordView): boolean {
+  if (CERT_KIND.test(record.kind)) return true;
+  if (!/application/i.test(record.kind)) return false;
+  const fields = record.fields ?? {};
+  return (
+    Object.keys(fields).some((key) => /certif/i.test(key)) ||
+    (record.links ?? []).some((link) => /^cert/i.test(link))
+  );
+}
 const CERT_TOOL = /certif|audit|organic|verify|inspect|program/i;
 const CERT_DUTY =
   /certif|audit|organic|welfare|grass|pollinator|csa|inspect|premium|transition/i;
@@ -83,6 +99,60 @@ function deadlineNote(value: unknown): string {
   return parts.join(' · ');
 }
 
+interface CredentialRow {
+  readonly id: string;
+  readonly program: string;
+  readonly status: string;
+  readonly premiumPct?: number;
+  readonly feeCentsPerAcre?: number;
+  readonly recordCount?: number;
+  readonly expectedRecords?: number;
+  readonly auditChancePct?: number;
+  readonly transitionYears?: number;
+}
+
+/** Certification rows from the bounded credentials slice, when published. */
+function credentialRows(value: unknown): CredentialRow[] {
+  const credentials = asRecord(value);
+  const rows = Array.isArray(credentials['certifications'])
+    ? credentials['certifications']
+    : [];
+  return rows.map((entry) => asRecord(entry)).flatMap((record) => {
+    const program = record['name'] ?? record['certificationId'];
+    if (typeof program !== 'string') return [];
+    const id =
+      typeof record['id'] === 'string' ? record['id'] : program;
+    const number = (key: string): number | undefined =>
+      typeof record[key] === 'number' ? record[key] : undefined;
+    return [
+      {
+        id,
+        program,
+        status:
+          typeof record['status'] === 'string' ? record['status'] : 'unknown',
+        ...(number('premiumPct') === undefined
+          ? {}
+          : { premiumPct: number('premiumPct') }),
+        ...(number('feeCentsPerAcre') === undefined
+          ? {}
+          : { feeCentsPerAcre: number('feeCentsPerAcre') }),
+        ...(number('recordCount') === undefined
+          ? {}
+          : { recordCount: number('recordCount') }),
+        ...(number('expectedRecords') === undefined
+          ? {}
+          : { expectedRecords: number('expectedRecords') }),
+        ...(number('auditChancePct') === undefined
+          ? {}
+          : { auditChancePct: number('auditChancePct') }),
+        ...(number('transitionYears') === undefined
+          ? {}
+          : { transitionYears: number('transitionYears') }),
+      },
+    ];
+  });
+}
+
 function prefillFor(
   action: DeskProps['actions'][number],
   record: EntityRecordView | undefined,
@@ -114,18 +184,658 @@ function FieldList({ entries }: { entries: readonly Fact[] }) {
   );
 }
 
+interface WelfareHerdRow {
+  readonly herdId: string;
+  readonly speciesId: string;
+  readonly score: number;
+  readonly band: string;
+  readonly meetsStandard: boolean;
+  readonly issues: readonly string[];
+}
+
+interface WelfareProgramRow {
+  readonly id: string;
+  readonly name: string;
+  readonly status: string;
+  readonly premiumPct?: number;
+  readonly feeCentsPerAcre?: number;
+  readonly auditChancePct?: number;
+  readonly annualRecordRequirement?: number;
+  readonly transitionYears?: number;
+  readonly premiumCarryoverOnly: boolean;
+  readonly activationNote?: string;
+  readonly productIds: readonly string[];
+  readonly processorOutlets: readonly string[];
+  readonly recordsComplete: boolean;
+  readonly recordCount?: number;
+  readonly expectedRecords?: number;
+  readonly herds: readonly WelfareHerdRow[];
+}
+
+function textList(value: unknown): string[] {
+  return Array.isArray(value)
+    ? value.filter((entry): entry is string => typeof entry === 'string')
+    : [];
+}
+
+/** Welfare certification card from the published observation projection. */
+function welfareProgram(value: unknown): WelfareProgramRow | undefined {
+  const observation = asRecord(value);
+  const raw = asRecord(observation['welfareCertification']);
+  const id = raw['certificationId'];
+  const name = raw['name'];
+  if (typeof id !== 'string' || typeof name !== 'string') return undefined;
+  const number = (key: string): number | undefined =>
+    typeof raw[key] === 'number' ? raw[key] : undefined;
+  const herds = Array.isArray(raw['herds'])
+    ? raw['herds'].flatMap((entry) => {
+        const herd = asRecord(entry);
+        const herdId = herd['herdId'];
+        const score = herd['score'];
+        if (typeof herdId !== 'string' || typeof score !== 'number') return [];
+        return [
+          {
+            herdId,
+            speciesId:
+              typeof herd['speciesId'] === 'string'
+                ? herd['speciesId']
+                : 'animal',
+            score,
+            band: typeof herd['band'] === 'string' ? herd['band'] : 'unknown',
+            meetsStandard: herd['meetsStandard'] === true,
+            issues: textList(herd['issues']),
+          },
+        ];
+      })
+    : [];
+  const processorOutlets = Array.isArray(raw['processorOutlets'])
+    ? raw['processorOutlets'].flatMap((entry) => {
+        const processor = asRecord(entry);
+        const label = processor['name'] ?? processor['id'];
+        return typeof label === 'string' ? [label] : [];
+      })
+    : [];
+  return {
+    id,
+    name,
+    status: typeof raw['status'] === 'string' ? raw['status'] : 'unknown',
+    ...(number('premiumPct') === undefined
+      ? {}
+      : { premiumPct: number('premiumPct') }),
+    ...(number('feeCentsPerAcre') === undefined
+      ? {}
+      : { feeCentsPerAcre: number('feeCentsPerAcre') }),
+    ...(number('auditChancePct') === undefined
+      ? {}
+      : { auditChancePct: number('auditChancePct') }),
+    ...(number('annualRecordRequirement') === undefined
+      ? {}
+      : { annualRecordRequirement: number('annualRecordRequirement') }),
+    ...(number('transitionYears') === undefined
+      ? {}
+      : { transitionYears: number('transitionYears') }),
+    premiumCarryoverOnly: raw['premiumCarryoverOnly'] === true,
+    ...(typeof raw['activationNote'] === 'string'
+      ? { activationNote: raw['activationNote'] }
+      : {}),
+    productIds: textList(raw['productIds']),
+    processorOutlets,
+    recordsComplete: raw['recordsComplete'] === true,
+    ...(number('recordCount') === undefined
+      ? {}
+      : { recordCount: number('recordCount') }),
+    ...(number('expectedRecords') === undefined
+      ? {}
+      : { expectedRecords: number('expectedRecords') }),
+    herds,
+  };
+}
+
+function WelfareCard({ program }: { program: WelfareProgramRow }) {
+  return (
+    <Card>
+      <CardContent className="space-y-2">
+        <CardTitle>Welfare certification</CardTitle>
+        <div className="flex flex-wrap gap-1.5">
+          <Badge
+            variant={program.status === 'certified' ? 'default' : 'outline'}
+          >
+            {titleCase(program.status.replaceAll('_', ' '))}
+          </Badge>
+          {program.premiumPct === undefined ? null : (
+            <Badge variant="secondary">{program.premiumPct}% premium</Badge>
+          )}
+          {program.feeCentsPerAcre === undefined ? null : (
+            <Badge variant="secondary">
+              {money(program.feeCentsPerAcre)}/acre
+            </Badge>
+          )}
+          {program.auditChancePct === undefined ? null : (
+            <Badge variant="outline">{program.auditChancePct}% audit</Badge>
+          )}
+          {program.annualRecordRequirement === undefined ? null : (
+            <Badge variant="outline">
+              {program.annualRecordRequirement} record/yr
+            </Badge>
+          )}
+          {program.transitionYears === undefined ? null : (
+            <Badge variant="outline">
+              {program.transitionYears === 0
+                ? 'this season'
+                : `${program.transitionYears} yr transition`}
+            </Badge>
+          )}
+        </div>
+        {program.activationNote === undefined ? null : (
+          <p className={`text-xs ${MUTED}`}>{program.activationNote}</p>
+        )}
+        {program.premiumCarryoverOnly ? (
+          <p className="text-xs text-warning">
+            Carryover only: the transition cannot finish inside this run.
+          </p>
+        ) : null}
+        <div className="text-xs">
+          <h3 className={LABEL}>Covered livestock products</h3>
+          <div className="flex flex-wrap gap-1">
+            {program.productIds.length === 0 ? (
+              <span className={MUTED}>None published.</span>
+            ) : (
+              program.productIds.map((product) => (
+                <Badge key={product} variant="outline">
+                  {product}
+                </Badge>
+              ))
+            )}
+          </div>
+        </div>
+        <p className={`text-xs ${MUTED}`}>
+          Processor outlets:{' '}
+          {program.processorOutlets.length === 0
+            ? 'none published'
+            : program.processorOutlets.join(', ')}
+        </p>
+        <p className="text-xs tabular-nums">
+          Records: {program.recordCount ?? 0}/
+          {program.expectedRecords ?? program.annualRecordRequirement ?? '?'}
+          {program.recordsComplete ? ' · complete' : ' · incomplete'}
+        </p>
+        <div>
+          <h3 className={LABEL}>Herd panel</h3>
+          {program.herds.length === 0 ? (
+            <p className={`text-xs ${MUTED}`}>No herds on the farm yet.</p>
+          ) : (
+            <ul className="space-y-1">
+              {program.herds.map((herd) => (
+                <li
+                  key={herd.herdId}
+                  className="rounded border border-border/60 px-2 py-1"
+                >
+                  <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                    <span className="font-mono">{herd.herdId}</span>
+                    <Badge variant="outline">{titleCase(herd.speciesId)}</Badge>
+                    <Badge
+                      variant={herd.meetsStandard ? 'secondary' : 'destructive'}
+                    >
+                      {titleCase(herd.band)} {herd.score}
+                    </Badge>
+                    <span className={MUTED}>
+                      {herd.meetsStandard
+                        ? 'meets welfare standard'
+                        : 'below welfare standard'}
+                    </span>
+                  </div>
+                  <Progress
+                    className="mt-1"
+                    value={herd.score}
+                    max={100}
+                    aria-label={`${herd.herdId} welfare score ${herd.score}`}
+                  />
+                  {herd.issues.length === 0 ? null : (
+                    <p className="text-[11px] text-warning">
+                      Concerns: {herd.issues.join(', ')}
+                    </p>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+interface GrassFedRecordRow {
+  readonly herdId?: string;
+  readonly fieldId?: string;
+  readonly kind: string;
+  readonly day: number;
+  readonly yearIndex: number;
+}
+
+interface GrassFedHerdRow {
+  readonly herdId: string;
+  readonly speciesId: string;
+  readonly head: number;
+  readonly housing: string;
+  readonly paddockId?: string;
+}
+
+interface GrassFedProgramRow {
+  readonly id: string;
+  readonly name: string;
+  readonly status: string;
+  readonly premiumPct?: number;
+  readonly feeCentsPerAcre?: number;
+  readonly auditChancePct?: number;
+  readonly annualRecordRequirement?: number;
+  readonly transitionYears?: number;
+  readonly premiumCarryoverOnly: boolean;
+  readonly activationNote?: string;
+  readonly productIds: readonly string[];
+  readonly recordsComplete: boolean;
+  readonly recordCount?: number;
+  readonly expectedRecords?: number;
+  readonly records: readonly GrassFedRecordRow[];
+  readonly grazingHerds: readonly GrassFedHerdRow[];
+  readonly pastureAcres?: number;
+  readonly paddockCount?: number;
+  readonly eligibilityReady?: boolean;
+  readonly eligibilityReason?: string;
+  readonly notModelled: readonly string[];
+}
+
+/** Grass-fed certification card from the published observation projection. */
+function grassFedProgram(value: unknown): GrassFedProgramRow | undefined {
+  const observation = asRecord(value);
+  const raw = asRecord(observation['grassFedCertification']);
+  const id = raw['certificationId'];
+  const name = raw['name'];
+  if (typeof id !== 'string' || typeof name !== 'string') return undefined;
+  const number = (key: string): number | undefined =>
+    typeof raw[key] === 'number' ? raw[key] : undefined;
+  const records = Array.isArray(raw['records'])
+    ? raw['records'].flatMap((entry) => {
+        const record = asRecord(entry);
+        const kind = record['kind'];
+        const day = record['day'];
+        if (typeof kind !== 'string' || typeof day !== 'number') return [];
+        return [
+          {
+            ...(typeof record['herdId'] === 'string'
+              ? { herdId: record['herdId'] }
+              : {}),
+            ...(typeof record['fieldId'] === 'string'
+              ? { fieldId: record['fieldId'] }
+              : {}),
+            kind,
+            day,
+            yearIndex:
+              typeof record['yearIndex'] === 'number' ? record['yearIndex'] : 0,
+          },
+        ];
+      })
+    : [];
+  const grazingHerds = Array.isArray(raw['grazingHerds'])
+    ? raw['grazingHerds'].flatMap((entry) => {
+        const herd = asRecord(entry);
+        const herdId = herd['herdId'];
+        if (typeof herdId !== 'string') return [];
+        return [
+          {
+            herdId,
+            speciesId:
+              typeof herd['speciesId'] === 'string'
+                ? herd['speciesId']
+                : 'animal',
+            head: typeof herd['head'] === 'number' ? herd['head'] : 0,
+            housing:
+              typeof herd['housing'] === 'string'
+                ? herd['housing']
+                : 'confined',
+            ...(typeof herd['paddockId'] === 'string'
+              ? { paddockId: herd['paddockId'] }
+              : {}),
+          },
+        ];
+      })
+    : [];
+  const pasture = asRecord(raw['pasture']);
+  const eligibility = asRecord(raw['eligibility']);
+  return {
+    id,
+    name,
+    status: typeof raw['status'] === 'string' ? raw['status'] : 'unknown',
+    ...(number('premiumPct') === undefined
+      ? {}
+      : { premiumPct: number('premiumPct') }),
+    ...(number('feeCentsPerAcre') === undefined
+      ? {}
+      : { feeCentsPerAcre: number('feeCentsPerAcre') }),
+    ...(number('auditChancePct') === undefined
+      ? {}
+      : { auditChancePct: number('auditChancePct') }),
+    ...(number('annualRecordRequirement') === undefined
+      ? {}
+      : { annualRecordRequirement: number('annualRecordRequirement') }),
+    ...(number('transitionYears') === undefined
+      ? {}
+      : { transitionYears: number('transitionYears') }),
+    premiumCarryoverOnly: raw['premiumCarryoverOnly'] === true,
+    ...(typeof raw['activationNote'] === 'string'
+      ? { activationNote: raw['activationNote'] }
+      : {}),
+    productIds: textList(raw['productIds']),
+    recordsComplete: raw['recordsComplete'] === true,
+    ...(number('recordCount') === undefined
+      ? {}
+      : { recordCount: number('recordCount') }),
+    ...(number('expectedRecords') === undefined
+      ? {}
+      : { expectedRecords: number('expectedRecords') }),
+    records,
+    grazingHerds,
+    ...(typeof pasture['pastureAcres'] === 'number'
+      ? { pastureAcres: pasture['pastureAcres'] }
+      : {}),
+    ...(typeof pasture['paddockCount'] === 'number'
+      ? { paddockCount: pasture['paddockCount'] }
+      : {}),
+    ...(typeof eligibility['ready'] === 'boolean'
+      ? { eligibilityReady: eligibility['ready'] }
+      : {}),
+    ...(typeof eligibility['reason'] === 'string'
+      ? { eligibilityReason: eligibility['reason'] }
+      : {}),
+    notModelled: textList(raw['notModelled']),
+  };
+}
+
+function rotationText(
+  rotation: PastureDeskView['paddocks'][number]['rotation'],
+): string {
+  if (rotation.ok) return 'ready to graze';
+  if (rotation.restDaysShort > 0) {
+    return `${rotation.code.replaceAll('_', ' ').toLowerCase()} · ${rotation.restDaysShort} rest days short`;
+  }
+  return rotation.code.replaceAll('_', ' ').toLowerCase();
+}
+
+function GrassFedCard({
+  program,
+  pasture,
+  actions,
+  onOpenAction,
+  onOpenDesk,
+}: {
+  program: GrassFedProgramRow;
+  pasture: PastureDeskView | undefined;
+  actions: DeskProps['actions'];
+  onOpenAction: DeskProps['onOpenAction'];
+  onOpenDesk?: DeskProps['onOpenDesk'];
+}) {
+  const managePasture = actions.find(
+    (action) => action.toolName === 'manage_pasture',
+  );
+  const byKind = new Map<string, number>();
+  for (const record of program.records) {
+    byKind.set(record.kind, (byKind.get(record.kind) ?? 0) + 1);
+  }
+  return (
+    <Card>
+      <CardContent className="space-y-2">
+        <CardTitle>Grass-fed certification</CardTitle>
+        <div className="flex flex-wrap gap-1.5">
+          <Badge
+            variant={program.status === 'certified' ? 'default' : 'outline'}
+          >
+            {titleCase(program.status.replaceAll('_', ' '))}
+          </Badge>
+          {program.premiumPct === undefined ? null : (
+            <Badge variant="secondary">{program.premiumPct}% premium</Badge>
+          )}
+          {program.feeCentsPerAcre === undefined ? null : (
+            <Badge variant="secondary">
+              {money(program.feeCentsPerAcre)}/acre
+            </Badge>
+          )}
+          {program.auditChancePct === undefined ? null : (
+            <Badge variant="outline">{program.auditChancePct}% audit</Badge>
+          )}
+          {program.annualRecordRequirement === undefined ? null : (
+            <Badge variant="outline">
+              {program.annualRecordRequirement} record/yr
+            </Badge>
+          )}
+          {program.transitionYears === undefined ? null : (
+            <Badge variant="outline">
+              {program.transitionYears === 0
+                ? 'this season'
+                : `${program.transitionYears} yr transition`}
+            </Badge>
+          )}
+        </div>
+        <p className={`text-xs ${MUTED}`}>
+          {program.eligibilityReady === true
+            ? 'Enrolment: eligible from pasture or forage evidence.'
+            : `Enrolment: ${program.eligibilityReason ?? 'not eligible yet'}.`}
+        </p>
+        {program.activationNote === undefined ? null : (
+          <p className={`text-xs ${MUTED}`}>{program.activationNote}</p>
+        )}
+        {program.premiumCarryoverOnly ? (
+          <p className="text-xs text-warning">
+            Carryover only: the transition cannot finish inside this run.
+          </p>
+        ) : null}
+        <div className="text-xs">
+          <h3 className={LABEL}>Covered livestock products</h3>
+          <div className="flex flex-wrap gap-1">
+            {program.productIds.length === 0 ? (
+              <span className={MUTED}>None published.</span>
+            ) : (
+              program.productIds.map((product) => (
+                <Badge key={product} variant="outline">
+                  {product}
+                </Badge>
+              ))
+            )}
+          </div>
+        </div>
+        <p className="text-xs tabular-nums">
+          Records: {program.recordCount ?? 0}/
+          {program.expectedRecords ?? program.annualRecordRequirement ?? '?'}
+          {program.recordsComplete ? ' · complete' : ' · incomplete'}
+        </p>
+        {program.records.length === 0 ? (
+          <p className={`text-xs ${MUTED}`}>
+            No grazing records filed yet. File a dated record against completed
+            herd work to keep the claim audit-ready.
+          </p>
+        ) : (
+          <div className="text-xs">
+            <h3 className={LABEL}>Grazing log</h3>
+            <table className="w-full tabular-nums">
+              <caption className="pb-1 text-left text-[10px] uppercase tracking-wide text-muted-foreground">
+                Dated certification records, most recent last.
+              </caption>
+              <thead>
+                <tr className="border-b text-left text-muted-foreground">
+                  <th scope="col" className="py-1 font-medium">
+                    Date
+                  </th>
+                  <th scope="col" className="py-1 font-medium">
+                    Kind
+                  </th>
+                  <th scope="col" className="py-1 font-medium">
+                    Herd
+                  </th>
+                  <th scope="col" className="py-1 font-medium">
+                    Field
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {program.records.map((record, index) => (
+                  <tr
+                    key={`${record.kind}-${record.day}-${index}`}
+                    className="border-b border-border/50"
+                  >
+                    <td className="py-1">
+                      {simDate(record.day, record.yearIndex)}
+                    </td>
+                    <td className="py-1">{titleCase(record.kind)}</td>
+                    <td className="py-1 font-mono">{record.herdId ?? '—'}</td>
+                    <td className="py-1 font-mono">{record.fieldId ?? '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <p className={`pt-1 ${MUTED}`}>
+              Summary: {program.records.length} record
+              {program.records.length === 1 ? '' : 's'} ·{' '}
+              {[...byKind.entries()]
+                .map(([kind, count]) => `${titleCase(kind)} ${count}`)
+                .join(' · ')}
+            </p>
+          </div>
+        )}
+        <div className="text-xs">
+          <h3 className={LABEL}>Pasture</h3>
+          {pasture === undefined ? (
+            <p className={MUTED}>
+              {program.pastureAcres === undefined &&
+              program.paddockCount === undefined
+                ? 'No pasture on the farm yet. Lease grazing acres and assign them in the Animals desk.'
+                : `Pasture: ${program.paddockCount ?? 0} paddock${(program.paddockCount ?? 0) === 1 ? '' : 's'} · ${program.pastureAcres ?? 0} acres. The full rotation board is in the Animals desk.`}
+            </p>
+          ) : (
+            <div className="space-y-1">
+              <p className="tabular-nums">
+                {pasture.paddocks.length} paddock
+                {pasture.paddocks.length === 1 ? '' : 's'} ·{' '}
+                {pasture.pastureAcres} acres · {pasture.stocking.length} herd
+                {pasture.stocking.length === 1 ? '' : 's'} stocked
+              </p>
+              {pasture.paddocks.length === 0 ? (
+                <p className={MUTED}>No paddocks established yet.</p>
+              ) : (
+                <table className="w-full tabular-nums">
+                  <thead>
+                    <tr className="border-b text-left text-muted-foreground">
+                      <th scope="col" className="py-1 font-medium">
+                        Paddock
+                      </th>
+                      <th scope="col" className="py-1 font-medium">
+                        Herd
+                      </th>
+                      <th scope="col" className="py-1 text-right font-medium">
+                        Rest
+                      </th>
+                      <th scope="col" className="py-1 text-right font-medium">
+                        Residual
+                      </th>
+                      <th scope="col" className="py-1 font-medium">
+                        Rotation
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {pasture.paddocks.slice(0, 8).map((paddock) => (
+                      <tr
+                        key={paddock.paddockId}
+                        className="border-b border-border/50"
+                      >
+                        <th
+                          scope="row"
+                          className="py-1 text-left font-mono font-normal"
+                        >
+                          {paddock.paddockId}
+                        </th>
+                        <td className="py-1 font-mono">
+                          {paddock.herdId ?? '—'}
+                        </td>
+                        <td className="py-1 text-right">
+                          {paddock.restDays}/{paddock.restDaysRequired} d
+                        </td>
+                        <td className="py-1 text-right">
+                          {paddock.residualCm === null
+                            ? '—'
+                            : `${paddock.residualCm} cm`}
+                        </td>
+                        <td className="py-1">
+                          {rotationText(paddock.rotation)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+              {pasture.paddocks.length > 8 ? (
+                <p className={MUTED}>
+                  Showing the first 8 paddocks; the rest are on the pasture
+                  board.
+                </p>
+              ) : null}
+              {program.grazingHerds.length === 0 ? null : (
+                <p className={MUTED}>
+                  Grazing herds:{' '}
+                  {program.grazingHerds
+                    .map(
+                      (herd) =>
+                        `${herd.herdId} (${titleCase(herd.speciesId)}, ${herd.head} head, ${herd.housing}${herd.paddockId === undefined ? '' : ` on ${herd.paddockId}`})`,
+                    )
+                    .join(' · ')}
+                </p>
+              )}
+            </div>
+          )}
+          <div className="flex flex-wrap gap-1 pt-1">
+            {onOpenDesk === undefined ? null : (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => onOpenDesk('animals')}
+              >
+                Open pasture board
+              </Button>
+            )}
+            {managePasture === undefined ? null : (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={!managePasture.available}
+                title={managePasture.reason ?? managePasture.description}
+                onClick={() => onOpenAction(managePasture.id, {})}
+              >
+                Manage pasture
+              </Button>
+            )}
+          </div>
+        </div>
+        {program.notModelled.length === 0 ? null : (
+          <ul className={`space-y-0.5 text-[11px] ${MUTED}`}>
+            {program.notModelled.map((note) => (
+              <li key={note}>Not modelled: {note}</li>
+            ))}
+          </ul>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
 export function CertificationDesk({
   context,
   actions,
   onOpenAction,
+  onOpenDesk,
 }: DeskProps) {
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<EntityRecordView | undefined>();
   const [wizardOpen, setWizardOpen] = useState(false);
 
-  const certRecords = context.records.filter((record) =>
-    CERT_KIND.test(record.kind),
-  );
+  const certRecords = context.records.filter(isCertificationRecord);
   const certDeadlines = context.deadlines.filter((entry) =>
     CERT_DUTY.test(dutyText(entry)),
   );
@@ -137,6 +847,10 @@ export function CertificationDesk({
     `Premiums tracked: ${certRecords.filter((record) => Object.keys(record.fields ?? {}).some((key) => /premium/i.test(key))).length}`,
     `Records: ${certRecords.length}`,
   ];
+  const credentials = credentialRows(context.desks?.sales?.credentials);
+  const welfare = welfareProgram(context.observation);
+  const grassFed = grassFedProgram(context.observation);
+  const pasture = context.desks?.pasture;
 
   const needle = query.trim().toLowerCase();
   const grouped = new Map<string, EntityRecordView[]>();
@@ -203,6 +917,99 @@ export function CertificationDesk({
         ))}
       </header>
 
+      <Card>
+        <CardContent className="space-y-2">
+          <CardTitle>Certification programs</CardTitle>
+          {credentials.length === 0 ? (
+            <p className={`text-sm ${MUTED}`}>
+              No certification programs published for this session.
+            </p>
+          ) : (
+            <div className="overflow-auto">
+              <table className="w-full text-xs tabular-nums">
+                <caption className="pb-1 text-left text-[10px] uppercase tracking-wide text-muted-foreground">
+                  Premium, fee and audit chance come from the certification
+                  catalog; a missing cell is not published.
+                </caption>
+                <thead>
+                  <tr className="border-b text-left text-muted-foreground">
+                    <th scope="col" className="py-1 font-medium">
+                      Program
+                    </th>
+                    <th scope="col" className="py-1 font-medium">
+                      Status
+                    </th>
+                    <th scope="col" className="py-1 text-right font-medium">
+                      Premium
+                    </th>
+                    <th scope="col" className="py-1 text-right font-medium">
+                      Fee / acre
+                    </th>
+                    <th scope="col" className="py-1 text-right font-medium">
+                      Records
+                    </th>
+                    <th scope="col" className="py-1 text-right font-medium">
+                      Audit chance
+                    </th>
+                    <th scope="col" className="py-1 text-right font-medium">
+                      Transition
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {credentials.map((row) => (
+                    <tr key={row.id} className="border-b border-border/50">
+                      <th scope="row" className="py-1 text-left font-normal">
+                        {row.program}
+                      </th>
+                      <td className="py-1">{row.status}</td>
+                      <td className="py-1 text-right">
+                        {row.premiumPct === undefined
+                          ? 'not published'
+                          : `${row.premiumPct}%`}
+                      </td>
+                      <td className="py-1 text-right">
+                        {row.feeCentsPerAcre === undefined
+                          ? 'not published'
+                          : `${row.feeCentsPerAcre}¢`}
+                      </td>
+                      <td className="py-1 text-right">
+                        {row.recordCount === undefined
+                          ? 'not published'
+                          : `${row.recordCount}/${row.expectedRecords ?? '?'}`}
+                      </td>
+                      <td className="py-1 text-right">
+                        {row.auditChancePct === undefined
+                          ? 'not published'
+                          : `${row.auditChancePct}%`}
+                      </td>
+                      <td className="py-1 text-right">
+                        {row.transitionYears === undefined
+                          ? 'not published'
+                          : row.transitionYears === 0
+                            ? 'this season'
+                            : `${row.transitionYears} yr`}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      {welfare === undefined ? null : <WelfareCard program={welfare} />}
+      {grassFed === undefined ? null : (
+        <GrassFedCard
+          program={grassFed}
+          pasture={pasture}
+          actions={actions}
+          onOpenAction={onOpenAction}
+          {...(onOpenDesk === undefined ? {} : { onOpenDesk })}
+        />
+      )}
+
       <div className="grid gap-4 lg:grid-cols-2">
         <Card>
           <CardContent className="space-y-2">
@@ -227,8 +1034,12 @@ export function CertificationDesk({
                     <ul className="space-y-0.5">
                       {entries.map((record) => {
                         const rowFacts = Object.entries(record.fields ?? {})
-                          .filter(([key]) => /status|scope|premium/i.test(key))
-                          .slice(0, 3) as [string, Scalar][];
+                          .filter(([key]) =>
+                            /status|scope|premium|certif|acres|fee|record/i.test(
+                              key,
+                            ),
+                          )
+                          .slice(0, 4) as [string, Scalar][];
                         return (
                           <li key={`${record.kind}:${record.id}`}>
                             <button

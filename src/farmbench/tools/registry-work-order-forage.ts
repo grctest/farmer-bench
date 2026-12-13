@@ -14,6 +14,7 @@ import {
   forageFor,
   isForageCropId,
   isForageStorageId,
+  projectForageWindrows,
   setForageBudget,
   testForageLot,
 } from '../engine/forage.ts';
@@ -264,7 +265,7 @@ export const forageToolEntries: readonly OrderedToolDefinition[] = [
               (field) => field.status !== 'baled',
             );
             const seed = context?.seed ?? 'farmbench';
-            const forecast = [0, 1, 2].map((offset) =>
+            const forecast = [0, 1, 2, 3, 4, 5, 6].map((offset) =>
               dailyWeather(seed, state.clock.day + offset),
             );
             const cutWindow =
@@ -273,32 +274,21 @@ export const forageToolEntries: readonly OrderedToolDefinition[] = [
               state,
               code: 'OK' as const,
               data: {
-                windrows: (current?.fields ?? []).map((field) => {
-                  const profile = FORAGE_CROPS[field.cropId];
-                  const [bandMin, bandMax] = profile.safeMoistureBandPct;
-                  const moistureBandReason =
-                    field.moisturePct > bandMax
-                      ? `above the ${bandMin}-${bandMax}% safe band; keep curing`
-                      : field.moisturePct < bandMin
-                        ? `below the ${bandMin}-${bandMax}% safe band; over-dry`
-                        : `inside the ${bandMin}-${bandMax}% safe band`;
-                  return {
-                    fieldId: field.fieldId,
-                    cropId: field.cropId,
-                    moisturePct: field.moisturePct,
-                    qualityPct: field.qualityPct,
-                    rainHits: field.rainHits,
-                    status: field.status,
-                    targetMoisturePct: profile.targetMoisturePct,
-                    safeMoistureBandPct: [...profile.safeMoistureBandPct],
-                    cutMoistureBandPct: [...profile.cutMoistureBandPct],
-                    moistureBandReason,
-                    cureAdvice:
-                      field.status === 'ready'
-                        ? `ready to bale at ${field.moisturePct}% (safe band ${bandMin}-${bandMax}%)`
-                        : `cure to ${bandMin}-${bandMax}% (${moistureBandReason}); rain raises moisture and lowers quality`,
-                  };
-                }),
+                windrows: projectForageWindrows(
+                  current?.fields ?? [],
+                  forecast,
+                  state.clock.yearIndex * 365 + state.clock.day,
+                ).map((windrow) => ({
+                  ...windrow,
+                  safeMoistureBandPct: [
+                    windrow.safeMoistureMinPct,
+                    windrow.safeMoistureMaxPct,
+                  ],
+                  cutMoistureBandPct: [
+                    windrow.cutMoistureMinPct,
+                    windrow.cutMoistureMaxPct,
+                  ],
+                })),
                 lots: (current?.lots ?? []).map((lot) => ({
                   id: lot.id,
                   cropId: lot.cropId,

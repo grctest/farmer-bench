@@ -78,6 +78,17 @@ describe('lot quality', () => {
     expect(labels).toEqual(['Base price', 'Net quote']);
   });
 
+  test('names flower detail as not published instead of inventing it', () => {
+    const lines = lotQuality({
+      ...lot,
+      cropId: 'sunflower_flowers',
+      unit: 'bunch',
+    });
+    const line = lines.find((entry) => entry.label === 'Flower detail');
+    expect(line?.value).toBe('not published');
+    expect(line?.reason).toContain('vase life');
+  });
+
   test('warns about bin mixing only when dockage is positive', () => {
     expect(mixingWarning(lot)).toContain('Bin mixing dockage 2%');
     expect(mixingWarning({ ...lot, binMixingDockagePct: 0 })).toBeUndefined();
@@ -99,6 +110,19 @@ describe('inspection gauges', () => {
     expect(byLabel.get('Mycotoxin index')?.scale).toBe('index scale');
     expect(byLabel.get('Dockage')?.value).toBe(3);
     expect(byLabel.get('Dockage')?.max).toBe(10);
+  });
+
+  test('scales test weight to the catalog typical for the crop', () => {
+    const gauges = inspectionGauges({
+      ...lot,
+      cropId: 'oats',
+      testWeightLbPerBu: 32,
+      typicalTestWeightLbPerBu: 32,
+    });
+    const gauge = gauges.find((entry) => entry.label === 'Test weight');
+    expect(gauge?.max).toBe(32);
+    expect(gauge?.tone).toBe('success');
+    expect(gauge?.scale).toBe('catalog typical');
   });
 
   test('shows wet holding only when a limit is present', () => {
@@ -297,6 +321,35 @@ describe('storageGuidance', () => {
     expect(guidance.drying).toContain('shelf life');
     expect(guidance.risks.join(' ')).toContain('18 °C');
     expect(guidance.risks.join(' ')).toContain('vase life');
+  });
+
+  test('classifies produce and warns below the 10 °C chilling floor', () => {
+    const pumpkin = { lotId: 'LOT-P', productId: 'pumpkin', unit: 'lb' };
+    const cool = storageGuidance({ ...pumpkin, holdingTempC: 12 });
+    expect(cool.className).toBe('produce');
+    expect(cool.drying).toContain('No grain drying');
+    expect(cool.drying).toContain('10-13 °C');
+    expect(cool.drying).toContain('70-75%');
+    expect(cool.risks).toEqual([]);
+
+    const chilled = storageGuidance({ ...pumpkin, holdingTempC: 6 });
+    expect(chilled.risks.join(' ')).toContain('chilling');
+    expect(chilled.risks.join(' ')).toContain('10 °C');
+    expect(chilled.actionHint).toContain('7-14 day');
+  });
+
+  test('treats pumpkin moisture as fruit water in the lot passport', () => {
+    const passport = storageLotPassport({
+      lotId: 'LOT-P',
+      productId: 'pumpkin',
+      moisturePct: 87,
+      holdingTempC: 8,
+    });
+    expect(passport.rows).toEqual(
+      expect.arrayContaining([{ label: 'Moisture', value: '87% fruit water' }]),
+    );
+    expect(passport.flags.join(' ')).not.toContain('Moisture above');
+    expect(passport.flags.join(' ')).toContain('chills');
   });
 
   test('classifies livestock products and keeps the cold chain', () => {

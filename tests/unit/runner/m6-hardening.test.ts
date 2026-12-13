@@ -23,7 +23,7 @@ describe('failure lockout', () => {
     expect(session.roundsUsed).toBe(3);
   });
 
-  test('a reused call id with different arguments is not a stale envelope', async () => {
+  test('a reused call id with different arguments is refused as a conflict', async () => {
     const run = await createRun({ seed: 'idempotency-key-test' });
     const session = createSession(run);
     const first = await invokeTool(session, 'get_observation', {}, 'shared-id');
@@ -34,8 +34,19 @@ describe('failure lockout', () => {
       'shared-id',
     );
     expect(first.code).toBe('OK');
-    expect(second.code).toBe('OK');
-    expect(second.data).not.toHaveProperty('tool');
+    expect(second.code).toBe('VALIDATION_ERROR');
+    expect(second.dedupe).toBe('conflict');
+    const conflict = second.data as {
+      reason?: string;
+      originalFingerprint?: string;
+      newFingerprint?: string;
+    };
+    expect(conflict.reason).toBe('CALL_ID_CONFLICT');
+    expect(conflict.originalFingerprint).toBeString();
+    expect(conflict.newFingerprint).toBeString();
+    expect(conflict.originalFingerprint).not.toBe(conflict.newFingerprint);
+    // The refused call neither ran nor charged another round.
+    expect(session.roundsUsed).toBe(1);
   });
 });
 
@@ -236,6 +247,8 @@ describe('reflection and day end', () => {
     const replay = await invokeBatch(session, [call]);
 
     expect(first[0]?.stateHash).toBe(replay[0]?.stateHash);
+    expect(first[0]?.dedupe).toBe('fresh');
+    expect(replay[0]?.dedupe).toBe('cached');
     expect(session.roundsUsed).toBe(1);
   });
 });

@@ -3,7 +3,10 @@ import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../src/farmbench/catalog/loader.ts';
 import { activeBeneficialReleaseView } from '../../src/farmbench/engine/beneficials.ts';
 import { buildObservation } from '../../src/farmbench/engine/observe.ts';
-import { buildObservationContext } from '../../src/farmbench/engine/observe-views.ts';
+import {
+  buildObservationContext,
+  herdDetailView,
+} from '../../src/farmbench/engine/observe-views.ts';
 import { buildStartingState } from '../../src/farmbench/engine/scenario.ts';
 import type { FarmState } from '../../src/farmbench/engine/state/types.ts';
 import { weatherForRunDay } from '../../src/farmbench/engine/weather.ts';
@@ -289,5 +292,63 @@ describe('crossfix credential and postharvest hints', () => {
         String(item.message).includes('graded lot L-1'),
     );
     expect(alert?.enablingTool).toBe('sell_direct');
+  });
+});
+
+describe('herd detail projection completeness', () => {
+  test('publishes egg-lay, flock, standstill, mineral, nutrition and treatment clocks', () => {
+    const detail = herdDetailView({
+      id: 'H-1',
+      speciesId: 'layer',
+      head: 60,
+      eggLay: {
+        uncollectedEggs: 12,
+        layingHead: 50,
+        layMultiplier: 0.9,
+        enablingTool: 'perform_species_chore action=collect_eggs',
+        enablingId: 'collect_eggs',
+        data: { choreId: 'collect_eggs', action: 'collect_eggs' },
+      },
+      flock: {
+        registered: true,
+        photoperiodHours: 14,
+        daysToMolt: 5,
+        moltRecoveryRemaining: 0,
+        enablingTool: 'manage_poultry action=status',
+      },
+      standstill: { daysRemaining: 3, quarantined: false },
+      mineral: { deficiencyFlags: ['copper'], copperBand: 'low' },
+      nutrition: {
+        conditionScore: 3,
+        feedDaysRemaining: 4,
+        waterDaysRemaining: 2,
+        frozenWaterFraction: 0,
+        readyForMarket: null,
+      },
+      withdrawalClocks: [
+        {
+          treatmentId: 'T-1',
+          product: 'Penicillin',
+          startedTick: 1,
+          withdrawalUntilTick: 9,
+          ticksRemaining: 8,
+          daysRemaining: 2,
+        },
+      ],
+      poultryBatches: [],
+    });
+    expect(detail.eggLay?.layingHead).toBe(50);
+    expect(detail.flock?.photoperiodHours).toBe(14);
+    expect(detail.standstill?.daysRemaining).toBe(3);
+    expect(detail.mineral?.copperBand).toBe('low');
+    expect(detail.nutrition?.feedDaysRemaining).toBe(4);
+    expect(detail.withdrawalClocks?.[0]?.product).toBe('Penicillin');
+  });
+
+  test('absent source fields stay absent in the detail', () => {
+    const detail = herdDetailView({ id: 'H-2', speciesId: 'sheep', head: 10 });
+    expect(detail.eggLay).toBeUndefined();
+    expect(detail.flock).toBeUndefined();
+    expect(detail.withdrawalClocks).toBeUndefined();
   });
 });

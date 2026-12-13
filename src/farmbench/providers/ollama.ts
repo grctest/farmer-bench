@@ -1,5 +1,6 @@
 /** Adapts the Ollama client to the benchmark's agent-provider request contract. */
 import { Ollama } from 'ollama';
+import { requestMessages, toOllamaMessages } from './messages.ts';
 import { withProviderTimeout } from './transport.ts';
 import {
   classifyProviderError,
@@ -10,7 +11,7 @@ import {
   type ProviderPreflight,
   type ProviderRequest,
   type ProviderResponse,
-  promptFingerprint,
+  requestFingerprint,
   splitUsage,
 } from './types.ts';
 
@@ -77,7 +78,7 @@ export class OllamaProvider implements ProviderAdapter {
     try {
       const pending = this.client.chat({
         model: request.model,
-        messages: [{ role: 'user', content: request.prompt }],
+        messages: toOllamaMessages(requestMessages(request)),
         stream: false,
         signal,
         ...(request.tools !== undefined && request.tools.length > 0
@@ -131,7 +132,7 @@ export class OllamaProvider implements ProviderAdapter {
         toolCalls: normalizeToolCalls(
           message['tool_calls'] ?? message['toolCalls'],
         ),
-        promptFingerprint: promptFingerprint(request.prompt),
+        promptFingerprint: requestFingerprint(request),
       };
     } catch (error) {
       if (error instanceof ProviderError) throw error;

@@ -6,6 +6,7 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card';
+import { speciesModule } from '@/game/herd-plan';
 import { money, titleCase } from '@/lib/format';
 
 function asRecord(value: unknown): Record<string, unknown> {
@@ -56,8 +57,8 @@ function animalRows(herds: readonly unknown[]): HoldingRow[] {
   return [...totals.entries()]
     .sort(([left], [right]) => left.localeCompare(right))
     .map(([species, head]) => ({
-      label: titleCase(species),
-      detail: `${head} head`,
+      label: speciesModule(species).label,
+      detail: `${titleCase(species)} · ${head} head`,
     }));
 }
 
@@ -139,6 +140,11 @@ function inventoryRows(inventory: readonly unknown[]): HoldingRow[] {
 
 const SHORTCUTS = {
   animals: ['manage_livestock', 'buy_livestock', 'get_herd_status'],
+  processing: [
+    'process_value_added_batch',
+    'build_processing_line',
+    'get_value_added_status',
+  ],
   equipment: ['repair_machine', 'buy_machine', 'sell_machine'],
   workers: ['manage_workforce', 'hire_worker', 'train_worker'],
   buildings: ['build_structure', 'repair_structure'],
@@ -262,6 +268,11 @@ export function HoldingsCard({
   const workers = workerRows(context.workers);
   const buildings = buildingRows(context.housings);
   const inventory = inventoryRows(context.inventory);
+  const processing = (context.desks?.valueAdded?.lines ?? []).map((line) => ({
+    id: line.id,
+    label: line.label,
+    detail: `${line.usedTodayKg} / ${line.capacityKgPerDay} kg today`,
+  }));
   return (
     <Card>
       <CardHeader>
@@ -311,6 +322,14 @@ export function HoldingsCard({
           kind="housing"
           selectedId={selection?.kind === 'housing' ? selection.id : undefined}
           onSelect={onSelect}
+        />
+        <HoldingSection
+          title="Processing lines"
+          subtitle={`${processing.length} of ${context.desks?.valueAdded?.maxLines ?? 0}`}
+          items={processing}
+          empty="No processing lines built."
+          tools={shortcuts(context.tools, SHORTCUTS.processing)}
+          onUseTool={onUseTool}
         />
         <HoldingSection
           title="Inventory"

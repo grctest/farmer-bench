@@ -1,0 +1,173 @@
+import { describe, expect, test } from 'bun:test';
+import { Window } from 'happy-dom';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import type { MemoryDeskView, TurnContext } from '../src/api/types.ts';
+import { InfoDesk } from '../src/components/game/info-desk.tsx';
+
+type Tab = 'inbox' | 'notebook' | 'sources' | 'skill' | 'settings';
+
+function render(
+  defaultTab: Tab,
+  alerts: readonly unknown[] = [],
+  memory?: MemoryDeskView,
+): string {
+  const context = {
+    session: { day: 3 },
+    records: [
+      {
+        kind: 'sensor',
+        id: 'S-1',
+        fields: { units: 'mm', lastReading: 12 },
+      },
+      {
+        kind: 'advice',
+        id: 'A-1',
+        fields: { topic: 'spray window', value: 4, confidence: 'medium' },
+      },
+    ],
+    fields: [],
+    alerts,
+    deadlines: [],
+    desks: {
+      information: {
+        subscriptionIds: [],
+        coveredSourceIds: [],
+        noiseMultiplier: 1,
+        adviceSources: [],
+        adviceReads: [
+          {
+            id: 'READ-1',
+            sourceId: 'agronomist',
+            topic: 'spray window',
+            ageDays: 2,
+            expiresAt: { yearIndex: 0, day: 9 },
+            lagDays: 1,
+            accuracy: 0.7,
+            bias: 0.1,
+            confidence: { accuracy: 0.7, bias: 0.1, label: 'medium' },
+          },
+        ],
+        pendingAdvice: [],
+        enablingTool: 'get_advice',
+      },
+      marketReport: {},
+      ...(memory === undefined ? {} : { memory }),
+    },
+  } as unknown as TurnContext;
+  const window = new Window();
+  window.document.body.innerHTML = renderToStaticMarkup(
+    createElement(InfoDesk, {
+      context,
+      actions: [],
+      onOpenAction: () => undefined,
+      detail: undefined,
+      defaultTab,
+    }),
+  );
+  return window.document.body.textContent ?? '';
+}
+
+describe('info desk workbench', () => {
+  test('inbox is the default and keeps advice age and confidence', () => {
+    const text = render('inbox');
+    expect(text).toContain('Inbox');
+    expect(text).toContain('Advice inbox');
+    expect(text).toContain('Advice reads');
+    expect(text).toContain('2d old');
+    expect(text).toContain('medium confidence');
+    expect(text).not.toContain('undefined');
+  });
+
+  test('consult reply card keeps the specialist, fee, reply day and conflict', () => {
+    const text = render('inbox', [
+      {
+        id: 'consult:C-1:advice',
+        specialistId: 'agronomist',
+        specialistLabel: 'Crop consultant',
+        topic: 'crop',
+        replyState: 'ready',
+        arrivalDay: 5,
+        briefQuality: 7,
+        conflictOfInterest: true,
+        costCents: 15000,
+        confidence: 0.86,
+        suggestion: 'investigate',
+        enablingTool: 'scout_field',
+      },
+    ]);
+    expect(text).toContain('Crop consultant');
+    expect(text).toContain('reply in 2 days (day 5)');
+    expect(text).toContain('$150.00 charged at request');
+    expect(text).toContain('86%');
+    expect(text).toContain('Conflict disclosed');
+    expect(text).toContain('advice or procedure: not published');
+    expect(text).toContain('Second opinion');
+    expect(text).toContain('Next: scout_field');
+    expect(text).not.toContain('undefined');
+  });
+
+  test('sources tab keeps the sensor and subscription shelves', () => {
+    const text = render('sources');
+    expect(text).toContain('My sensors');
+    expect(text).toContain('Subscription shelf');
+    expect(text).toContain('Source catalog');
+    expect(text).toContain('Coverage matrix');
+    expect(text).not.toContain('undefined');
+  });
+
+  test('skill tab keeps forecasts and trials', () => {
+    const text = render('skill');
+    expect(text).toContain('Reports, forecasts & trials');
+    expect(text).toContain('Forecast-skill audit');
+    expect(text).toContain('Strip-trial results');
+    expect(text).not.toContain('undefined');
+  });
+
+  test('notebook tab renders the memory desk with overflow and archive', () => {
+    const text = render('notebook', [], {
+      sections: [
+        {
+          section: 'plans',
+          entryCount: 1,
+          entryIds: ['plan-1'],
+          legacyChars: 0,
+          archivedCount: 1,
+          latestStamp: { yearIndex: 0, day: 4 },
+        },
+      ],
+      archive: [
+        {
+          section: 'plans',
+          entryId: 'plan-1',
+          value: { what: 'spray field 2' },
+          reason: 'overwritten',
+          stamp: { yearIndex: 0, day: 4 },
+          truncated: false,
+        },
+      ],
+      archiveNextCursor: null,
+      archiveTotal: 1,
+      archiveOverflowCount: 3,
+      scratchpad: '',
+      scratchpadChars: 0,
+      enablingTool: 'get_memory',
+      updateTool: 'update_memory',
+    });
+    expect(text).toContain('Farm notebook');
+    expect(text).toContain('Archive browser');
+    expect(text).toContain('Archive overflow');
+    expect(text).toContain('3 oldest entries were dropped');
+    expect(text).toContain('Scratchpad');
+    expect(text).toContain('spray field 2');
+    expect(text).not.toContain('undefined');
+  });
+
+  test('settings tab keeps record search and details', () => {
+    const text = render('settings');
+    expect(text).toContain('Information records');
+    expect(text).toContain('Record details');
+    expect(text).toContain('Desk settings');
+    expect(text).not.toContain('undefined');
+  });
+});

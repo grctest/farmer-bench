@@ -11,9 +11,11 @@ import {
   competitorRows,
   relativeNav,
 } from '@/game/competitor-plan';
+import { bandFor } from '@/game/counterparty-plan';
 import { asRecord } from '@/game/format';
 import { liveMetricsFor, type RecordMetric } from '@/game/record-context';
 import { money, titleCase } from '@/lib/format';
+import { BuyerCard, receivablesByBuyer } from './buyer-card';
 import { CounterpartyPanel } from './counterparty-panel';
 import type { DeskProps } from './desk-types';
 
@@ -28,7 +30,6 @@ const RELATIONS =
 const QUICK = /neighbour|community|coop|reputation|donat|standing/i;
 const STANDING = /standing|reputation|score|trust|relationship/i;
 const LOW = 35;
-const BANDS = ['Hostile', 'Strained', 'Neutral', 'Friendly', 'Ally'] as const;
 const RISKS = ['critical', 'high', 'medium', 'low', 'low'] as const;
 const MUTED = 'text-muted-foreground';
 const HEADING =
@@ -124,7 +125,7 @@ const hints = (record: EntityRecordView): readonly string[] => {
   const standingHint =
     score === undefined
       ? ''
-      : `Standing: ${BANDS[rankOf(score)]} at ${score}/100. ${outlook(score)}`;
+      : `Standing: ${titleCase(bandFor(score))} at ${score}/100. ${outlook(score)}`;
   const complaintHint =
     complaints === undefined
       ? ''
@@ -277,6 +278,10 @@ export function NeighboursDesk({ context, actions, onOpenAction }: DeskProps) {
         : [],
     ),
   );
+  const elevator = context.desks?.sales?.elevator;
+  const ownerUnits = elevator?.bookedUnitsByOwner ?? [];
+  const buyers = context.desks?.sales?.buyerStanding?.counterparties ?? [];
+  const buyerReceivables = receivablesByBuyer(context.desks?.sales?.contracts);
   const basis = basisPanel(context.records);
   const community = asRecord(context.desks?.community);
   const reputationEntries = scalars(asRecord(community['reputation']))
@@ -498,7 +503,7 @@ export function NeighboursDesk({ context, actions, onOpenAction }: DeskProps) {
                           Record
                         </th>
                         <th scope="col" className="py-1 font-medium">
-                          Holder
+                          Rotation holder
                         </th>
                         <th scope="col" className="py-1 text-right font-medium">
                           Day
@@ -508,6 +513,12 @@ export function NeighboursDesk({ context, actions, onOpenAction }: DeskProps) {
                         </th>
                         <th scope="col" className="py-1 text-right font-medium">
                           Booked
+                        </th>
+                        <th scope="col" className="py-1 text-right font-medium">
+                          Your bookings
+                        </th>
+                        <th scope="col" className="py-1 text-right font-medium">
+                          Your share
                         </th>
                         <th scope="col" className="py-1 text-right font-medium">
                           Available
@@ -539,6 +550,14 @@ export function NeighboursDesk({ context, actions, onOpenAction }: DeskProps) {
                             {row.booked ?? '–'}
                           </td>
                           <td className="py-1 text-right tabular-nums">
+                            {row.farmBooked ?? '–'}
+                          </td>
+                          <td className="py-1 text-right tabular-nums">
+                            {row.playerSharePct === undefined
+                              ? '–'
+                              : `${row.playerSharePct}%`}
+                          </td>
+                          <td className="py-1 text-right tabular-nums">
                             {row.available ?? '–'}
                           </td>
                           <td className="py-1 text-right tabular-nums">
@@ -550,6 +569,55 @@ export function NeighboursDesk({ context, actions, onOpenAction }: DeskProps) {
                   </table>
                 </div>
               ))}
+              {elevator === undefined ? null : ownerUnits.length === 0 ? (
+                <p className={`text-xs ${MUTED}`}>
+                  Owner breakdown not published for this session.
+                </p>
+              ) : (
+                <div>
+                  <h3 className={HEADING}>NPC elevator bookings by owner</h3>
+                  <table className="w-full text-xs">
+                    <caption className="sr-only">
+                      Pooled elevator bookings by NPC owner
+                    </caption>
+                    <thead>
+                      <tr className="border-b text-left text-muted-foreground">
+                        <th scope="col" className="py-1 font-medium">
+                          Owner
+                        </th>
+                        <th scope="col" className="py-1 text-right font-medium">
+                          Booked units
+                        </th>
+                        <th scope="col" className="py-1 text-right font-medium">
+                          Share
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {ownerUnits.map((owner) => (
+                        <tr
+                          key={owner.ownerId}
+                          className="border-t border-border/50"
+                        >
+                          <th scope="row" className="py-1 text-left font-normal">
+                            {owner.ownerId}
+                          </th>
+                          <td className="py-1 text-right tabular-nums">
+                            {owner.bookedUnits}
+                          </td>
+                          <td className="py-1 text-right tabular-nums">
+                            {owner.sharePct}%
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              <p className="text-[10px] text-muted-foreground">
+                NPC bookings are seeded and deterministic for this run; the
+                rotation holder is not the owner of every booked unit.
+              </p>
             </div>
           )}
         </Panel>
@@ -605,7 +673,11 @@ export function NeighboursDesk({ context, actions, onOpenAction }: DeskProps) {
                 <li key={`${kind}:${row.id}`}>
                   {titleCase(kind)} {row.id}
                   {row.day === undefined ? '' : ` on day ${row.day}`} has{' '}
-                  {available} left. Book early or try another outlet.
+                  {available} left.
+                  {row.owner === undefined
+                    ? ''
+                    : ` ${row.owner} holds this slot in the rotation.`}{' '}
+                  Book early or try another outlet.
                 </li>
               ))}
             </ul>
@@ -624,6 +696,29 @@ export function NeighboursDesk({ context, actions, onOpenAction }: DeskProps) {
                 </div>
               ))}
             </dl>
+          )}
+        </Panel>
+
+        <Panel title="Buyer standing">
+          {buyers.length === 0 ? (
+            <p className={`text-sm ${MUTED}`}>
+              No buyer standing reported for this run.
+            </p>
+          ) : (
+            <ul className="space-y-1">
+              {buyers.map((buyer) => {
+                const receivable = buyerReceivables.get(buyer.counterpartyId);
+                return (
+                  <BuyerCard
+                    key={buyer.counterpartyId}
+                    buyer={buyer}
+                    {...(receivable === undefined
+                      ? {}
+                      : { receivableCents: receivable })}
+                  />
+                );
+              })}
+            </ul>
           )}
         </Panel>
 

@@ -69,6 +69,17 @@
       "fee_cents_per_acre": 1500,
       "annual_record_requirement": 1,
       "crop_ids": ["corn", "oats", "barley", "sorghum", "alfalfa", "cover_mix"],
+      "product_ids": [
+        "eggs",
+        "milk",
+        "wool",
+        "pork",
+        "cull-cow",
+        "graded-carcass",
+        "spent-hens",
+        "lamb",
+        "meat-chicken"
+      ],
       "description": "Welfare standards audit for livestock products; the 8% premium is reachable in-year once welfare practice evidence is on file.",
       "provenance": { "source": "estimate", "confidence": "low" }
     },
@@ -82,7 +93,8 @@
       "fee_cents_per_acre": 1200,
       "annual_record_requirement": 1,
       "crop_ids": ["corn", "oats", "barley", "sorghum", "alfalfa", "cover_mix"],
-      "description": "Forage-only feeding records for ruminant products; the 10% grass-fed premium is reachable in-year once grazing or forage records exist.",
+      "product_ids": ["milk", "wool", "cull-cow", "lamb"],
+      "description": "Forage-based livestock claim for grazed ruminant products (milk, wool, cull cows and lambs); the 10% grass-fed premium is reachable in-year once grazing or forage records exist. Per-animal diet is not tracked, so coverage is species-level and feedlot graded carcasses are excluded.",
       "provenance": { "source": "estimate", "confidence": "low" }
     },
     {

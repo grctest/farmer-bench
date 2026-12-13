@@ -47,7 +47,9 @@ export function storageGauges(
 ): ManureStorageGauge[] {
   return records
     .filter((record) =>
-      /lagoon|pit|stockpile|storage|tank|structure/i.test(record.kind),
+      /lagoon|pit|stockpile|storage|tank|structure|manurefacility/i.test(
+        record.kind,
+      ),
     )
     .map((record) => {
       const fields = record.fields ?? {};
@@ -130,7 +132,7 @@ export function compostStatus(
     if (!/compost/i.test(record.kind)) continue;
     const fields = record.fields ?? {};
     const windrows = numberLike(fields, /windrow/i);
-    const turn = numberLike(fields, /^turn$|turn.?index|turn.?number/i);
+    const turn = numberLike(fields, /^turn$|turn.?count|turn.?index|turn.?number/i);
     const turns = numberLike(fields, /turns/i);
     const curingDays = numberLike(fields, /curing/i);
     const cap = numberLike(fields, /cap|limit/i);
@@ -149,6 +151,175 @@ export function compostStatus(
     }
   }
   return undefined;
+}
+
+export interface WindrowCard {
+  readonly id: string;
+  readonly feedstockKg?: number;
+  readonly finishedKg?: number;
+  readonly turnCount?: number;
+  readonly temperatureC?: number;
+  readonly cured: boolean;
+  readonly lastTurnDay?: number;
+  readonly daysSinceTurn?: number;
+  readonly turnDue: boolean;
+  readonly ageDays?: number;
+  readonly cureDays?: number;
+  readonly cureTargetDays: number;
+  readonly stage: 'turning' | 'curing' | 'ready';
+}
+
+/** Turns required before a windrow can cure; mirrors the engine constant. */
+export const COMPOST_TURNS_REQUIRED = 3;
+/** Minimum days between turns; mirrors the engine turn interval. */
+export const COMPOST_TURN_INTERVAL_DAYS = 7;
+/** Days a windrow cures before it is ready; mirrors the engine constant. */
+export const COMPOST_CURE_DAYS = 60;
+
+/**
+ * Windrow cards read from the walked compost records. The engine owns the
+ * records; this only groups the published fields for display. Pass the current
+ * crop-year index so an age can cross a year boundary without going negative.
+ */
+export function windrowCards(
+  records: readonly EntityRecordView[],
+  today: number,
+  todayYearIndex = 0,
+): WindrowCard[] {
+  return records
+    .filter((record) => /windrow|compost/i.test(record.kind))
+    .map((record) => {
+      const fields = record.fields ?? {};
+      const cured = fields['cured'] === true;
+      const turnCount = numberLike(fields, /^turnCount$|turn.?count/i);
+      const lastTurnDay = numberLike(fields, /lastTurnDay|last.?turn.?day/i);
+      const lastTurnYearIndex = numberLike(
+        fields,
+        /lastTurnYearIndex|last.?turn.?year/i,
+      );
+      const todayOrdinal = todayYearIndex * 365 + today;
+      const daysSinceTurn =
+        lastTurnDay === undefined
+          ? undefined
+          : Math.max(
+              0,
+              todayOrdinal - ((lastTurnYearIndex ?? todayYearIndex) * 365 + lastTurnDay),
+            );
+      const builtDay = numberLike(fields, /builtDay|built.?day/i);
+      const builtYearIndex = numberLike(
+        fields,
+        /builtYearIndex|built.?year/i,
+      );
+      const ageDays =
+        builtDay === undefined
+          ? undefined
+          : Math.max(
+              0,
+              todayOrdinal - ((builtYearIndex ?? todayYearIndex) * 365 + builtDay),
+            );
+      const feedstockKg = numberLike(fields, /feedstock/i);
+      const finishedKg = numberLike(fields, /finished/i);
+      const temperatureC = numberLike(fields, /temperature|temp/i);
+      const turnDue =
+        !cured &&
+        (turnCount ?? 0) < COMPOST_TURNS_REQUIRED &&
+        (daysSinceTurn === undefined ||
+          daysSinceTurn >= COMPOST_TURN_INTERVAL_DAYS);
+      return {
+        id: record.id,
+        ...(feedstockKg === undefined ? {} : { feedstockKg }),
+        ...(finishedKg === undefined || finishedKg <= 0
+          ? {}
+          : { finishedKg }),
+        ...(turnCount === undefined ? {} : { turnCount }),
+        ...(temperatureC === undefined ? {} : { temperatureC }),
+        cured,
+        ...(lastTurnDay === undefined ? {} : { lastTurnDay }),
+        ...(daysSinceTurn === undefined ? {} : { daysSinceTurn }),
+        turnDue,
+        ...(ageDays === undefined ? {} : { ageDays }),
+        ...(ageDays === undefined
+          ? {}
+          : { cureDays: Math.min(ageDays, COMPOST_CURE_DAYS) }),
+        cureTargetDays: COMPOST_CURE_DAYS,
+        stage: cured
+          ? 'ready'
+          : (turnCount ?? 0) >= COMPOST_TURNS_REQUIRED
+            ? 'curing'
+            : 'turning',
+      } satisfies WindrowCard;
+    })
+    .sort((left, right) => left.id.localeCompare(right.id));
+}
+
+/** One-word fill band paired with the percentage so colour is never alone. */
+export function fillWord(pct: number): string {
+  if (pct >= 95) return 'full';
+  if (pct >= 80) return 'nearly full';
+  if (pct >= 50) return 'filling';
+  return 'roomy';
+}
+
+/** MMP AU meter; the threshold comes from the server, never a client guess. */
+export interface MmpMeter {
+  readonly au?: number;
+  readonly thresholdAu?: number;
+  readonly pct?: number;
+  readonly band: 'over' | 'required' | 'exempt' | 'unknown';
+  readonly sentence: string;
+}
+
+export function mmpMeter(input: {
+  readonly au?: number;
+  readonly thresholdAu?: number;
+}): MmpMeter {
+  const { au, thresholdAu } = input;
+  if (au === undefined || thresholdAu === undefined || thresholdAu <= 0) {
+    return {
+      band: 'unknown',
+      sentence:
+        'Animal units are not published in this desk - get_mmp_status quotes effective AU, fees and classification.',
+    };
+  }
+  const pct = Math.min(100, round((au / thresholdAu) * 100));
+  const band = au >= thresholdAu ? 'required' : 'exempt';
+  return {
+    au,
+    thresholdAu,
+    pct,
+    band,
+    sentence: `${au} AU at the last filing against the ${thresholdAu} AU threshold - MMP ${band === 'required' ? 'required' : 'not required (SAFO exempt)'}.`,
+  };
+}
+
+/** Mass in, mass out and mass on hand, each labelled from the engine ledger. */
+export interface MassRow {
+  readonly label: string;
+  readonly kg: number;
+}
+
+export function massStrip(
+  ledger:
+    | {
+        readonly filledKg: number;
+        readonly appliedKg: number;
+        readonly hauledKg: number;
+        readonly windrowFeedKg: number;
+        readonly clampLossKg: number;
+      }
+    | undefined,
+  storedKg?: number,
+): MassRow[] {
+  if (ledger === undefined) return [];
+  const rows: MassRow[] = [
+    { label: 'Filled in', kg: ledger.filledKg },
+    { label: 'Applied out', kg: ledger.appliedKg },
+    { label: 'Hauled out', kg: ledger.hauledKg },
+    { label: 'Composted', kg: ledger.windrowFeedKg },
+    { label: 'Clamp loss', kg: ledger.clampLossKg },
+  ];
+  if (storedKg !== undefined) rows.push({ label: 'Stored now', kg: storedKg });
+  return rows;
 }
 
 export interface NutrientRow {
@@ -181,6 +352,7 @@ export function nutrientPreview(input: {
 export interface SetbackRow {
   readonly label: string;
   readonly distanceM?: number;
+  readonly minM?: number;
   readonly status: 'ok' | 'warn' | 'unknown';
 }
 
@@ -199,11 +371,42 @@ export function setbackChecks(fields: Fields): SetbackRow[] {
     rows.push({
       label: rule?.label ?? key,
       distanceM: distance,
+      ...(rule === undefined ? {} : { minM: rule.min }),
       status:
         rule === undefined ? 'unknown' : distance >= rule.min ? 'ok' : 'warn',
     });
   }
   return rows;
+}
+
+/**
+ * Values the spread preview read from the field that the application tool
+ * accepts under its own name. Only same-unit keys are carried (snow in cm,
+ * frozen ground as a boolean): a setback in metres is never relabelled as
+ * feet, so the form keeps asking for anything it cannot prove.
+ */
+export function carryPreviewedArgs(
+  actionKeys: readonly string[],
+  fields: Fields,
+): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  const carry = (actionPattern: RegExp, fieldPattern: RegExp): void => {
+    const key = actionKeys.find((entry) => actionPattern.test(entry));
+    if (key === undefined) return;
+    for (const [fieldKey, value] of Object.entries(fields)) {
+      if (!fieldPattern.test(fieldKey)) continue;
+      if (typeof value === 'number' || typeof value === 'boolean') {
+        out[key] = value;
+        return;
+      }
+    }
+  };
+  carry(/^(snow_cover_cm|snowCoverCm)$/, /snow/i);
+  carry(/^(ground_frozen|groundFrozen)$/, /ground_?frozen/i);
+  // The water buffer is metres on both sides; a distance in km is never
+  // relabelled as metres.
+  carry(/^buffer_m$/, /^waterSetbackM$/);
+  return out;
 }
 
 export function spreadWindow(fields: Fields): string[] {
@@ -236,6 +439,8 @@ export interface ManurePlanInput {
 export interface ManurePlan {
   readonly lines: readonly PlanLine[];
   readonly warnings: readonly string[];
+  /** A gate the engine will refuse on, with the reason in words. */
+  readonly blockedReason?: string;
 }
 
 export function manurePlan(input: ManurePlanInput): ManurePlan {
@@ -301,5 +506,16 @@ export function manurePlan(input: ManurePlanInput): ManurePlan {
   ) {
     warnings.push('Compliance deadline is within 14 days.');
   }
-  return { lines, warnings };
+  const failedSetback = (input.setbacks ?? []).find(
+    (setback) => setback.status === 'warn',
+  );
+  const blockedReason =
+    failedSetback === undefined
+      ? undefined
+      : `${failedSetback.label} setback is ${failedSetback.distanceM} m, below the separation minimum.`;
+  return {
+    lines,
+    warnings,
+    ...(blockedReason === undefined ? {} : { blockedReason }),
+  };
 }

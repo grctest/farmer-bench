@@ -196,7 +196,8 @@ describe('T6 committable poisoning (detail: herd, no individuals)', () => {
     expect(herd.individuals ?? []).toEqual([]);
     const beforeHealth = herd.healthPct ?? 100;
     const result = dose(base, herd.id, 'T-cattle-mineral', 4);
-    expect(result.code).toBe('OK');
+    // The poisoning committed: the code names it instead of reading as OK.
+    expect(result.code).toBe('COPPER_TOXICITY');
     const data = result.data as {
       outcome: string;
       warning: string;
@@ -259,7 +260,7 @@ describe('T6 committable poisoning (detail: individual, per-head table)', () => 
       ),
     };
     const result = dose(withTable, herd.id, 'T-cattle-mineral', 4);
-    expect(result.code).toBe('OK');
+    expect(result.code).toBe('COPPER_TOXICITY');
     const data = result.data as {
       dosedHead: number;
       capped: boolean;
@@ -344,7 +345,7 @@ describe('T6 cap boundary: 100 head batched per-head, 101 falls back to mixed', 
       ],
     };
     const result = dose(stockedState, herd.id, 'T-big', 40);
-    expect(result.code).toBe('OK');
+    expect(result.code).toBe('COPPER_TOXICITY');
     const data = result.data as { dosedHead: number; capped: boolean };
     expect(data.capped).toBe(false);
     expect(data.dosedHead).toBe(100);
@@ -380,7 +381,7 @@ describe('T6 cap boundary: 100 head batched per-head, 101 falls back to mixed', 
       ],
     };
     const result = dose(stockedState, herd.id, 'T-big', 40);
-    expect(result.code).toBe('OK');
+    expect(result.code).toBe('COPPER_TOXICITY');
     const data = result.data as { dosedHead: number; capped: boolean };
     // Cap decision (documented): per-head attribution stops at 100; the
     // whole flock still takes herd-level decay (group-level fallback).

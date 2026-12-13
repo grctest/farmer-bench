@@ -10,12 +10,15 @@ import { hasOpenContractForCrop } from '../../../src/farmbench/engine/crop-compl
 import {
   advanceStoredCropQuality,
   harvestQualityOverlay,
+  produceHoldingDays,
   produceHoldingLoss,
   produceHoldingProfileForCrop,
+  produceHoldingWindowStatus,
 } from '../../../src/farmbench/engine/crop-quality.ts';
 import { floweringHeatGroup } from '../../../src/farmbench/engine/crop-zones.ts';
 import { bookCustomCrew } from '../../../src/farmbench/engine/harvest-logistics.ts';
 import { settledLotPriceCents } from '../../../src/farmbench/engine/market-sale-paths.ts';
+import { grainStorageView } from '../../../src/farmbench/engine/observe-views-slices.ts';
 import type { CropStand } from '../../../src/farmbench/engine/phenology.ts';
 import { createCropStand } from '../../../src/farmbench/engine/phenology.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
@@ -190,6 +193,65 @@ describe('PF-PUMPKIN-01 produce holding profile reaches persisted quality and pr
       tick: 0,
     } as never);
     expect(advanced[0]).toBe(lot);
+  });
+
+  test('the produce holding clock reads the catalog window, not a root default', () => {
+    expect(produceHoldingDays('pumpkin')).toBe(14);
+    expect(produceHoldingDays('corn')).toBeUndefined();
+    const clock = { yearIndex: 0, day: 292, phase: 'day', tick: 0 } as never;
+    const fresh = pumpkinLot({
+      storageQuality: {
+        cropId: 'pumpkin',
+        handlingClass: 'produce',
+        storability: 1,
+        storageLossPct: 0,
+        storedYearIndex: 0,
+        storedDay: 280,
+        holdingTempC: 11.5,
+        holdingRhPct: 72,
+      },
+    });
+    const status = produceHoldingWindowStatus(fresh, clock);
+    expect(status?.windowDays).toBe(14);
+    expect(status?.elapsedDays).toBe(12);
+    expect(status?.exceeded).toBe(false);
+    const late = produceHoldingWindowStatus(fresh, {
+      yearIndex: 0,
+      day: 300,
+      phase: 'day',
+      tick: 0,
+    } as never);
+    expect(late?.exceeded).toBe(true);
+  });
+
+  test('the storage observation publishes the produce holding clock', () => {
+    const base = baseState();
+    const lot = pumpkinLot({
+      id: 'L-COOL',
+      storageQuality: {
+        cropId: 'pumpkin',
+        handlingClass: 'produce',
+        storability: 1,
+        storageLossPct: 0,
+        storedYearIndex: 0,
+        storedDay: 280,
+        holdingTempC: 11.5,
+        holdingRhPct: 72,
+      },
+    });
+    const view = grainStorageView({
+      ...base,
+      inventory: [lot],
+      clock: { ...base.clock, yearIndex: 0, day: 292 },
+    });
+    const row = view.lots.find((entry) => entry.lotId === 'L-COOL');
+    expect(row?.storageStructureId).toBeUndefined();
+    expect(row?.holdingWindowDays).toBe(14);
+    expect(row?.elapsedHoldingDays).toBe(12);
+    expect(row?.holdingWindowExceeded).toBe(false);
+    expect(row?.holdingTempC).toBe(11.5);
+    expect(row?.holdingRhPct).toBe(72);
+    expect(row?.wetHoldingHours).toBeUndefined();
   });
 
   test('hold_produce records conditions; grain lots cannot use the seam', () => {

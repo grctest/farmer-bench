@@ -721,6 +721,48 @@ export function produceHoldingProfileForCrop(
   return profile as ProduceHoldingProfile | undefined;
 }
 
+/**
+ * Produce holding window (days) from the catalog produce profile. Purpose: the
+ * storage desk reads the same window the Night holding loss prices instead of
+ * a hard-coded produce default. Owner: crop quality; Sync: `produceHoldingLoss`
+ * prices against `short_term_holding_hours.max`.
+ */
+export function produceHoldingDays(cropId: string): number | undefined {
+  const hours = produceHoldingProfileForCrop(cropId)?.short_term_holding_hours;
+  if (hours === null || hours === undefined) return undefined;
+  return Math.max(1, Math.round(hours.max / 24));
+}
+
+/** One produce lot's elapsed cool-holding time against its catalog window. */
+export function produceHoldingWindowStatus(
+  lot: InventoryLotState,
+  clock: SimClock,
+):
+  | {
+      readonly exceeded: boolean;
+      readonly windowDays: number;
+      readonly elapsedDays: number;
+      readonly cropId: string;
+    }
+  | undefined {
+  const quality = lot.storageQuality;
+  const cropId = quality?.cropId ?? lot.productId;
+  const windowDays = produceHoldingDays(cropId);
+  if (windowDays === undefined) return undefined;
+  const storedYear = quality?.storedYearIndex ?? clock.yearIndex;
+  const storedDay = quality?.storedDay ?? clock.day;
+  const elapsedDays = Math.max(
+    0,
+    (clock.yearIndex - storedYear) * 365 + clock.day - storedDay,
+  );
+  return {
+    exceeded: elapsedDays > windowDays,
+    windowDays,
+    elapsedDays,
+    cropId,
+  };
+}
+
 /** Midpoint of a catalog range, with a neutral fallback when the range is null. */
 function rangeMidpoint(
   range: { readonly min: number; readonly max: number } | null | undefined,

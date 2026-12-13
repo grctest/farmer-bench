@@ -140,27 +140,126 @@ export function coverageMatrix(
   }));
 }
 
+export interface SubscriptionPlan {
+  readonly id: string;
+  readonly costCents: number;
+  readonly noiseMultiplier: number;
+  readonly durationDays: number;
+  readonly coveredSourceIds: readonly string[];
+  readonly enablingTool?: string;
+}
+
+/**
+ * Subscription offers exactly as the information projection publishes them.
+ * A plan with no published duration or price keeps zero/absent values rather
+ * than an invented term.
+ */
+export function subscriptionPlans(source: unknown): SubscriptionPlan[] {
+  const information = asRecord(source);
+  if (!Array.isArray(information['availableSubscriptions'])) return [];
+  return information['availableSubscriptions'].flatMap((raw) => {
+    const plan = asRecord(raw);
+    const id = plan['id'];
+    if (typeof id !== 'string' || id.length === 0) return [];
+    const costCents = toNumber(plan['costCents']);
+    const noiseMultiplier = toNumber(plan['noiseMultiplier']);
+    const durationDays = toNumber(plan['durationDays']);
+    const covered = Array.isArray(plan['coveredSourceIds'])
+      ? plan['coveredSourceIds'].filter(
+          (sourceId): sourceId is string => typeof sourceId === 'string',
+        )
+      : [];
+    return [
+      {
+        id,
+        costCents: costCents ?? 0,
+        noiseMultiplier: noiseMultiplier ?? 1,
+        durationDays: durationDays ?? 0,
+        coveredSourceIds: covered,
+        ...(typeof plan['enablingTool'] === 'string'
+          ? { enablingTool: plan['enablingTool'] }
+          : {}),
+      },
+    ];
+  });
+}
+
+export interface AdviceSourceRow {
+  readonly id: string;
+  readonly kind: string;
+  readonly accuracy?: number;
+  readonly bias?: number;
+  readonly costCents?: number;
+  readonly lagDays?: number;
+  readonly ownerHours?: number;
+  readonly sellsRecommendation: boolean;
+}
+
+/**
+ * Advisor terms as the information projection publishes them. Nothing is
+ * filled in when a term is absent: the catalogue row keeps the gap so the UI
+ * can say "not published" instead of showing a neutral default.
+ */
+export function adviceSourceRows(source: unknown): AdviceSourceRow[] {
+  const information = asRecord(source);
+  if (!Array.isArray(information['adviceSources'])) return [];
+  return information['adviceSources'].flatMap((raw) => {
+    const row = asRecord(raw);
+    const id = row['id'];
+    if (typeof id !== 'string' || id.length === 0) return [];
+    const accuracy = toNumber(row['accuracy']);
+    const bias = toNumber(row['bias']);
+    const costCents = toNumber(row['costCents']);
+    const lagDays = toNumber(row['lagDays']);
+    const ownerHours = toNumber(row['ownerHours']);
+    return [
+      {
+        id,
+        kind: typeof row['kind'] === 'string' ? row['kind'] : 'advisor',
+        ...(accuracy === undefined ? {} : { accuracy }),
+        ...(bias === undefined ? {} : { bias }),
+        ...(costCents === undefined ? {} : { costCents }),
+        ...(lagDays === undefined ? {} : { lagDays }),
+        ...(ownerHours === undefined ? {} : { ownerHours }),
+        sellsRecommendation: row['sellsRecommendation'] === true,
+      },
+    ];
+  });
+}
+
 export interface SubscriptionStatusRow {
   readonly id: string;
   readonly term?: number;
   readonly expiresDay?: number;
   readonly daysLeft?: number;
   readonly active: boolean;
+  /** Days removed from a covered source's lag while this plan is active. */
+  readonly lagReductionDays?: number;
+  readonly noiseMultiplier?: number;
+  readonly costCents?: number;
 }
 
 /**
  * Subscription term and expiry. Days left use the published day-of-year
- * calendar, the same 365-day basis as information dating.
+ * calendar, the same 365-day basis as information dating. The active record
+ * carries no term, so the plan catalogue is joined by id when supplied; a row
+ * with neither still reads "term not published" rather than a guessed term.
  */
 export function subscriptionStatus(
   records: readonly EntityRecordView[],
   currentDay: number,
+  plans: readonly SubscriptionPlan[] = [],
 ): SubscriptionStatusRow[] {
   return records
     .filter((record) => SUBSCRIPTION_KIND.test(record.kind))
     .map((record) => {
       const facts = factsOf(record);
-      const term = firstNumber(facts, /durationDays|termDays|^term$/i);
+      const plan = plans.find((entry) => entry.id === record.id);
+      const term =
+        firstNumber(facts, /durationDays|termDays|^term$/i) ??
+        (plan === undefined || plan.durationDays <= 0
+          ? undefined
+          : plan.durationDays);
       const expiresDay = firstNumber(facts, /expires?Day|expiryDay|endDay/i);
       const daysLeft =
         expiresDay === undefined ? undefined : expiresDay - currentDay;
@@ -169,12 +268,18 @@ export function subscriptionStatus(
         (status === undefined ||
           !/expired|cancelled|lapsed|ended/i.test(status)) &&
         (daysLeft === undefined || daysLeft >= 0);
+      const lagReductionDays = firstNumber(facts, /lagReductionDays/i);
+      const noiseMultiplier = firstNumber(facts, /noiseMultiplier/i);
+      const costCents = firstNumber(facts, /costCents/i);
       return {
         id: record.id,
         ...(term === undefined ? {} : { term }),
         ...(expiresDay === undefined ? {} : { expiresDay }),
         ...(daysLeft === undefined ? {} : { daysLeft }),
         active,
+        ...(lagReductionDays === undefined ? {} : { lagReductionDays }),
+        ...(noiseMultiplier === undefined ? {} : { noiseMultiplier }),
+        ...(costCents === undefined ? {} : { costCents }),
       };
     });
 }

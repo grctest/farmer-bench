@@ -18,21 +18,29 @@ import {
   type MarketClose,
   type PriceDirection,
   pricePosition,
+  seasonalBand,
+  seasonalBaseline,
   storeOrSell,
 } from '@/game/market-teach';
 import { liveMetricsFor } from '@/game/record-context';
+import { grainMoistureGates } from '@/game/sale-estimate';
 import type { GameActionView } from '@/game/types';
 import { money, titleCase } from '@/lib/format';
+import { receivablesByBuyer } from './buyer-card';
+import { ContractBook } from './contract-book';
 import type { DeskProps } from './desk-types';
 import { GrainSaleWizard } from './grain-sale-wizard';
 import {
   BuyerBoard,
+  CustomHireBoard,
   EngineSlice,
   FuturesCurveBoard,
   MarketEventBoard,
   MarketingSignals,
   PositionBook,
   SaleableLots,
+  SettlementReceiptBoard,
+  TypedReadout,
 } from './market-depth';
 
 const MARKET_KIND =
@@ -96,12 +104,14 @@ function Facts({
   );
 }
 
-const INPUT_PRODUCT =
-  /fuel|diesel|gasoline|petrol|propane|kerosene|seed|fertil|nitrogen|phosph|potash|lime|sulfur|gypsum|compost|biochar|pesticide|herbicide|insecticide|fungicide|feed|mineral/i;
+/** Catalog categories sold through the input market. */
+const INPUT_CATEGORY =
+  /seed|fertil|fuel|crop_protection|soil_amendment|feed|bedding|bee_supply|utility/i;
 
 interface InputPriceRow {
   productId: string;
   name?: string;
+  supplierId?: string;
   priceCents?: number;
   changeCents?: number;
   quantity?: number;
@@ -116,9 +126,32 @@ function numberOf(...values: unknown[]): number | undefined {
   return undefined;
 }
 
+/**
+ * Input-market rows: the catalog's input products and their published list
+ * prices, overlaid with a live market quote or record price when one exists
+ * and with the farm's own stock. Nothing is re-quoted client-side.
+ */
 function inputPrices(context: TurnContext): InputPriceRow[] {
   const rows = new Map<string, InputPriceRow>();
-  const appears = new Set<string>();
+  for (const raw of context.products) {
+    const product = asRecord(raw);
+    const idValue =
+      product['productId'] ?? product['product_id'] ?? product['id'];
+    const category = product['category'];
+    if (typeof idValue !== 'string') continue;
+    if (typeof category !== 'string' || !INPUT_CATEGORY.test(category)) {
+      continue;
+    }
+    const row: InputPriceRow = { productId: idValue };
+    if (typeof product['name'] === 'string') row.name = product['name'];
+    if (typeof product['unit'] === 'string') row.unit = product['unit'];
+    if (typeof product['supplierId'] === 'string') {
+      row.supplierId = product['supplierId'];
+    }
+    const basePriceCents = numberOf(product['basePriceCents']);
+    if (basePriceCents !== undefined) row.priceCents = basePriceCents;
+    rows.set(idValue, row);
+  }
   const ensure = (productId: string): InputPriceRow => {
     const prev = rows.get(productId);
     if (prev !== undefined) return prev;
@@ -129,8 +162,7 @@ function inputPrices(context: TurnContext): InputPriceRow[] {
   for (const raw of context.marketPrices ?? []) {
     const price = asRecord(raw);
     const idValue = price['productId'] ?? price['product_id'] ?? price['id'];
-    if (typeof idValue !== 'string' || !INPUT_PRODUCT.test(idValue)) continue;
-    appears.add(idValue);
+    if (typeof idValue !== 'string' || !rows.has(idValue)) continue;
     const row = ensure(idValue);
     const priceCents = numberOf(
       price['priceCents'],
@@ -148,8 +180,7 @@ function inputPrices(context: TurnContext): InputPriceRow[] {
   for (const raw of context.records) {
     const fields = asRecord(raw.fields);
     const idValue = fields['productId'] ?? fields['product_id'];
-    if (typeof idValue !== 'string' || !INPUT_PRODUCT.test(idValue)) continue;
-    appears.add(idValue);
+    if (typeof idValue !== 'string' || !rows.has(idValue)) continue;
     const row = ensure(idValue);
     if (row.priceCents === undefined) {
       const priceCents = numberOf(fields['priceCents'], fields['price']);
@@ -160,20 +191,12 @@ function inputPrices(context: TurnContext): InputPriceRow[] {
       if (changeCents !== undefined) row.changeCents = changeCents;
     }
   }
-  for (const raw of context.products) {
-    const product = asRecord(raw);
-    const idValue =
-      product['productId'] ?? product['product_id'] ?? product['id'];
-    if (typeof idValue !== 'string' || !appears.has(idValue)) continue;
-    const row = ensure(idValue);
-    if (typeof product['name'] === 'string') row.name = product['name'];
-  }
   for (const raw of context.inventory) {
     const lot = asRecord(raw);
     const idValue = lot['productId'] ?? lot['product_id'];
-    if (typeof idValue !== 'string' || !INPUT_PRODUCT.test(idValue)) continue;
-    appears.add(idValue);
-    const row = ensure(idValue);
+    if (typeof idValue !== 'string') continue;
+    const row = rows.get(idValue);
+    if (row === undefined) continue;
     const quantity = numberOf(lot['quantity']);
     if (quantity !== undefined) row.quantity = (row.quantity ?? 0) + quantity;
     if (typeof lot['unit'] === 'string') row.unit = lot['unit'];
@@ -182,7 +205,7 @@ function inputPrices(context: TurnContext): InputPriceRow[] {
       row.valueCents = (row.valueCents ?? 0) + valueCents;
     }
   }
-  return [...rows.values()].filter((row) => appears.has(row.productId));
+  return [...rows.values()];
 }
 
 function stockByProduct(context: TurnContext): Map<string, Stock> {
@@ -246,7 +269,9 @@ function unsettled(records: readonly EntityRecordView[], kind: RegExp) {
 }
 
 function Change({ cents }: { cents: number | undefined }) {
-  if (cents === undefined) return <span className={MUTED}>flat</span>;
+  if (cents === undefined) {
+    return <span className={`text-[10px] ${MUTED}`}>no comparison</span>;
+  }
   const tone = cents >= 0 ? 'text-success' : 'text-destructive';
   return (
     <span title="Change vs base price" className={tone}>
@@ -266,30 +291,96 @@ function signedPercent(value: number): string {
   return `${rounded >= 0 ? '+' : ''}${rounded}%`;
 }
 
+function CloseSparkline({
+  points,
+}: {
+  points: readonly { readonly priceCents: number }[];
+}) {
+  if (points.length < 2) return null;
+  const width = 120;
+  const height = 24;
+  const values = points.map((point) => point.priceCents);
+  const min = Math.min(...values);
+  const max = Math.max(...values);
+  const span = max - min || 1;
+  const coords = points
+    .map((point, index) => {
+      const x = (index / (points.length - 1)) * width;
+      const y = height - ((point.priceCents - min) / span) * (height - 2) - 1;
+      return `${Math.round(x * 10) / 10},${Math.round(y * 10) / 10}`;
+    })
+    .join(' ');
+  return (
+    <svg
+      role="img"
+      aria-label={`${points.length}-point close history`}
+      width={width}
+      height={height}
+      className="shrink-0 text-muted-foreground"
+    >
+      <polyline
+        points={coords}
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={1}
+      />
+    </svg>
+  );
+}
+
 function SeasonPositionCard({
   prices,
   closes,
+  currentYearIndex,
 }: {
   prices: readonly MarketPriceView[];
   closes: readonly MarketClose[];
+  currentYearIndex?: number;
 }) {
   return (
     <Card size="sm">
       <CardContent className="space-y-2">
-        <h2 className="text-sm font-medium">Season position</h2>
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 className="text-sm font-medium">Commodity prices</h2>
+          {prices[0]?.day === undefined ? null : (
+            <span className={`text-[10px] ${MUTED}`}>
+              as of day {prices[0].day}
+            </span>
+          )}
+        </div>
         {prices.length === 0 ? (
           <p className={`text-xs ${MUTED}`}>No commodity prices reported.</p>
         ) : (
           <ul
-            aria-label="Season position"
+            aria-label="Commodity prices"
             className="max-h-80 space-y-1 overflow-auto pr-1 text-xs"
           >
             {prices.map((price) => {
               const position = pricePosition(
                 price.priceCents,
                 price.changeCents,
+                price.basePriceCents,
               );
               const trend = closeTrend(closes, price.productId);
+              const seasonal =
+                price.day === undefined
+                  ? undefined
+                  : seasonalBaseline(
+                      closes,
+                      price.productId,
+                      price.day,
+                      currentYearIndex,
+                      price.priceCents,
+                    );
+              const band =
+                price.day === undefined
+                  ? undefined
+                  : seasonalBand(
+                      closes,
+                      price.productId,
+                      price.day,
+                      currentYearIndex,
+                    );
               return (
                 <li
                   key={price.productId}
@@ -299,25 +390,76 @@ function SeasonPositionCard({
                     <span className="font-mono">{price.productId}</span>
                     <span className="tabular-nums">
                       {money(price.priceCents)}
+                      {price.unit === undefined ? '' : `/${price.unit}`}
                     </span>
+                    {price.day === undefined ? null : (
+                      <span className={`text-[10px] ${MUTED}`}>
+                        day {price.day}
+                      </span>
+                    )}
                     <span
                       className={`ml-auto ${directionTone(position.direction)}`}
                     >
                       {position.label}
                     </span>
                   </div>
+                  <p className="mt-0.5 flex flex-wrap items-baseline gap-x-2 text-[10px]">
+                    {seasonal === undefined ? (
+                      <span className={MUTED}>
+                        Seasonal comparison not published (no earlier close on
+                        day {price.day ?? '?'})
+                      </span>
+                    ) : (
+                      <span className="tabular-nums">
+                        vs seasonal{' '}
+                        {seasonal.deltaPct === undefined
+                          ? 'unknown'
+                          : signedPercent(seasonal.deltaPct)}
+                        {' · '}
+                        {seasonal.samples}-yr avg {money(seasonal.averageCents)}
+                      </span>
+                    )}
+                  </p>
                   {trend === undefined ? (
                     <p className={`text-[10px] ${MUTED}`}>
                       No recent closes for this product.
                     </p>
                   ) : (
-                    <p className="text-[10px] tabular-nums">
-                      Closes: latest {money(trend.latestCents)} (
-                      {trend.changeCents >= 0 ? '+' : ''}
-                      {money(trend.changeCents)} from {money(trend.firstCents)})
-                      · range {money(trend.minCents)}–{money(trend.maxCents)} ·{' '}
-                      {trend.points.length} points
-                    </p>
+                    <details className="text-[10px]">
+                      <summary className="cursor-pointer tabular-nums text-muted-foreground">
+                        Closes: latest {money(trend.latestCents)} (
+                        {trend.changeCents >= 0 ? '+' : ''}
+                        {money(trend.changeCents)} from{' '}
+                        {money(trend.firstCents)}) · range {money(trend.minCents)}
+                        –{money(trend.maxCents)} · {trend.points.length} points
+                      </summary>
+                      <div className="mt-1 flex items-center gap-2">
+                        <CloseSparkline points={trend.points} />
+                        <span className="tabular-nums text-muted-foreground">
+                          {money(trend.minCents)}–{money(trend.maxCents)}
+                        </span>
+                      </div>
+                      <ul className="mt-1 max-h-40 overflow-auto tabular-nums">
+                        {[...trend.points].reverse().map((point) => (
+                          <li
+                            key={`${point.yearIndex}-${point.day}`}
+                            className="flex justify-between gap-2"
+                          >
+                            <span className="text-muted-foreground">
+                              Y{point.yearIndex} day {point.day}
+                            </span>
+                            <span>{money(point.priceCents)}</span>
+                          </li>
+                        ))}
+                      </ul>
+                      {band === undefined ? null : (
+                        <p className="mt-1 tabular-nums text-muted-foreground">
+                          Seasonal band (p10–p90): {money(band.p10Cents)}–
+                          {money(band.p90Cents)} · median{' '}
+                          {money(band.medianCents)} · {band.samples} yr
+                        </p>
+                      )}
+                    </details>
                   )}
                 </li>
               );
@@ -436,10 +578,21 @@ export function MarketDesk({ context, actions, onOpenAction }: DeskProps) {
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<Selection>();
   const [saleOpen, setSaleOpen] = useState(false);
+  const [comparisonLotId, setComparisonLotId] = useState<string>();
   const stock = stockByProduct(context);
+  const productNames = new Map<string, string>();
+  for (const raw of context.products) {
+    const product = asRecord(raw);
+    const id = product['productId'] ?? product['product_id'] ?? product['id'];
+    if (typeof id === 'string' && typeof product['name'] === 'string') {
+      productNames.set(id, product['name']);
+    }
+  }
   const prices = context.marketPrices ?? [];
   const recentCloses = context.desks?.market?.recentCloses ?? [];
   const curves = context.desks?.market?.futuresCurve ?? [];
+  const spikeMultiplier = context.desks?.market?.spikeMultiplier;
+  const supplyShocks = context.desks?.market?.supplyShocks ?? [];
   const records = context.records.filter((record) =>
     MARKET_KIND.test(record.kind),
   );
@@ -490,6 +643,9 @@ export function MarketDesk({ context, actions, onOpenAction }: DeskProps) {
     records.filter((record) => pattern.test(record.kind)).length;
   const sales = salesDesk(context);
   const saleableLots = sales?.saleableLots ?? [];
+  const receivableByBuyer = receivablesByBuyer(sales?.contracts);
+  const comparisonLot =
+    saleableLots.find((lot) => lot.lotId === comparisonLotId) ?? saleableLots[0];
   const daysHeld = new Map<string, number>();
   const storageLots = new Map<
     string,
@@ -534,6 +690,13 @@ export function MarketDesk({ context, actions, onOpenAction }: DeskProps) {
             onOpenAction(spotAction.id, { [cropKey]: lot.cropId });
           }
         };
+  const openTool = (tool: string): void => {
+    const name = tool.split(/\s+/)[0] ?? tool;
+    const action =
+      actions.find((entry) => entry.toolName === name) ??
+      actions.find((entry) => entry.toolName.startsWith(name));
+    if (action !== undefined) onOpenAction(action.id, {});
+  };
   const inputRows = inputPrices(context);
   const chips = [
     ['Commodities', String(prices.length)],
@@ -562,41 +725,99 @@ export function MarketDesk({ context, actions, onOpenAction }: DeskProps) {
           <h2 className="text-sm font-medium">Input prices</h2>
           {inputRows.length === 0 ? (
             <p className={`text-xs ${MUTED}`}>
-              No fuel, seed, or fertilizer prices reported.
+              No input products are in the catalog.
             </p>
           ) : (
-            <ul
-              aria-label="Input prices"
-              className="flex flex-wrap gap-x-4 gap-y-1 text-xs"
-            >
-              {inputRows.map((row) => (
-                <li
-                  key={row.productId}
-                  className="flex flex-wrap items-baseline gap-1.5"
-                >
-                  <span className="font-mono">{row.productId}</span>
-                  {row.name === undefined ? null : (
-                    <span className={MUTED}>{row.name}</span>
-                  )}
-                  {row.priceCents === undefined ? null : (
+            <>
+              <ul
+                aria-label="Input prices"
+                className="flex max-h-48 flex-wrap gap-x-4 gap-y-1 overflow-auto text-xs"
+              >
+                {inputRows.slice(0, 24).map((row) => (
+                  <li
+                    key={row.productId}
+                    className="flex flex-wrap items-baseline gap-1.5"
+                  >
+                    <span className="font-mono">{row.productId}</span>
+                    {row.name === undefined ? null : (
+                      <span className={MUTED}>{row.name}</span>
+                    )}
+                    {row.priceCents === undefined ? null : (
+                      <span className="tabular-nums">
+                        {money(row.priceCents)}
+                        {row.unit === undefined ? '' : `/${row.unit}`}
+                      </span>
+                    )}
+                    {row.priceCents === undefined ? null : (
+                      <Change cents={row.changeCents} />
+                    )}
+                    {row.supplierId === undefined ? null : (
+                      <span className={`text-[10px] ${MUTED}`}>
+                        {row.supplierId}
+                      </span>
+                    )}
+                    {row.valueCents === undefined ? null : (
+                      <span className={`tabular-nums ${MUTED}`}>
+                        {row.quantity === undefined
+                          ? ''
+                          : `${row.quantity} ${row.unit ?? ''} · `}
+                        {money(row.valueCents)}
+                      </span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+              <p className={`text-[10px] ${MUTED}`}>
+                Catalog list price
+                {inputRows.length > 24
+                  ? ` (24 of ${inputRows.length} products)`
+                  : ''}
+                . Live quotes, discounts and stock come from the input market
+                tool.
+              </p>
+            </>
+          )}
+          {supplyShocks.length === 0 ? null : (
+            <div className="space-y-1 border-t border-border/50 pt-1.5">
+              <h3 className={HEADING}>Input-market shocks</h3>
+              <ul className="space-y-0.5 text-xs">
+                {supplyShocks.map((shock) => (
+                  <li
+                    key={shock.id}
+                    className="flex flex-wrap items-baseline gap-2"
+                  >
+                    <Badge variant="outline">{shock.category}</Badge>
+                    <span className="font-mono">{shock.shockId}</span>
                     <span className="tabular-nums">
-                      {money(row.priceCents)}
+                      severity {Math.round(shock.severity * 100)}%
                     </span>
-                  )}
-                  {row.priceCents === undefined ? null : (
-                    <Change cents={row.changeCents} />
-                  )}
-                  {row.valueCents === undefined ? null : (
-                    <span className={`tabular-nums ${MUTED}`}>
-                      {row.quantity === undefined
-                        ? ''
-                        : `${row.quantity} ${row.unit ?? ''} · `}
-                      {money(row.valueCents)}
+                    {shock.priceMultiplier === undefined ? null : (
+                      <span className="tabular-nums">
+                        price ×{shock.priceMultiplier}
+                      </span>
+                    )}
+                    {shock.rationingPct === undefined ? null : (
+                      <span className="tabular-nums">
+                        {shock.rationingPct}% supply
+                      </span>
+                    )}
+                    {(shock.affectedProductCategories ?? []).length ===
+                    0 ? null : (
+                      <span className={`text-[10px] ${MUTED}`}>
+                        {(shock.affectedProductCategories ?? []).join(', ')}
+                      </span>
+                    )}
+                    <span className={`ml-auto text-[10px] ${MUTED}`}>
+                      ends Y{shock.expiresYearIndex} day {shock.expiresDay}
                     </span>
-                  )}
-                </li>
-              ))}
-            </ul>
+                  </li>
+                ))}
+              </ul>
+              <p className={`text-[10px] ${MUTED}`}>
+                Macro coupling beta: Not published on this desk (the input
+                market tool shows the per-product beta).
+              </p>
+            </div>
           )}
         </CardContent>
       </Card>
@@ -613,8 +834,46 @@ export function MarketDesk({ context, actions, onOpenAction }: DeskProps) {
                 return (
                   <li key={price.productId} className={ROW}>
                     <span className="font-mono">{price.productId}</span>
-                    <span>{money(price.priceCents)}</span>
+                    {price.sourceId === undefined ? null : (
+                      <Badge
+                        variant="outline"
+                        className="text-[10px]"
+                        title={price.sourceLabel ?? price.sourceId}
+                      >
+                        {price.sourceId}
+                      </Badge>
+                    )}
+                    {productNames.get(price.productId) === undefined ? null : (
+                      <span className={`text-[10px] ${MUTED}`}>
+                        {productNames.get(price.productId)}
+                      </span>
+                    )}
+                    <span className="tabular-nums">
+                      {money(price.priceCents)}
+                      {price.unit === undefined ? '' : `/${price.unit}`}
+                    </span>
                     <Change cents={price.changeCents} />
+                    {spikeMultiplier === undefined ||
+                    spikeMultiplier <= 1 ? null : (
+                      <>
+                        <Badge variant="secondary" className="text-[10px]">
+                          spike ×{spikeMultiplier}
+                        </Badge>
+                        {price.basePriceCents === undefined ? null : (
+                          <span
+                            className={`text-[10px] ${MUTED}`}
+                            title="Unshocked engine close"
+                          >
+                            pre-spike {money(price.basePriceCents)}
+                          </span>
+                        )}
+                      </>
+                    )}
+                    {price.day === undefined ? null : (
+                      <span className={`text-[10px] ${MUTED}`}>
+                        day {price.day}
+                      </span>
+                    )}
                     {lot === undefined ? null : (
                       <span className={MUTED}>
                         {lot.quantity} {lot.unit} · {money(lot.valueCents)}
@@ -634,6 +893,13 @@ export function MarketDesk({ context, actions, onOpenAction }: DeskProps) {
                 );
               })}
             </ul>
+            {new Set(prices.map((price) => price.unit).filter(Boolean))
+              .size > 1 ? (
+              <p className={`text-[10px] ${MUTED}`}>
+                Quotes carry different units (for example per pound and per
+                bunch); only prices with the same unit can be compared.
+              </p>
+            ) : null}
           </CardContent>
         </Card>
         <Card size="sm">
@@ -652,7 +918,14 @@ export function MarketDesk({ context, actions, onOpenAction }: DeskProps) {
                 <tbody className="tabular-nums">
                   {[...stock.entries()].map(([productId, lot]) => (
                     <tr key={productId} className={TABLE_ROW}>
-                      <td className="font-mono">{productId}</td>
+                      <td className="font-mono">
+                        {productId}
+                        {productNames.get(productId) === undefined ? null : (
+                          <span className="block font-sans text-[10px] text-muted-foreground">
+                            {productNames.get(productId)}
+                          </span>
+                        )}
+                      </td>
                       <td className="text-right">{lot.quantity}</td>
                       <td className={MUTED}>{lot.unit}</td>
                       <td className="text-right">{money(lot.valueCents)}</td>
@@ -665,7 +938,11 @@ export function MarketDesk({ context, actions, onOpenAction }: DeskProps) {
         </Card>
       </div>
       <div className="grid gap-3 lg:grid-cols-2">
-        <SeasonPositionCard prices={prices} closes={recentCloses} />
+        <SeasonPositionCard
+          prices={prices}
+          closes={recentCloses}
+          currentYearIndex={context.session.yearIndex}
+        />
         <StoreOrSellCard curves={curves} />
       </div>
       {saleOpen ? (
@@ -673,6 +950,7 @@ export function MarketDesk({ context, actions, onOpenAction }: DeskProps) {
           lots={saleableLots}
           actions={actions}
           counterparties={sales?.buyerStanding?.counterparties ?? []}
+          moistureGates={grainMoistureGates(context.crops)}
           onOpenAction={onOpenAction}
           onClose={() => setSaleOpen(false)}
         />
@@ -697,17 +975,46 @@ export function MarketDesk({ context, actions, onOpenAction }: DeskProps) {
         </Card>
         <Card size="sm">
           <CardContent className="space-y-2">
+            {saleableLots.length === 0 ? null : (
+              <label className="block text-[10px] uppercase tracking-wide text-muted-foreground">
+                Compare buyers for lot
+                <select
+                  aria-label="Compare buyers for lot"
+                  className="mt-0.5 w-full rounded border bg-background px-2 py-1 text-xs normal-case tracking-normal"
+                  value={comparisonLot?.lotId ?? ''}
+                  onChange={(event) => setComparisonLotId(event.target.value)}
+                >
+                  {saleableLots.map((lot) => (
+                    <option key={lot.lotId} value={lot.lotId}>
+                      {lot.lotId} · {lot.cropId} · {lot.quantity} {lot.unit}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             <BuyerBoard
               standing={sales?.buyerStanding}
               elevator={sales?.elevator}
+              suspended={[
+                ...new Set([
+                  ...(sales?.buyerTerms?.blacklisted ?? []),
+                  ...(sales?.contracts?.blacklistedBuyers ?? []),
+                ]),
+              ]}
+              {...(comparisonLot === undefined ? {} : { lot: comparisonLot })}
+              receivableByBuyer={receivableByBuyer}
             />
             <PositionBook positions={sales?.marketPositions} />
             <MarketingSignals
               marketing={sales?.marketing}
-              contracts={sales?.contracts}
               buyerTerms={sales?.buyerTerms}
               currentDay={context.session.day}
+              {...(selectedRecord === undefined
+                ? {}
+                : { settlementDetails: selectedRecord.fields })}
             />
+            <ContractBook book={sales?.contracts} onOpenTool={openTool} />
+            <SettlementReceiptBoard board={sales?.settlementReceipts} />
             <MarketEventBoard
               events={context.desks?.market?.events ?? []}
               spikeMultiplier={context.desks?.market?.spikeMultiplier}
@@ -718,18 +1025,54 @@ export function MarketDesk({ context, actions, onOpenAction }: DeskProps) {
             <EngineSlice
               title="Market report"
               value={context.desks?.marketReport}
+              onOpenTool={openTool}
             />
-            <EngineSlice title="Parked orders" value={sales?.parkedOrders} />
-            <EngineSlice title="Credentials" value={sales?.credentials} />
-            <EngineSlice title="Auctions" value={sales?.auctions} />
-            <EngineSlice title="Culls" value={sales?.culls} />
-            <EngineSlice title="Disposal" value={sales?.disposal} />
-            <EngineSlice title="Program hints" value={sales?.programHints} />
-            <EngineSlice title="Custom hire" value={sales?.customHire} />
-            <EngineSlice title="Asset sales" value={sales?.assetSales} />
-            <EngineSlice title="Energy export" value={sales?.energyExport} />
-            <EngineSlice title="Ecosystem credits" value={sales?.ecosystem} />
-            <EngineSlice title="Co-op patronage" value={sales?.coopPatronage} />
+            <EngineSlice
+              title="Parked orders"
+              value={sales?.parkedOrders}
+              onOpenTool={openTool}
+            />
+            <TypedReadout title="Credentials" value={sales?.credentials} />
+            <EngineSlice
+              title="Auctions"
+              value={sales?.auctions}
+              onOpenTool={openTool}
+            />
+            <EngineSlice
+              title="Culls"
+              value={sales?.culls}
+              onOpenTool={openTool}
+            />
+            <EngineSlice
+              title="Disposal"
+              value={sales?.disposal}
+              onOpenTool={openTool}
+            />
+            <TypedReadout title="Program hints" value={sales?.programHints} />
+            <CustomHireBoard
+              customHire={sales?.customHire}
+              onOpenTool={openTool}
+            />
+            <EngineSlice
+              title="Asset sales"
+              value={sales?.assetSales}
+              onOpenTool={openTool}
+            />
+            <EngineSlice
+              title="Energy export"
+              value={sales?.energyExport}
+              onOpenTool={openTool}
+            />
+            <EngineSlice
+              title="Ecosystem credits"
+              value={sales?.ecosystem}
+              onOpenTool={openTool}
+            />
+            <EngineSlice
+              title="Co-op patronage"
+              value={sales?.coopPatronage}
+              onOpenTool={openTool}
+            />
           </CardContent>
         </Card>
       </div>

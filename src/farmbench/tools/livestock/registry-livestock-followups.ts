@@ -31,6 +31,7 @@ import {
   applyCopperPoisoning,
   assessCopperPoisoning,
   assessCopperRisk,
+  COPPER_OUTCOME_TAG,
   colostrumStatus,
   deriveMineralDeficiencies,
   giveColostrum,
@@ -724,7 +725,13 @@ function mineralsFollowup(
   // oldest flag the published balancing rule permits. Caller lists are
   // reported but never settle.
   const ignoredClearDeficiencies = input['clearDeficiencies'];
-  const supplemented = supplementMinerals(herd, quantityKg, state.clock);
+  const supplemented = supplementMinerals(
+    herd,
+    quantityKg,
+    state.clock,
+    [],
+    mineralProductId,
+  );
   const balancing = mineralBalancingDose({
     head: supplemented.herd.head,
     minerals: supplemented.minerals,
@@ -800,7 +807,10 @@ function mineralsFollowup(
           note: `mineral supplement recorded — copper toxicity: ${mineralProductId} ${quantityKg}kg dosed to sheep (${dosed.dosedHead} per-head, ${dosed.deathsHead} dead)`,
         },
       ),
-      code: 'OK',
+      // A toxic dose is not a plain success: the poisoning, deaths, vet bill
+      // and withdrawal all committed, so the code names the outcome instead
+      // of reading as OK. It stays an informational code at dispatch.
+      code: COPPER_OUTCOME_TAG,
       data: {
         herdId,
         quantityKg,

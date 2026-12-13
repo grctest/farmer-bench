@@ -42,18 +42,118 @@ export function RiskBadge({ level }: { level: RiskLevel }) {
   );
 }
 
+const SEVERITY_LEVEL: Record<string, RiskLevel> = {
+  low: 'low',
+  medium: 'medium',
+  high: 'high',
+  critical: 'critical',
+};
+
+export interface AlertLink {
+  readonly kind: string;
+  readonly id: string;
+}
+
+/**
+ * One alert row that keeps what the engine published: severity, the enabling
+ * tool and the affected entity links. A plain message string loses the reason
+ * and the way out; this row never does.
+ */
+export function AlertRow({
+  id,
+  kind,
+  message,
+  severity,
+  enablingTool,
+  basis,
+  links = [],
+  onOpenRecord,
+  onOpenTool,
+}: {
+  /** Stable alert identity, so one event can be traced across surfaces. */
+  id?: string;
+  kind?: string;
+  message: string;
+  severity?: string;
+  enablingTool?: string;
+  basis?: string;
+  links?: readonly AlertLink[];
+  onOpenRecord?: (kind: string, id: string) => void;
+  onOpenTool?: (tool: string) => void;
+}) {
+  const level =
+    severity === undefined ? undefined : (SEVERITY_LEVEL[severity] ?? 'info');
+  return (
+    <div className="rounded border px-2 py-1 text-xs">
+      <div className="flex flex-wrap items-baseline gap-1.5">
+        {level === undefined ? null : <RiskBadge level={level} />}
+        {id === undefined ? null : (
+          <span className="font-mono text-[10px] text-muted-foreground">
+            {kind === undefined ? id : `${kind}:${id}`}
+          </span>
+        )}
+        <span className="min-w-0 flex-1">{message}</span>
+      </div>
+      {enablingTool === undefined &&
+      basis === undefined &&
+      links.length === 0 ? null : (
+        <div className="mt-1 flex flex-wrap items-center gap-1 text-[10px] text-muted-foreground">
+          {enablingTool === undefined ? null : onOpenTool === undefined ? (
+            <span className="rounded border px-1.5 py-0.5 font-mono">
+              {enablingTool}
+            </span>
+          ) : (
+            <button
+              type="button"
+              onClick={() => onOpenTool(enablingTool)}
+              className="fb-focus rounded border px-1.5 py-0.5 font-mono hover:bg-muted"
+            >
+              Open {enablingTool}
+            </button>
+          )}
+          {basis === undefined ? null : <span>{basis}</span>}
+          {links.map((link) => (
+            <button
+              key={`${link.kind}:${link.id}`}
+              type="button"
+              disabled={onOpenRecord === undefined}
+              onClick={
+                onOpenRecord === undefined
+                  ? undefined
+                  : () => onOpenRecord(link.kind, link.id)
+              }
+              className="fb-focus rounded-full border px-1.5 py-0.5 hover:bg-muted disabled:opacity-60"
+            >
+              Open {link.kind}: {link.id}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function MetricGauge({
   label,
   value,
   max = 100,
   unit = '%',
   tone = 'default',
+  min,
+  target,
+  estimate = false,
 }: {
   label: string;
   value: number;
   max?: number;
   unit?: string;
   tone?: 'default' | 'success' | 'warning' | 'danger';
+  /** Optional lower anchor drawn as a named marker, e.g. wilting point. */
+  min?: number;
+  /** Optional engine target drawn as a named marker, never a UI guess. */
+  target?: number;
+  /** Tags the reading as an estimate rather than a settled value. */
+  estimate?: boolean;
 }) {
   const accent =
     tone === 'danger'
@@ -64,6 +164,10 @@ export function MetricGauge({
           ? 'accent-success'
           : 'accent-foreground';
   const safeMax = Math.max(1, max);
+  const markers = [
+    min === undefined ? undefined : `min ${min}${unit}`,
+    target === undefined ? undefined : `target ${target}${unit}`,
+  ].filter((marker): marker is string => marker !== undefined);
   return (
     <div>
       <div className="flex items-baseline justify-between text-[11px]">
@@ -71,16 +175,51 @@ export function MetricGauge({
         <span className="tabular-nums">
           {value}
           {unit}
+          {estimate ? (
+            <span
+              className="ml-1 border-b border-dotted text-[10px] uppercase text-muted-foreground"
+              title="Estimate, not a settled reading"
+            >
+              est.
+            </span>
+          ) : null}
         </span>
       </div>
       <progress
         aria-label={label}
-        aria-valuetext={`${value}${unit} of ${safeMax}`}
+        aria-valuetext={`${value}${unit} of ${safeMax}${
+          markers.length === 0 ? '' : ` (${markers.join(', ')})`
+        }${estimate ? ' estimate' : ''}`}
         className={`h-1.5 w-full overflow-hidden rounded ${accent}`}
         value={value}
         max={safeMax}
       />
+      {markers.length === 0 ? null : (
+        <div className="mt-0.5 flex justify-between text-[10px] text-muted-foreground">
+          <span>{min === undefined ? '' : `min ${min}${unit}`}</span>
+          <span>{target === undefined ? '' : `target ${target}${unit}`}</span>
+        </div>
+      )}
     </div>
+  );
+}
+
+/**
+ * A value the desk would show but the engine does not publish there. The
+ * reason names where the value lives instead of letting the UI guess.
+ */
+export function NotPublished({
+  field,
+  reason,
+}: {
+  field: string;
+  reason: string;
+}) {
+  return (
+    <p className="text-xs text-muted-foreground">
+      <span className="font-medium uppercase tracking-wide">Not published</span>{' '}
+      · {field} - {reason}
+    </p>
   );
 }
 
@@ -616,5 +755,68 @@ export function EntityPicker({
         </option>
       ))}
     </select>
+  );
+}
+
+/** How a desk figure was arrived at: engine-settled, projected, or absent. */
+export type KpiBasis = 'settled' | 'estimate' | 'not-published';
+
+export interface KpiItem {
+  readonly label: string;
+  readonly value: ReactNode;
+  readonly basis: KpiBasis;
+  /** Why the value is absent, or what the estimate rests on. */
+  readonly detail?: string;
+}
+
+const BASIS_LABEL: Record<KpiBasis, string> = {
+  settled: 'Settled',
+  estimate: 'Estimate',
+  'not-published': 'Not published',
+};
+
+const BASIS_CLASS: Record<KpiBasis, string> = {
+  settled: 'border-success/40 text-success',
+  estimate: 'border-warning/40 text-warning',
+  'not-published': 'border-border text-muted-foreground',
+};
+
+/**
+ * One-word provenance for a desk figure. A number without a basis is the
+ * thing this chip exists to prevent; `not-published` is a first-class state,
+ * never a zero.
+ */
+export function BasisChip({ basis }: { basis: KpiBasis }) {
+  return (
+    <span
+      className={`rounded-full border px-1.5 py-0.5 text-[10px] uppercase tracking-wide ${BASIS_CLASS[basis]}`}
+    >
+      {BASIS_LABEL[basis]}
+    </span>
+  );
+}
+
+/** Compact KPI header shared by the business desks. */
+export function DeskKpiHeader({ items }: { items: readonly KpiItem[] }) {
+  if (items.length === 0) return null;
+  return (
+    <dl aria-label="Desk key figures" className="flex flex-wrap gap-2">
+      {items.map((item) => (
+        <div
+          key={item.label}
+          className="rounded border px-2.5 py-1.5"
+          data-basis={item.basis}
+        >
+          <dt className="flex items-center gap-1 text-[10px] uppercase tracking-wide text-muted-foreground">
+            {item.label}
+            <BasisChip basis={item.basis} />
+          </dt>
+          <dd className="text-sm font-semibold tabular-nums">{item.value}</dd>
+          {item.detail === undefined ? null : (
+            <dd className="text-[10px] text-muted-foreground">{item.detail}</dd>
+          )}
+        </div>
+      ))}
+    </dl>
   );
 }

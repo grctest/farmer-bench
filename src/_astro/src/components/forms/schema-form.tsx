@@ -349,7 +349,7 @@ function Field({
   schema,
   value,
   required,
-  disabled,
+  disabled: disabledProp,
   entities,
   onChange,
 }: {
@@ -362,6 +362,9 @@ function Field({
   onChange: (value: unknown) => void;
 }) {
   const [variantIndex, setVariantIndex] = useState(0);
+  // A schema-level readOnly field is engine-owned: render it as a locked
+  // readout instead of inviting input the engine would ignore.
+  const disabled = disabledProp === true || schema['readOnly'] === true;
   const type = propertyType(schema);
   const options = enumValues(schema);
   const description =

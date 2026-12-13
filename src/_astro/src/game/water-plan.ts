@@ -232,6 +232,51 @@ export function capacityStatus(entries: readonly unknown[]): CapacityStatus {
   };
 }
 
+export interface IrrigationSettlementRow {
+  readonly fieldId: string;
+  readonly events: number;
+  readonly volumeMl: number;
+  readonly energyKwh: number;
+  readonly costCents: number;
+  readonly lastDay?: number;
+  readonly lastWastedMm?: number;
+}
+
+/**
+ * Settled irrigation for the crop year, one row per field that publishes the
+ * engine's event totals. The values are engine-settled; nothing here is
+ * re-derived from the pass estimate.
+ */
+export function irrigationSettlement(
+  fields: readonly unknown[],
+): IrrigationSettlementRow[] {
+  const rows: IrrigationSettlementRow[] = [];
+  fields.forEach((raw, index) => {
+    const record = asRecord(raw);
+    const irrigation = asRecord(asRecord(record['waterBudget'])['irrigation']);
+    if (Object.keys(irrigation).length === 0) return;
+    const fieldId =
+      typeof record['fieldId'] === 'string'
+        ? record['fieldId']
+        : typeof record['id'] === 'string'
+          ? record['id']
+          : `field-${index + 1}`;
+    const last = asRecord(irrigation['last']);
+    const lastDay = numeric(last['day']);
+    const lastWastedMm = numeric(last['wastedWaterMm']);
+    rows.push({
+      fieldId,
+      events: numeric(irrigation['events']) ?? 0,
+      volumeMl: numeric(irrigation['volumeMl']) ?? 0,
+      energyKwh: numeric(irrigation['energyKwh']) ?? 0,
+      costCents: numeric(irrigation['costCents']) ?? 0,
+      ...(lastDay === undefined ? {} : { lastDay }),
+      ...(lastWastedMm === undefined ? {} : { lastWastedMm }),
+    });
+  });
+  return rows;
+}
+
 export interface IrrigationEstimateInput {
   readonly mm?: number;
   readonly acres?: number;
@@ -288,6 +333,10 @@ export interface StageWindow {
   readonly stage?: string;
   readonly windowDays?: number;
   readonly note?: string;
+  /** Peak-window multiplier the engine applies to this stage. */
+  readonly weight?: number;
+  readonly inPeakWindow?: boolean;
+  readonly peakStages?: readonly string[];
 }
 
 export function stageWindow(field: unknown): StageWindow {
@@ -347,6 +396,9 @@ export function stageWindow(field: unknown): StageWindow {
     ...(stage === undefined ? {} : { stage }),
     ...(windowDays === undefined ? {} : { windowDays }),
     ...(note === undefined ? {} : { note }),
+    ...(weight === undefined ? {} : { weight }),
+    ...(inPeak === undefined ? {} : { inPeakWindow: inPeak }),
+    ...(peakStages.length === 0 ? {} : { peakStages }),
   };
 }
 
@@ -843,4 +895,413 @@ export function droughtBand(fields: readonly unknown[]): DroughtBand {
     tone:
       pctOfNormal >= 80 ? 'success' : pctOfNormal >= 50 ? 'warning' : 'danger',
   };
+}
+
+export interface WaterServiceView {
+  readonly fieldId: string;
+  readonly sourceId: string;
+  readonly kind: string;
+  readonly flowPerHour?: number;
+  readonly tariffCentsPerUnit?: number;
+  readonly tariffUnit?: string;
+  readonly reliabilityPct?: number;
+  readonly curtailmentRightPct?: number;
+  readonly curtailmentAdvisoryRisk?: string;
+  readonly status?: string;
+  readonly nextRejectionCode?: string;
+  readonly nextRejectionReason?: string;
+  readonly pivotUniformityPct?: number;
+  readonly pivotClogged?: boolean;
+  readonly droughtSeverity?: number;
+  readonly expiresYearIndex?: number;
+  readonly priorityYear?: number;
+  readonly enablingTool?: string;
+  readonly basis?: string;
+  readonly settlementInput?: boolean;
+}
+
+/**
+ * The engine's water service readout, one row per field that publishes it.
+ * Every value is read from `waterService`; a field without the block is absent
+ * rather than filled with a plausible default.
+ */
+export function waterServiceView(
+  fields: readonly unknown[],
+): WaterServiceView[] {
+  const rows: WaterServiceView[] = [];
+  for (const raw of fields) {
+    const record = asRecord(raw);
+    const service = asRecord(record['waterService']);
+    if (Object.keys(service).length === 0) continue;
+    const fieldId =
+      typeof record['fieldId'] === 'string'
+        ? record['fieldId']
+        : typeof record['id'] === 'string'
+          ? record['id']
+          : undefined;
+    if (fieldId === undefined) continue;
+    const curtailment = asRecord(service['curtailment']);
+    const flowPerHour = numeric(service['flowPerHour']);
+    const tariffCentsPerUnit = numeric(service['tariffCentsPerUnit']);
+    const reliabilityPct = numeric(service['reliabilityPct']);
+    const curtailmentRightPct = numeric(curtailment['rightPct']);
+    const pivotUniformity =
+      service['pivotUniformityPct'] === null
+        ? undefined
+        : numeric(service['pivotUniformityPct']);
+    const droughtSeverity = numeric(service['droughtSeverity']);
+    const expiresYearIndex =
+      service['expiresYearIndex'] === null
+        ? undefined
+        : numeric(service['expiresYearIndex']);
+    const priorityYear = numeric(service['priorityYear']);
+    rows.push({
+      fieldId,
+      sourceId:
+        typeof service['sourceId'] === 'string' ? service['sourceId'] : 'none',
+      kind: typeof service['kind'] === 'string' ? service['kind'] : 'unknown',
+      ...(flowPerHour === undefined ? {} : { flowPerHour }),
+      ...(tariffCentsPerUnit === undefined ? {} : { tariffCentsPerUnit }),
+      ...(typeof service['tariffUnit'] === 'string'
+        ? { tariffUnit: service['tariffUnit'] }
+        : {}),
+      ...(reliabilityPct === undefined ? {} : { reliabilityPct }),
+      ...(curtailmentRightPct === undefined ? {} : { curtailmentRightPct }),
+      ...(typeof curtailment['advisoryRisk'] === 'string'
+        ? { curtailmentAdvisoryRisk: curtailment['advisoryRisk'] }
+        : {}),
+      ...(typeof service['status'] === 'string'
+        ? { status: service['status'] }
+        : {}),
+      ...(typeof service['nextRejectionCode'] === 'string'
+        ? { nextRejectionCode: service['nextRejectionCode'] }
+        : {}),
+      ...(typeof service['nextRejectionReason'] === 'string'
+        ? { nextRejectionReason: service['nextRejectionReason'] }
+        : {}),
+      ...(pivotUniformity === undefined ? {} : { pivotUniformityPct: pivotUniformity }),
+      ...(service['pivotClogged'] === true ? { pivotClogged: true } : {}),
+      ...(droughtSeverity === undefined ? {} : { droughtSeverity }),
+      ...(expiresYearIndex === undefined ? {} : { expiresYearIndex }),
+      ...(priorityYear === undefined ? {} : { priorityYear }),
+      ...(typeof service['enablingTool'] === 'string'
+        ? { enablingTool: service['enablingTool'] }
+        : {}),
+      ...(typeof service['basis'] === 'string'
+        ? { basis: service['basis'] }
+        : {}),
+      ...(typeof service['settlementInput'] === 'boolean'
+        ? { settlementInput: service['settlementInput'] }
+        : {}),
+    });
+  }
+  return rows;
+}
+
+export interface WaterSourceOption {
+  readonly id: string;
+  readonly sourceType: string;
+  readonly reliableFlowLpm?: number;
+  readonly costCentsPerMl?: number;
+  readonly reliabilityPct?: number;
+  readonly availabilityFactor?: number;
+  readonly recommended?: boolean;
+}
+
+/**
+ * Catalog water sources with their drought-adjusted flow, tariff and
+ * reliability, as the field water budget publishes them. Well and river sit
+ * side by side so source choice is a comparison, not a text field.
+ */
+export function waterSourceOptions(
+  fields: readonly unknown[],
+): WaterSourceOption[] {
+  const rows = new Map<string, WaterSourceOption>();
+  for (const raw of fields) {
+    const budget = asRecord(asRecord(raw)['waterBudget']);
+    const sources = Array.isArray(budget['sources']) ? budget['sources'] : [];
+    for (const entry of sources) {
+      const source = asRecord(entry);
+      const id = typeof source['id'] === 'string' ? source['id'] : undefined;
+      if (id === undefined || rows.has(id)) continue;
+      const reliableFlowLpm = numeric(source['reliableFlowLpm']);
+      const costCentsPerMl = numeric(source['costCentsPerMl']);
+      const reliabilityPct = numeric(source['reliabilityPct']);
+      const availabilityFactor = numeric(source['availabilityFactor']);
+      rows.set(id, {
+        id,
+        sourceType:
+          typeof source['sourceType'] === 'string'
+            ? source['sourceType']
+            : 'source',
+        ...(reliableFlowLpm === undefined ? {} : { reliableFlowLpm }),
+        ...(costCentsPerMl === undefined ? {} : { costCentsPerMl }),
+        ...(reliabilityPct === undefined ? {} : { reliabilityPct }),
+        ...(availabilityFactor === undefined ? {} : { availabilityFactor }),
+        ...(source['recommended'] === true ? { recommended: true } : {}),
+      });
+    }
+  }
+  return [...rows.values()];
+}
+
+export interface IrrigationPlannerRow {
+  readonly fieldId: string;
+  readonly crop?: string;
+  readonly stage?: string;
+  readonly stageWeight?: number;
+  readonly inPeakWindow?: boolean;
+  readonly peakStages?: readonly string[];
+  readonly soilWaterMm?: number;
+  readonly fieldCapacityMm?: number;
+  readonly soilWaterPct?: number;
+  readonly stressPct?: number;
+  readonly pivotUniformityPct?: number;
+  readonly sourceId?: string;
+  readonly sourceKind?: string;
+  readonly tariffCentsPerMl?: number;
+  readonly serviceStatus?: string;
+  readonly nextRejectionCode?: string;
+  readonly nextRejectionReason?: string;
+}
+
+/**
+ * Cross-field irrigation planner rows: one per field, sorted by stage weight
+ * (highest first) then by soil-water fill (driest first). Days left in the
+ * window is not published by the engine, so it is absent rather than guessed;
+ * the suggested depth settles inside the pass wizard.
+ */
+export function irrigationPlanner(
+  fields: readonly unknown[],
+): IrrigationPlannerRow[] {
+  const services = new Map(
+    waterServiceView(fields).map((row) => [row.fieldId, row]),
+  );
+  const zones = new Map(zoneFactors(fields).map((row) => [row.fieldId, row]));
+  const rows = fields.map((raw, index) => {
+    const record = asRecord(raw);
+    const fieldId =
+      typeof record['fieldId'] === 'string'
+        ? record['fieldId']
+        : typeof record['id'] === 'string'
+          ? record['id']
+          : `field-${index + 1}`;
+    const window = stageWindow(record);
+    const service = services.get(fieldId);
+    const zone = zones.get(fieldId);
+    const soilWaterMm = numeric(record['soilWaterMm']) ?? zone?.soilWaterMm;
+    const fieldCapacityMm = numeric(record['fieldCapacityMm']);
+    const cropRecord = asRecord(record['crop']);
+    const crop =
+      typeof record['cropId'] === 'string'
+        ? record['cropId']
+        : typeof record['crop'] === 'string'
+          ? record['crop']
+          : typeof cropRecord['id'] === 'string'
+            ? cropRecord['id']
+            : undefined;
+    return {
+      fieldId,
+      ...(crop === undefined ? {} : { crop }),
+      ...(window.stage === undefined ? {} : { stage: window.stage }),
+      ...(window.weight === undefined ? {} : { stageWeight: window.weight }),
+      ...(window.inPeakWindow === undefined
+        ? {}
+        : { inPeakWindow: window.inPeakWindow }),
+      ...(window.peakStages === undefined
+        ? {}
+        : { peakStages: window.peakStages }),
+      ...(soilWaterMm === undefined ? {} : { soilWaterMm }),
+      ...(fieldCapacityMm === undefined ? {} : { fieldCapacityMm }),
+      ...(soilWaterMm === undefined ||
+      fieldCapacityMm === undefined ||
+      fieldCapacityMm <= 0
+        ? {}
+        : {
+            soilWaterPct: round(
+              clamp((soilWaterMm / fieldCapacityMm) * 100, 0, 100),
+              1,
+            ),
+          }),
+      ...(zone?.stressPct === undefined ? {} : { stressPct: zone.stressPct }),
+      ...(service?.pivotUniformityPct === undefined
+        ? {}
+        : { pivotUniformityPct: service.pivotUniformityPct }),
+      ...(service?.sourceId === undefined ? {} : { sourceId: service.sourceId }),
+      ...(service?.kind === undefined ? {} : { sourceKind: service.kind }),
+      ...(service?.tariffCentsPerUnit === undefined
+        ? {}
+        : { tariffCentsPerMl: service.tariffCentsPerUnit }),
+      ...(service?.status === undefined
+        ? {}
+        : { serviceStatus: service.status }),
+      ...(service?.nextRejectionCode === undefined
+        ? {}
+        : { nextRejectionCode: service.nextRejectionCode }),
+      ...(service?.nextRejectionReason === undefined
+        ? {}
+        : { nextRejectionReason: service.nextRejectionReason }),
+    };
+  });
+  return rows.sort(
+    (left, right) =>
+      (right.stageWeight ?? 0) - (left.stageWeight ?? 0) ||
+      (left.soilWaterPct ?? 100) - (right.soilWaterPct ?? 100) ||
+      left.fieldId.localeCompare(right.fieldId),
+  );
+}
+
+export type AssetWatchServiceState = 'ok' | 'degraded' | 'blocked';
+
+/** One row of the engine's unified asset watch list. */
+export interface AssetWatchRow {
+  readonly assetId: string;
+  readonly kind: string;
+  readonly condition: number;
+  readonly serviceState: AssetWatchServiceState;
+  readonly affects: readonly string[];
+  readonly enablingTool?: string;
+  readonly pausedWorkOrderIds: readonly string[];
+}
+
+const SERVICE_STATES: ReadonlySet<string> = new Set([
+  'ok',
+  'degraded',
+  'blocked',
+]);
+
+/**
+ * Reads `desks.infrastructure.assetWatch`. The engine already decides the
+ * service state, affects and recovery tool; this only drops malformed rows and
+ * keeps the published order.
+ */
+export function assetWatchRows(raw: unknown): AssetWatchRow[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((entry) => {
+    const record = asRecord(entry);
+    const assetId = record['assetId'];
+    const condition = numeric(record['condition']);
+    const serviceState = record['serviceState'];
+    if (
+      typeof assetId !== 'string' ||
+      assetId.length === 0 ||
+      condition === undefined ||
+      typeof serviceState !== 'string' ||
+      !SERVICE_STATES.has(serviceState)
+    ) {
+      return [];
+    }
+    const kind = record['kind'];
+    const affects = Array.isArray(record['affects'])
+      ? record['affects'].filter(
+          (affect): affect is string => typeof affect === 'string',
+        )
+      : [];
+    const enablingTool = record['enablingTool'];
+    const paused = Array.isArray(record['pausedWorkOrderIds'])
+      ? record['pausedWorkOrderIds'].filter(
+          (id): id is string => typeof id === 'string',
+        )
+      : [];
+    return [
+      {
+        assetId,
+        kind: typeof kind === 'string' ? kind : 'asset',
+        condition: clamp(condition, 0, 100),
+        serviceState: serviceState as AssetWatchServiceState,
+        affects,
+        ...(typeof enablingTool === 'string' && enablingTool.length > 0
+          ? { enablingTool }
+          : {}),
+        pausedWorkOrderIds: paused,
+      },
+    ];
+  });
+}
+
+/**
+ * Watch rows that block field access. The blocked-field banner names these
+ * rows and nothing else; the service state and affects come from the engine.
+ */
+export function blockedAccessRows(
+  rows: readonly AssetWatchRow[],
+): AssetWatchRow[] {
+  return rows.filter(
+    (row) =>
+      row.serviceState === 'blocked' && row.affects.includes('field_access'),
+  );
+}
+
+/** One energy installation with the structure condition that derates it. */
+export interface EnergySiteRow {
+  readonly id: string;
+  readonly technology?: string;
+  readonly fieldId?: string;
+  readonly acres?: number;
+  readonly capacityKw?: number;
+  readonly performanceRatio?: number;
+  readonly capitalCents?: number;
+  readonly annualRevenueCents?: number;
+  readonly decommissionLiabilityCents?: number;
+  readonly conditionPct?: number;
+  readonly lastSettledKwhGenerated?: number;
+}
+
+const ENERGY_SITE_KIND = /^energy.?site$/i;
+
+/**
+ * Reads energy installation records and joins each to its structure record by
+ * id for condition. Every field is optional: absent values stay absent so the
+ * card can print `Not published` instead of a plausible default.
+ */
+export function energySiteRows(
+  records: readonly EntityRecordView[],
+): EnergySiteRow[] {
+  const structures = new Map<string, Record<string, unknown>>();
+  for (const record of records) {
+    if (!/^structure$/i.test(record.kind)) continue;
+    structures.set(record.id, asRecord(record.fields));
+  }
+  return records.flatMap((record): EnergySiteRow[] => {
+    if (!ENERGY_SITE_KIND.test(record.kind)) return [];
+    const fields = asRecord(record.fields);
+    const structure = structures.get(record.id);
+    const technology =
+      typeof fields['technology'] === 'string'
+        ? fields['technology']
+        : undefined;
+    const fieldId =
+      typeof fields['fieldId'] === 'string' ? fields['fieldId'] : undefined;
+    const acres = numeric(fields['acres']);
+    const capacityKw = numeric(fields['capacityKw']);
+    const performanceRatio = numeric(fields['performanceRatio']);
+    const capitalCents = numeric(fields['capitalCents']);
+    const annualRevenueCents = numeric(fields['annualRevenueCents']);
+    const decommissionLiabilityCents = numeric(
+      fields['decommissionLiabilityCents'],
+    );
+    const conditionPct = numeric(structure?.['condition']);
+    const lastSettledKwhGenerated = numeric(
+      fields['lastSettledKwhGenerated'],
+    );
+    return [
+      {
+        id: record.id,
+        ...(technology === undefined ? {} : { technology }),
+        ...(fieldId === undefined ? {} : { fieldId }),
+        ...(acres === undefined ? {} : { acres }),
+        ...(capacityKw === undefined ? {} : { capacityKw }),
+        ...(performanceRatio === undefined ? {} : { performanceRatio }),
+        ...(capitalCents === undefined ? {} : { capitalCents }),
+        ...(annualRevenueCents === undefined ? {} : { annualRevenueCents }),
+        ...(decommissionLiabilityCents === undefined
+          ? {}
+          : { decommissionLiabilityCents }),
+        ...(conditionPct === undefined ? {} : { conditionPct }),
+        ...(lastSettledKwhGenerated === undefined
+          ? {}
+          : { lastSettledKwhGenerated }),
+      },
+    ];
+  });
 }

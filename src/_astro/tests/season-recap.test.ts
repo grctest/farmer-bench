@@ -130,6 +130,68 @@ describe('buildSeasonRecap', () => {
     ]);
   });
 
+  test('attributes served business slices to the money recap', () => {
+    const recap = buildSeasonRecap(
+      fullInput({
+        context: {
+          ...context(),
+          desks: {
+            tax: {
+              incomeCents: 900_000,
+              taxDueCents: 120_000,
+              prepaidCents: 40_000,
+              balanceDueCents: 80_000,
+              filedThisYear: false,
+              extensionThisYear: true,
+            },
+            labour: {
+              assessedPenaltyCents: 12_000,
+              penaltyNoticeCount: 2,
+              unfiledMarkers: [],
+              reserveBondCents: 50_000,
+              onCallHead: 1,
+              reserveConfigured: true,
+              freshAsOfDay: 300,
+            },
+            lender: {
+              pledgedCollateralIds: ['LOT-1'],
+              payoffReadyIds: [],
+              releasedLienIds: [],
+              pledgedLots: [],
+              receiptedGrainCents: 100_000,
+              advanceCents: 70_000,
+              enforcementActive: false,
+              nextCovenantCheckDay: 120,
+            },
+          },
+        } as unknown as TurnContext,
+      }),
+    );
+    expect(
+      recap.money.settled.find((row) => row.label === 'Tax prepaid'),
+    ).toMatchObject({ state: 'settled', cents: 40_000 });
+    expect(
+      recap.money.settled.find((row) => row.label === 'Labour penalties'),
+    ).toMatchObject({ state: 'settled', cents: 12_000 });
+    expect(
+      recap.money.settled.find((row) => row.label === 'Labour reserve bond'),
+    ).toMatchObject({ state: 'settled', cents: 50_000 });
+    expect(
+      recap.money.estimated.find((row) => row.label === 'Tax balance due'),
+    ).toMatchObject({
+      state: 'estimated',
+      cents: 80_000,
+      detail: 'Engine year-to-date figure; not a filed return',
+    });
+    expect(
+      recap.money.estimated.find((row) => row.label === 'Borrowing base'),
+    ).toMatchObject({
+      state: 'estimated',
+      cents: 70_000,
+      detail: 'Lender advance on pledged collateral; not cash in hand',
+    });
+  });
+
   test('reports missing score and context honestly instead of zero', () => {
     const recap = buildSeasonRecap({
       session: session({ navCents: undefined }),
@@ -240,6 +302,61 @@ describe('buildSeasonRecap', () => {
     expect(html).toContain('Close');
   });
 
+  test('summarizes realized rain, the regional gap, regime and heat dome', () => {
+    const recap = buildSeasonRecap(
+      fullInput({
+        context: {
+          ...context(),
+          fields: [
+            { id: 'F-1', seasonPrecipMm: 214, seasonAnchorGapMm: -54 },
+            { id: 'F-2', seasonPrecipMm: 214, seasonAnchorGapMm: -54 },
+          ],
+          weather: {
+            today: {
+              forecastBand: { regime: 'dry' },
+              heatDome: { armed: true, hotDayStreak: 2 },
+            },
+            days: [],
+          },
+        } as unknown as TurnContext,
+      }),
+    );
+    expect(recap.weather).toContainEqual({
+      label: 'Season rain',
+      state: 'reported',
+      value: '214 mm',
+      detail: 'Realized on the fields',
+    });
+    expect(recap.weather).toContainEqual({
+      label: 'Gap to regional normal',
+      state: 'reported',
+      value: '54 mm behind',
+      detail: 'Estimate against a regional average, not a forecast',
+    });
+    expect(recap.weather).toContainEqual({
+      label: 'Regime at close',
+      state: 'reported',
+      value: 'Dry',
+    });
+    expect(recap.weather).toContainEqual({
+      label: 'Heat dome',
+      state: 'reported',
+      value: 'Armed',
+      detail: '2 hot day streak',
+    });
+  });
+
+  test('reports weather rows it does not have instead of zeros', () => {
+    const recap = buildSeasonRecap({ session: session() });
+    const labels = recap.weather.map((row) => [row.label, row.state]);
+    expect(labels).toEqual([
+      ['Season rain', 'not reported'],
+      ['Gap to regional normal', 'not reported'],
+      ['Regime at close', 'not reported'],
+      ['Heat dome', 'not reported'],
+    ]);
+  });
+
   test('marks absent rows as not reported in the dialog', () => {
     const recap = buildSeasonRecap({ session: session() });
     const html = renderToStaticMarkup(
@@ -251,5 +368,132 @@ describe('buildSeasonRecap', () => {
     );
     expect(html).toContain('not reported');
     expect(html).not.toContain('$0.00');
+  });
+
+  test('spatial evidence reports world, LOD failure and capped parity honestly', () => {
+    const recap = buildSeasonRecap(
+      fullInput({
+        context: {
+          ...context(),
+          spatial: {
+            worldScope: 'world-7',
+            cacheVersion: 4,
+            cacheBumps: 2,
+            lastBumpReason: 'zone-commits:2',
+            fields: [
+              {
+                fieldId: 'F-001',
+                cellM: 5,
+                lodDegraded: true,
+                checksum: 'abcdef0123456789',
+              },
+            ],
+          },
+          notices: [
+            {
+              id: 'N-1',
+              code: 'GRID_LOD_DOWNGRADE',
+              message: 'LOD guard: 1m -> 5m',
+              day: 3,
+              yearIndex: 0,
+              phase: 'night',
+            },
+          ],
+          noticesDropped: 4,
+        } as unknown as TurnContext,
+      }),
+    );
+    const byLabel = new Map(recap.spatial.map((row) => [row.label, row]));
+    expect(byLabel.get('Grid world')?.value).toBe('world-7');
+    expect(byLabel.get('Roll-up cache')?.value).toBe('v4');
+    expect(byLabel.get('Roll-up cache')?.detail).toContain('zone-commits:2');
+    expect(byLabel.get('Field checksums')?.value).toBe('1 of 1 field(s)');
+    expect(byLabel.get('LOD')?.value).toBe('fail');
+    expect(byLabel.get('Sharded parity')?.value).toBe('unavailable');
+    expect(byLabel.get('Sharded parity')?.detail).toContain('capped');
+    expect(byLabel.get('Codec verification')?.state).toBe('not reported');
+  });
+});
+
+describe('input evidence lines', () => {
+  test('reads nutrition, amendment, irrigation and variety honestly', () => {
+    const recap = buildSeasonRecap({
+      session: session(),
+      context: {
+        ...context(),
+        fields: [
+          {
+            fieldId: 'F-1',
+            nutrientAdvice: {
+              soilNitrogenLbPerAcre: 42,
+              sufficiency: {
+                limitingNutrient: 'nitrogen',
+                nitrogen: { uptakeFraction: 0.8 },
+              },
+              credits: { totalLbPerAcre: 70 },
+            },
+            amendmentProfile: {
+              records: [],
+              slotsUsed: 1,
+              slotsCap: 6,
+              uptakeFactor: 1.06,
+              uptakeCap: 1.2,
+              waterFactor: 1.08,
+              nitrogenCreditKgHa: 18,
+              profiles: [],
+            },
+            waterBudget: {
+              irrigation: {
+                events: 2,
+                volumeMl: 1.5,
+                energyKwh: 12.5,
+                costCents: 13_750,
+                last: {
+                  day: 180,
+                  volumeMl: 0.75,
+                  energyKwh: 6.25,
+                  costCents: 6_875,
+                },
+              },
+            },
+          },
+        ],
+        desks: {
+          crop: {
+            fieldHistory: [
+              {
+                fieldId: 'F-1',
+                seasons: [
+                  { cropId: 'corn', yearIndex: 0, yieldPerAcre: 180 },
+                  { cropId: 'corn', yearIndex: 1, yieldPerAcre: 200 },
+                ],
+                distinctCrops: 1,
+              },
+            ],
+          },
+        },
+      } as unknown as TurnContext,
+    });
+    const byLabel = new Map(recap.inputs.map((row) => [row.label, row]));
+    expect(byLabel.get('Nutrition · F-1')?.value).toBe(
+      'Soil N 42 lb/ac · credit 70 lb/ac · 80% uptake (nitrogen limiting)',
+    );
+    expect(byLabel.get('Amendments · F-1')?.value).toBe(
+      'uptake ×1.06 · water ×1.08 · N 18 kg/ha · avg yield 190 (2 seasons)',
+    );
+    expect(byLabel.get('Irrigation · F-1')?.value).toBe(
+      '1.5 ML · 12.5 kWh · $137.50',
+    );
+    expect(byLabel.get('Variety performance')?.state).toBe('not reported');
+  });
+
+  test('marks every input line missing without a context', () => {
+    const recap = buildSeasonRecap({ session: session() });
+    expect(recap.inputs.map((row) => row.state)).toEqual([
+      'not reported',
+      'not reported',
+      'not reported',
+      'not reported',
+    ]);
   });
 });

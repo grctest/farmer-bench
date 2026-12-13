@@ -4,7 +4,10 @@ import type { ReactElement } from 'react';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { TurnContext } from '../src/api/types.ts';
-import { FieldStandCard } from '../src/components/game/field-stand-card.tsx';
+import {
+  FieldConditionCard,
+  FieldStandCard,
+} from '../src/components/game/field-stand-card.tsx';
 
 function contextWith(fields: readonly unknown[]): TurnContext {
   return { fields } as unknown as TurnContext;
@@ -178,5 +181,125 @@ describe('FieldStandCard', () => {
       }),
     );
     expect(text).not.toContain('Replant this field');
+  });
+
+  test('compares emergence with the engine target instead of deriving a call', () => {
+    const text = textOf(
+      createElement(FieldStandCard, {
+        context: contextWith([
+          {
+            fieldId: 'F-1',
+            crop: { id: 'corn' },
+            emergedPlantsPerAcre: 27_000,
+            targetPlantsPerAcre: 30_000,
+            replantRecommended: false,
+          },
+        ]),
+      }),
+    );
+    expect(text).toContain('Emerged 27,000 of 30,000 target (90%).');
+    expect(text).toContain('Engine verdict: no replant call.');
+    expect(text).toContain('target 30000 plants/ac');
+  });
+
+  test('reads flower cuts taken, expected and GDD to the next cut', () => {
+    const text = textOf(
+      createElement(FieldStandCard, {
+        context: contextWith([
+          {
+            fieldId: 'F-1',
+            crop: { id: 'sunflower' },
+            flowerCutting: {
+              cutsThisYear: 3,
+              expectedCutsPerYear: 9,
+              gddToNextCut: 120.5,
+              enablingTool: 'harvest_field',
+            },
+          },
+        ]),
+      }),
+    );
+    expect(text).toContain('3 of 9 this year');
+    expect(text).toContain('next cut after 120.5 GDD');
+    expect(text).toContain('cut with harvest_field');
+    expect(text).toContain('Bloom stage: Not published');
+  });
+
+  test('omits the flower row for a non-flower stand', () => {
+    const text = textOf(
+      createElement(FieldStandCard, {
+        context: contextWith([{ fieldId: 'F-1', crop: { id: 'corn' } }]),
+      }),
+    );
+    expect(text).not.toContain('Flower cuts');
+  });
+
+  test('says the target is not published when the engine has none', () => {
+    const text = textOf(
+      createElement(FieldStandCard, {
+        context: contextWith([
+          {
+            fieldId: 'F-1',
+            crop: { id: 'corn' },
+            emergedPlantsPerAcre: 24_000,
+          },
+        ]),
+      }),
+    );
+    expect(text).toContain('Target population not published.');
+  });
+});
+
+describe('FieldConditionCard', () => {
+  test('reads the condition facts the field observation publishes', () => {
+    const text = textOf(
+      createElement(FieldConditionCard, {
+        context: contextWith([
+          {
+            id: 'F-9',
+            ph: 6.2,
+            limeStale: true,
+            soilWaterMm: 42,
+            fieldCapacityMm: 80,
+            wiltingPointMm: 20,
+            waterFilledPoreSpace: 55,
+            trafficable: false,
+            trafficabilityReason: 'wet soil',
+            tileInstalled: true,
+            tileConditionPct: 70,
+            outletBlocked: true,
+            effectiveDrainageMmPerDay: 4,
+            pestPressure: {
+              profileName: 'Corn rootworm',
+              kind: 'insect',
+              pressure: 30,
+              actionThreshold: 20,
+              provisional: false,
+            },
+          },
+        ]),
+      }),
+    );
+    expect(text).toContain('F-9');
+    expect(text).toContain('pH');
+    expect(text).toContain('lime stale');
+    expect(text).toContain('42 mm of 80 mm capacity');
+    expect(text).toContain('wilting at 20 mm');
+    expect(text).toContain('WFPS');
+    expect(text).toContain('55%');
+    expect(text).toContain('wet soil');
+    expect(text).toContain('tile installed');
+    expect(text).toContain('outlet blocked');
+    expect(text).toContain('Corn rootworm');
+    expect(text).toContain('30 vs threshold 20');
+  });
+
+  test('renders nothing when no field publishes a condition', () => {
+    const text = textOf(
+      createElement(FieldConditionCard, {
+        context: contextWith([{ id: 'F-1', crop: { id: 'corn' } }]),
+      }),
+    );
+    expect(text).toBe('');
   });
 });

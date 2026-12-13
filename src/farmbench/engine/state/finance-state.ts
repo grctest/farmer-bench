@@ -34,6 +34,11 @@ export interface TermLoanState {
   readonly annualInterestBps: number;
   readonly dueYearIndex: number;
   readonly dueDay: number;
+  /**
+   * Outstanding principal; the rest of `balanceCents` is capitalized charge.
+   * Absent on legacy loans that never recorded it.
+   */
+  readonly principalCents?: number;
   readonly microInterestChargedThroughDay?: number;
 }
 

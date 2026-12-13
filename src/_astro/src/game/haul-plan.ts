@@ -1,6 +1,6 @@
 import type { ReceiptRow } from '@/components/common/game-ui';
 import { money } from '@/lib/format';
-import type { SaleableLotView } from './desk-views';
+import type { ElevatorView, SaleableLotView } from './desk-views';
 
 export type DeliveryStage = 'schedule' | 'haul' | 'settle' | 'done' | 'unknown';
 
@@ -70,5 +70,145 @@ export function haulEstimate(input: {
     rows,
     netCents,
     ...(dryingOffer === undefined ? {} : { dryingOffer }),
+  };
+}
+
+export type DestinationStatus = 'open' | 'nearly-full' | 'full';
+
+export interface DestinationSlotRow {
+  readonly slotId: string;
+  readonly elevatorId: string;
+  readonly day: number;
+  readonly capacityUnits: number;
+  readonly bookedUnits: number;
+  readonly farmBookedUnits: number;
+  readonly availableUnits: number;
+  readonly fillPct: number;
+  readonly status: DestinationStatus;
+  readonly statusLabel: 'Open' | 'Nearly full' | 'Full today';
+}
+
+export interface DestinationUnpublished {
+  readonly field: string;
+  readonly reason: string;
+}
+
+export interface DestinationBoardView {
+  readonly capacityUnits?: number;
+  readonly bookedUnits?: number;
+  readonly availableUnits?: number;
+  readonly fillPct?: number;
+  readonly capacityWords?: string;
+  readonly queueDays?: number;
+  readonly handlingCentsPerBu?: number;
+  readonly freightCentsPerKm?: number;
+  readonly queueCostCentsPerHour?: number;
+  readonly rows: readonly DestinationSlotRow[];
+  readonly notPublished: readonly DestinationUnpublished[];
+}
+
+const STATUS_LABEL: Readonly<
+  Record<DestinationStatus, DestinationSlotRow['statusLabel']>
+> = {
+  open: 'Open',
+  'nearly-full': 'Nearly full',
+  full: 'Full today',
+};
+
+/** Presentation band: the engine's own capacity and bookings set the status. */
+const NEARLY_FULL_PCT = 80;
+
+function destinationStatus(
+  availableUnits: number,
+  fillPct: number,
+): DestinationStatus {
+  if (availableUnits <= 0) return 'full';
+  return fillPct >= NEARLY_FULL_PCT ? 'nearly-full' : 'open';
+}
+
+const MATRIX_NOT_PUBLISHED: readonly DestinationUnpublished[] = [
+  {
+    field: 'Destination net estimates',
+    reason:
+      'get_elevator_matrix ranks each buyer by net revenue after basis, premium, drying, freight and queue cost, but the tool result is not projected into the turn context.',
+  },
+  {
+    field: 'Per-buyer receiving capacity',
+    reason:
+      'The context publishes the shared elevator slots; each buyer has its own receiving band inside get_elevator_matrix.',
+  },
+  {
+    field: 'Buyer distance and terms',
+    reason:
+      'Haul distances, moisture discounts and grade discounts are computed inside the elevator matrix tool and are not part of the observation.',
+  },
+];
+
+/**
+ * Destination board from the published elevator slice: shared receiving days
+ * with capacity, bookings and status. The ranked net matrix is named as not
+ * published instead of being reconstructed from market prices.
+ */
+export function destinationBoard(
+  elevator: ElevatorView | undefined,
+): DestinationBoardView {
+  const notPublished = [...MATRIX_NOT_PUBLISHED];
+  if (elevator === undefined) {
+    return { rows: [], notPublished };
+  }
+  const capacityUnits = elevator.capacityUnits;
+  const bookedUnits = elevator.bookedUnits;
+  // The pooled summary counts NPC bookings only; the farm's own reservations
+  // are per slot, so they are subtracted here to keep the free figure honest.
+  const farmReservedUnits = elevator.slots.reduce(
+    (total, slot) => total + (slot.farmBookedUnits ?? 0),
+    0,
+  );
+  const committedUnits = bookedUnits + farmReservedUnits;
+  const availableUnits = Math.max(0, capacityUnits - committedUnits);
+  const fillPct =
+    capacityUnits > 0 ? Math.round((committedUnits / capacityUnits) * 100) : 0;
+  const rows = elevator.slots
+    .map((slot): DestinationSlotRow => {
+      const farmBookedUnits = slot.farmBookedUnits ?? 0;
+      const available =
+        slot.availableUnits ??
+        Math.max(0, slot.capacityUnits - slot.bookedUnits - farmBookedUnits);
+      const rowFill =
+        slot.capacityUnits > 0
+          ? Math.round(
+              ((slot.capacityUnits - available) / slot.capacityUnits) * 100,
+            )
+          : 0;
+      const status = destinationStatus(available, rowFill);
+      return {
+        slotId: slot.slotId,
+        elevatorId: slot.elevatorId,
+        day: slot.day,
+        capacityUnits: slot.capacityUnits,
+        bookedUnits: slot.bookedUnits,
+        farmBookedUnits,
+        availableUnits: available,
+        fillPct: rowFill,
+        status,
+        statusLabel: STATUS_LABEL[status],
+      };
+    })
+    .sort((left, right) => left.day - right.day)
+    .slice(0, 7);
+  return {
+    capacityUnits,
+    bookedUnits,
+    availableUnits,
+    fillPct,
+    capacityWords: `${committedUnits.toLocaleString()} of ${capacityUnits.toLocaleString()} bu committed - ${availableUnits.toLocaleString()} bu free in the slot window`,
+    queueDays: elevator.queueDays,
+    ...(elevator.handlingCentsPerBu === undefined
+      ? {}
+      : { handlingCentsPerBu: elevator.handlingCentsPerBu }),
+    freightCentsPerKm: elevator.freightCentsPerKm,
+    queueCostCentsPerHour: elevator.queueCostCentsPerHour,
+    rows,
+    notPublished,
   };
 }

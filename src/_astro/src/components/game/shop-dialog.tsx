@@ -5,13 +5,20 @@ import { Input } from '@/components/ui/input';
 import { useFocusTrap } from '@/hooks/use-focus-trap';
 import { money } from '@/lib/format';
 
-type ShopTab = 'seeds' | 'inputs' | 'animals' | 'equipment' | 'people';
+type ShopTab =
+  | 'seeds'
+  | 'inputs'
+  | 'animals'
+  | 'equipment'
+  | 'processing'
+  | 'people';
 
 const TABS: readonly ShopTab[] = [
   'seeds',
   'inputs',
   'animals',
   'equipment',
+  'processing',
   'people',
 ];
 
@@ -48,19 +55,26 @@ export function ShopDialog({
   const dialogRef = useFocusTrap<HTMLDivElement>(open);
   const [tab, setTab] = useState<ShopTab>('seeds');
   const [query, setQuery] = useState('');
+  const [dealerId, setDealerId] = useState<string | undefined>();
   if (!open || context === undefined) return null;
 
-  const products = context.products
-    .map(asRecord)
-    .map((record) => ({
-      id: pick(record, ['productId', 'product_id', 'id']),
-      name: pick(record, ['name', 'label']) ?? 'Product',
-      category: pick(record, ['category']) ?? 'input',
-    }))
-    .filter(
-      (product): product is { id: string; name: string; category: string } =>
-        product.id !== undefined,
-    );
+  const products = context.products.map(asRecord).flatMap((record) => {
+    const id = pick(record, ['productId', 'product_id', 'id']);
+    if (id === undefined) return [];
+    const unit = pick(record, ['unit']);
+    const price = record['basePriceCents'];
+    const stock = record['stockQuantity'];
+    return [
+      {
+        id,
+        name: pick(record, ['name', 'label']) ?? 'Product',
+        category: pick(record, ['category']) ?? 'input',
+        ...(unit === undefined ? {} : { unit }),
+        ...(typeof price === 'number' ? { priceCents: price } : {}),
+        ...(typeof stock === 'number' ? { stockQuantity: stock } : {}),
+      },
+    ];
+  });
   const seeds = products.filter((product) =>
     product.category.toLowerCase().includes('seed'),
   );
@@ -71,6 +85,17 @@ export function ShopDialog({
       product.name.toLowerCase().includes(needle) ||
       product.id.toLowerCase().includes(needle),
   );
+  const dealer = context.desks?.equipment?.dealerMachines ?? [];
+  const dealerNeedle = query.trim().toLowerCase();
+  const shownDealer = dealer.filter(
+    (machine) =>
+      dealerNeedle.length === 0 ||
+      machine.name.toLowerCase().includes(dealerNeedle) ||
+      machine.id.toLowerCase().includes(dealerNeedle) ||
+      machine.kind.toLowerCase().includes(dealerNeedle),
+  );
+  const compared = dealer.find((machine) => machine.id === dealerId);
+  const cashCents = context.finance.cashCents;
 
   return (
     <div className="fixed inset-0 z-50 bg-black/30 p-4">
@@ -113,9 +138,66 @@ export function ShopDialog({
 
         {tab === 'animals' ? (
           <div className="mt-4 space-y-2">
-            <Button onClick={() => onChoose('buy-livestock')}>
-              Buy livestock
-            </Button>
+            {(context.livestock ?? []).length === 0 ? (
+              <Button onClick={() => onChoose('buy-livestock')}>
+                Buy livestock
+              </Button>
+            ) : (
+              <div className="grid gap-2 sm:grid-cols-2">
+                {(context.livestock ?? []).map((species) => (
+                  <div
+                    key={species.speciesId}
+                    className="space-y-1 rounded border p-2 text-sm"
+                  >
+                    <div className="flex flex-wrap items-baseline justify-between gap-2">
+                      <p className="font-medium">{species.name}</p>
+                      {species.purchasePriceCentsPerHead === undefined ? null : (
+                        <span className="tabular-nums">
+                          {money(species.purchasePriceCentsPerHead)}/head
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                      {[
+                        species.housing,
+                        species.cycle,
+                        species.units,
+                      ]
+                        .filter((part): part is string => part !== undefined)
+                        .join(' · ')}
+                    </p>
+                    {species.products.length === 0 ? null : (
+                      <p className="text-xs text-muted-foreground">
+                        Products: {species.products.join(', ')}
+                      </p>
+                    )}
+                    {species.speciesId === 'bees' ? (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => onChoose('manage-bees')}
+                      >
+                        Manage bees in the Apiary desk
+                      </Button>
+                    ) : (
+                      <Button
+                        size="sm"
+                        onClick={() =>
+                          onChoose('buy-livestock', {
+                            species: species.speciesId,
+                            ...(species.starterHead === undefined
+                              ? {}
+                              : { head: species.starterHead }),
+                          })
+                        }
+                      >
+                        Buy {species.name}
+                      </Button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
             <p className="text-sm text-muted-foreground">
               Species, head count, housing, and cost preview open in the
               purchase form.
@@ -123,13 +205,294 @@ export function ShopDialog({
           </div>
         ) : tab === 'equipment' ? (
           <div className="mt-4 space-y-2">
-            <Button onClick={() => onChoose('buy-machine')}>
-              Buy machinery
-            </Button>
-            <p className="text-sm text-muted-foreground">
-              Dealer inventory, financing, and delivery open in the purchase
-              form.
-            </p>
+            {dealer.length === 0 ? (
+              <>
+                <Button onClick={() => onChoose('buy-machine')}>
+                  Buy machinery
+                </Button>
+                <p className="text-sm text-muted-foreground">
+                  The dealer catalog is not published in this session; the
+                  purchase form still lists what the server offers.
+                </p>
+              </>
+            ) : (
+              <>
+                <Input
+                  aria-label="Search dealer machinery"
+                  placeholder="Search machinery by name, kind or id"
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                />
+                <ul className="max-h-72 space-y-1 overflow-auto pr-1">
+                  {shownDealer.map((machine) => {
+                    const active = machine.id === dealerId;
+                    return (
+                      <li
+                        key={machine.id}
+                        className={`rounded border p-2 text-sm ${
+                          active ? 'border-primary/50 bg-muted' : ''
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() =>
+                            setDealerId(active ? undefined : machine.id)
+                          }
+                          className="flex w-full flex-wrap items-baseline gap-2 text-left"
+                        >
+                          <span className="font-medium">{machine.name}</span>
+                          <span className="rounded border px-1 text-[10px] uppercase">
+                            {machine.tier}
+                          </span>
+                          {machine.powerHp === undefined ? null : (
+                            <span className="text-xs tabular-nums">
+                              {machine.powerHp} hp
+                            </span>
+                          )}
+                          {machine.workingWidthM === undefined ? null : (
+                            <span className="text-xs tabular-nums">
+                              {machine.workingWidthM} m
+                            </span>
+                          )}
+                          <span className="ml-auto tabular-nums">
+                            {money(machine.purchasePriceCents)}
+                          </span>
+                        </button>
+                        <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
+                          <span>
+                            new {money(machine.purchasePriceCents)}
+                          </span>
+                          {machine.usedPriceCents === undefined ? null : (
+                            <span>used {money(machine.usedPriceCents)}</span>
+                          )}
+                          {machine.leaseCentsPerMonth === undefined ? null : (
+                            <span>
+                              lease {money(machine.leaseCentsPerMonth)}/mo
+                            </span>
+                          )}
+                          <span>
+                            {machine.leadTimeDays === 0
+                              ? 'available now'
+                              : `${machine.leadTimeDays} day lead`}
+                          </span>
+                        </div>
+                        {machine.capabilities.length === 0 ? null : (
+                          <p className="mt-0.5 text-xs text-muted-foreground">
+                            Works: {machine.capabilities.join(', ')}
+                          </p>
+                        )}
+                        {machine.cropScope.length === 0 ? null : (
+                          <p className="text-xs text-muted-foreground">
+                            Crops: {machine.cropScope.join(', ')}
+                          </p>
+                        )}
+                      </li>
+                    );
+                  })}
+                  {shownDealer.length === 0 ? (
+                    <li className="px-3 py-4 text-center text-sm text-muted-foreground">
+                      No dealer machine matches.
+                    </li>
+                  ) : null}
+                </ul>
+                {compared === undefined ? (
+                  <p className="text-xs text-muted-foreground">
+                    Pick a machine to compare buying new, buying used and
+                    leasing.
+                  </p>
+                ) : (
+                  <div className="space-y-1 rounded border p-2 text-xs">
+                    <p className="font-medium">{compared.name} - compare</p>
+                    <table className="w-full tabular-nums">
+                      <thead>
+                        <tr className="border-b text-left text-muted-foreground">
+                          <th scope="col" className="py-0.5 font-medium">
+                            Option
+                          </th>
+                          <th scope="col" className="py-0.5 text-right font-medium">
+                            Price
+                          </th>
+                          <th scope="col" className="py-0.5 text-right font-medium">
+                            Delivery
+                          </th>
+                          <th scope="col" className="py-0.5 text-right font-medium">
+                            Cash after
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        <tr className="border-b border-border/50">
+                          <th scope="row" className="py-0.5 text-left font-normal">
+                            Buy new
+                          </th>
+                          <td className="py-0.5 text-right">
+                            {money(compared.purchasePriceCents)}
+                          </td>
+                          <td className="py-0.5 text-right">
+                            {compared.leadTimeDays === 0
+                              ? 'now'
+                              : `${compared.leadTimeDays} d`}
+                          </td>
+                          <td className="py-0.5 text-right">
+                            {money(cashCents - compared.purchasePriceCents)}
+                          </td>
+                        </tr>
+                        {compared.usedPriceCents === undefined ? null : (
+                          <tr className="border-b border-border/50">
+                            <th scope="row" className="py-0.5 text-left font-normal">
+                              Buy used
+                            </th>
+                            <td className="py-0.5 text-right">
+                              {money(compared.usedPriceCents)}
+                            </td>
+                            <td className="py-0.5 text-right">now</td>
+                            <td className="py-0.5 text-right">
+                              {money(cashCents - compared.usedPriceCents)}
+                            </td>
+                          </tr>
+                        )}
+                        {compared.leaseCentsPerMonth === undefined ? null : (
+                          <tr>
+                            <th scope="row" className="py-0.5 text-left font-normal">
+                              Lease
+                            </th>
+                            <td className="py-0.5 text-right">
+                              {money(compared.leaseCentsPerMonth)}/mo
+                            </td>
+                            <td className="py-0.5 text-right">
+                              {compared.leadTimeDays === 0
+                                ? 'now'
+                                : `${compared.leadTimeDays} d`}
+                            </td>
+                            <td className="py-0.5 text-right">monthly</td>
+                          </tr>
+                        )}
+                      </tbody>
+                    </table>
+                    <p className="text-muted-foreground">
+                      Cash after is before financing; NAV impact settles in the
+                      engine purchase preview, not on this sheet.
+                    </p>
+                    <div className="flex flex-wrap gap-1.5">
+                      <Button
+                        size="sm"
+                        onClick={() =>
+                          onChoose('buy-machine', {
+                            equipmentId: compared.id,
+                          })
+                        }
+                      >
+                        Buy new
+                      </Button>
+                      {compared.usedPriceCents === undefined ? null : (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() =>
+                            onChoose('buy-machine', {
+                              equipmentId: compared.id,
+                              used: true,
+                            })
+                          }
+                        >
+                          Buy used
+                        </Button>
+                      )}
+                      {compared.leaseCentsPerMonth === undefined ? null : (
+                        <span className="self-center text-muted-foreground">
+                          Lease opens in the machinery specialist form.
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        ) : tab === 'processing' ? (
+          <div className="mt-4 space-y-2">
+            {(() => {
+              const valueAdded = context.desks?.valueAdded;
+              if (valueAdded === undefined) {
+                return (
+                  <p className="text-sm text-muted-foreground">
+                    Processing line profiles are awaiting the server
+                    projection.
+                  </p>
+                );
+              }
+              return (
+                <>
+                  <p className="text-xs text-muted-foreground">
+                    {valueAdded.lineCount} of {valueAdded.maxLines} processing
+                    lines built. Built lines appear in Holdings -&gt;
+                    Processing lines and in the Processing desk.
+                  </p>
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    {valueAdded.lineCatalog.map((line) => {
+                      const grossPerDayCents = Math.round(
+                        line.capacityKgPerDay *
+                          line.yieldRatio *
+                          line.salePriceCentsPerKg,
+                      );
+                      const paybackDays =
+                        grossPerDayCents > 0
+                          ? Math.ceil(line.capitalCents / grossPerDayCents)
+                          : undefined;
+                      const affordable = cashCents >= line.capitalCents;
+                      return (
+                        <div
+                          key={line.kind}
+                          className="space-y-1 rounded border p-2 text-sm"
+                        >
+                          <div className="flex flex-wrap items-baseline justify-between gap-2">
+                            <p className="font-medium">{line.label}</p>
+                            <span className="tabular-nums">
+                              {money(line.capitalCents)}
+                            </span>
+                          </div>
+                          <p className="text-xs text-muted-foreground">
+                            {line.capacityKgPerDay} kg/day ·{' '}
+                            {Math.round(line.yieldRatio * 100)}% yield ·{' '}
+                            {line.shelfLifeDays}-day shelf · sells near{' '}
+                            {money(line.salePriceCentsPerKg)}/kg
+                          </p>
+                          <p className="text-xs text-muted-foreground">
+                            Turns {line.inputProductId} into{' '}
+                            {line.kind.replace(/_/g, ' ')}.
+                          </p>
+                          {paybackDays === undefined ? null : (
+                            <p className="text-xs text-muted-foreground">
+                              Payback at full capacity: ~{paybackDays} days
+                              (estimate, before labour, energy and grade)
+                            </p>
+                          )}
+                          <p className="text-xs text-muted-foreground">
+                            Cash {money(cashCents)} -&gt;{' '}
+                            {money(cashCents - line.capitalCents)} · this cannot
+                            be undone quickly.
+                          </p>
+                          <Button
+                            size="sm"
+                            disabled={!affordable}
+                            onClick={() =>
+                              onChoose('build-processing-line', {
+                                lineKind: line.kind,
+                              })
+                            }
+                          >
+                            {affordable
+                              ? `Build ${line.label}`
+                              : 'Not enough cash'}
+                          </Button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </>
+              );
+            })()}
           </div>
         ) : tab === 'people' ? (
           <div className="mt-4 flex flex-wrap gap-2">
@@ -165,6 +528,12 @@ export function ShopDialog({
                     <p className="font-medium">{product.name}</p>
                     <p className="text-xs text-muted-foreground">
                       {product.category} · {product.id}
+                      {product.priceCents === undefined
+                        ? ''
+                        : ` · ${money(product.priceCents)}${product.unit === undefined ? '' : `/${product.unit}`}`}
+                      {product.stockQuantity === undefined
+                        ? ''
+                        : ` · on farm ${product.stockQuantity}${product.unit === undefined ? '' : ` ${product.unit}`}`}
                     </p>
                   </div>
                   <Button

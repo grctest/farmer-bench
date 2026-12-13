@@ -343,6 +343,8 @@ function buildAttemptProvenance(input: {
         timeoutMs: input.dayOptions.timeoutMs ?? null,
         toolMode: input.dayOptions.tools === undefined ? 'session' : 'explicit',
         observability: observability ?? 'full',
+        conversationMode: 'per-day',
+        observationPolicy: 'full-per-round',
       }),
     ) as Record<string, unknown>,
     horizonDays: input.days,

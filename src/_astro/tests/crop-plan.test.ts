@@ -2,10 +2,13 @@ import { describe, expect, test } from 'bun:test';
 import {
   binStrip,
   cropGuide,
+  cropHandlingProfile,
   fieldHistoryRow,
+  fieldRisk,
   fieldStress,
   harvestReadiness,
   lossExplanations,
+  plantingWindows,
   rotationHint,
 } from '../src/game/crop-plan.ts';
 
@@ -163,7 +166,7 @@ describe('rotationHint', () => {
         { id: 'F-1', cropId: 'corn', previousCropId: 'soybean' },
         [],
       ),
-    ).toEqual({ after: 'soybean', note: 'legume N credit possible' });
+    ).toEqual({ after: 'soybean', note: 'soybean banked legume N in the soil' });
   });
 
   test('reads the previous crop from a linked record', () => {
@@ -191,6 +194,21 @@ describe('rotationHint', () => {
     expect(
       rotationHint({ id: 'F-1', cropId: 'corn', previousCrop: 'sorghum' }, []),
     ).toEqual({ after: 'sorghum' });
+  });
+
+  const crops = [
+    { cropId: 'soybean', name: 'Soybean' },
+    { cropId: 'canola', name: 'Canola', category: 'oilseed' },
+  ];
+
+  test('names the banked soybean credit without crediting the next crop', () => {
+    const hint = rotationHint(
+      { id: 'F-1', cropId: 'canola', previousCropId: 'soybean' },
+      [],
+      crops,
+    );
+    expect(hint?.note).toContain('soybean banked legume N in the soil');
+    expect(hint?.note).toContain('Canola fixes no nitrogen');
   });
 });
 
@@ -246,10 +264,39 @@ describe('harvestReadiness', () => {
     expect(harvestReadiness({ gddFraction: 1 }, undefined).ready).toBe(true);
   });
 
+  test('reads the explain quality split and labels it an estimate', () => {
+    const result = harvestReadiness(
+      {
+        stage: 'mature',
+        explain: { qualitySplit: { moisturePct: 17.5 } },
+      },
+      { name: 'Corn' },
+    );
+    expect(result.reasons.join(' ')).toContain('Estimated moisture 17.5%');
+    expect(result.reasons.join(' ')).toContain('above 15%');
+  });
+
   test('explains a field with no stage or GDD', () => {
     const result = harvestReadiness({}, undefined);
     expect(result.ready).toBe(false);
     expect(result.reasons.join(' ')).toContain('No stage or GDD');
+  });
+
+  test('reads produce moisture as fruit water, never a drying charge', () => {
+    const result = harvestReadiness(
+      { stage: 'mature', moisturePct: 87 },
+      {
+        cropId: 'pumpkin',
+        handling: {
+          handlingClass: 'produce',
+          idealHarvestMoisturePct: { min: 80, max: 85 },
+        },
+      },
+    );
+    expect(result.reasons.join(' ')).toContain('fruit water');
+    expect(result.reasons.join(' ')).toContain('immature');
+    expect(result.reasons.join(' ')).not.toContain('drying charge');
+    expect(result.reasons.join(' ')).not.toContain('elevator');
   });
 });
 
@@ -319,12 +366,14 @@ describe('fieldHistoryRow', () => {
     expect(fieldHistoryRow(rows, 'f-1')).toEqual({
       fieldId: 'f-1',
       seasons: ['corn', 'soybean'],
+      seasonRows: [{ cropId: 'corn' }, { cropId: 'soybean' }],
       distinctCrops: 2,
       diversityIndex: 1,
     });
     expect(fieldHistoryRow(rows, 'f-2')).toEqual({
       fieldId: 'f-2',
       seasons: [],
+      seasonRows: [],
       distinctCrops: 0,
     });
     expect(fieldHistoryRow(rows, 'f-3')).toBeUndefined();
@@ -381,5 +430,246 @@ describe('fieldHistoryRow rotation', () => {
       'f-1',
     );
     expect(row?.rotation).toBeUndefined();
+  });
+});
+
+describe('fieldRisk', () => {
+  test('reads pest pressure against the action threshold with its authority', () => {
+    const chips = fieldRisk({
+      pestPressure: {
+        profileId: 'corn_rootworm',
+        profileName: 'Corn rootworm',
+        kind: 'insect',
+        pressure: 0.3,
+        actionThreshold: 0.2,
+        degreeDayShare: 0.62,
+        provisional: false,
+      },
+    });
+    const chip = chips[0];
+    expect(chip?.id).toBe('pest-pressure');
+    expect(chip?.value).toBe('0.3 / 0.2 · above threshold');
+    expect(chip?.tone).toBe('danger');
+    expect(chip?.ratio).toBeCloseTo(1.5, 5);
+    expect(chip?.authority).toBe('advisory');
+    expect(chip?.detail).toContain('Corn rootworm');
+    expect(chip?.detail).toContain('62% of degree days');
+  });
+
+  test('marks a provisional pressure as estimate/low without a settlement claim', () => {
+    const [chip] = fieldRisk({
+      pestPressure: {
+        profileId: 'white_mould',
+        profileName: 'White mould',
+        kind: 'disease',
+        pressure: 0.1,
+        actionThreshold: 0.2,
+        provisional: true,
+      },
+    });
+    expect(chip?.detail).toContain('provisional - loss band is estimate/low');
+    expect(chip?.value).toContain('below threshold');
+  });
+
+  test('reads persisted resistance and the last spray that moved it', () => {
+    const [chip] = fieldRisk({
+      sprayResistance: {
+        sameModeResistance: 0.32,
+        lastSpray: {
+          orderId: 'WO-1',
+          productId: 'Product A',
+          modeOfAction: 'Group 4',
+          yearIndex: 0,
+          day: 120,
+        },
+      },
+    });
+    expect(chip?.id).toBe('spray-resistance');
+    expect(chip?.value).toBe('32% same-mode');
+    expect(chip?.tone).toBe('warning');
+    expect(chip?.authority).toBe('persisted');
+    expect(chip?.detail).toContain('Group 4');
+    expect(chip?.detail).toContain('day 120');
+  });
+
+  test('keeps the pollination shortfall and the bloom hive hazard apart', () => {
+    const [chip] = fieldRisk({
+      pollination: { factor: 0.72, shortfallPct: 28, bloomSprayHiveRisk: true },
+    });
+    expect(chip?.label).toBe('Pollination');
+    expect(chip?.value).toBe('72% set · bee hazard');
+    expect(chip?.tone).toBe('danger');
+    expect(chip?.detail).toContain('28% shortfall');
+  });
+
+  test('reads the weed band from the stage and bounded pressure', () => {
+    const [chip] = fieldRisk({ weedStage: 'large', weedPressure: 0.9 });
+    expect(chip?.label).toBe('Weed band');
+    expect(chip?.value).toBe('Large · 90%');
+    expect(chip?.tone).toBe('danger');
+    expect(chip?.detail).toContain('raw seedbank stays hidden');
+  });
+
+  test('flags a stale wildlife observation and drops an absent one', () => {
+    const [chip] = fieldRisk({
+      wildlifeObservation: {
+        pressure: null,
+        observationAgeDays: 20,
+        stale: true,
+      },
+    });
+    expect(chip?.value).toBe('not published · stale');
+    expect(chip?.tone).toBe('warning');
+    expect(chip?.detail).toBe('scouted 20 day(s) ago');
+    expect(fieldRisk({})).toEqual([]);
+  });
+
+  test('does not invent a pressure when the pest profile has none', () => {
+    const [chip] = fieldRisk({
+      pestPressure: { profileId: 'aphid', actionThreshold: 0.18 },
+    });
+    expect(chip).toBeUndefined();
+  });
+
+  test('reads amendments, soil water, stage weight and the water gate', () => {
+    const chips = fieldRisk({
+      amendmentCount: 3,
+      soilWaterMm: 12,
+      fieldCapacityMm: 60,
+      wiltingPointMm: 18,
+      waterBudget: {
+        irrigationWindowAdvice: {
+          weight: 1.5,
+          inPeakWindow: true,
+          peakStages: ['flowering', 'grain_fill'],
+          stageWeights: { flowering: 1.5, grain_fill: 1.3 },
+        },
+      },
+      waterService: {
+        status: 'blocked',
+        nextRejectionCode: 'WATER_RIGHT_EXPIRED',
+        nextRejectionReason: 'The water right has expired.',
+      },
+    });
+    const byId = new Map(chips.map((chip) => [chip.id, chip]));
+    expect(byId.get('amendments')?.value).toBe('3 active');
+    expect(byId.get('amendments')?.authority).toBe('persisted');
+    expect(byId.get('soil-water')?.value).toBe('12 / 60 mm');
+    expect(byId.get('soil-water')?.tone).toBe('warning');
+    expect(byId.get('soil-water')?.detail).toBe('wilting point 18 mm');
+    expect(byId.get('water-stage')?.value).toBe('×1.5 · peak window');
+    expect(byId.get('water-stage')?.tone).toBe('warning');
+    expect(byId.get('water-stage')?.detail).toBe('peak: flowering, grain_fill');
+    expect(byId.get('water-gate')?.value).toBe('water right expired');
+    expect(byId.get('water-gate')?.detail).toBe('The water right has expired.');
+  });
+
+  test('keeps water chips absent when the field publishes nothing', () => {
+    expect(
+      fieldRisk({
+        amendmentCount: 0,
+        soilWaterMm: 40,
+        waterBudget: {},
+        waterService: { status: 'ok' },
+      }).map((chip) => chip.id),
+    ).toEqual(['soil-water']);
+  });
+});
+
+describe('cropHandlingProfile', () => {
+  test('reads the projected handling block', () => {
+    const profile = cropHandlingProfile({
+      handling: {
+        handlingClass: 'grain',
+        moistureKind: 'grain moisture',
+        idealHarvestMoisturePct: { min: 15, max: 20 },
+        safeStorageMoisturePct: { min: 13, max: 15 },
+        severeMoisturePct: 22,
+        dryingGatePct: 15,
+        drydownPctPerDay: 0.6,
+        testWeightLbPerBu: { min: 56, max: 56 },
+      },
+    });
+    expect(profile?.safeStorage).toEqual({ min: 13, max: 15 });
+    expect(profile?.severeMoisturePct).toBe(22);
+    expect(profile?.drydownPctPerDay).toBe(0.6);
+    expect(profile?.testWeightLbPerBu).toEqual({ min: 56, max: 56 });
+  });
+
+  test('stays undefined when no band is published', () => {
+    expect(cropHandlingProfile({ name: 'Corn' })).toBeUndefined();
+  });
+});
+
+describe('harvestReadiness bands', () => {
+  const corn = {
+    name: 'Corn',
+    handling: {
+      idealHarvestMoisturePct: { min: 15, max: 20 },
+      safeStorageMoisturePct: { min: 13, max: 15 },
+      severeMoisturePct: 22,
+      drydownPctPerDay: 0.6,
+    },
+  };
+
+  test('uses the market band when the crop publishes one', () => {
+    const result = harvestReadiness(
+      { stage: 'mature', moisturePct: 17 },
+      corn,
+    );
+    expect(result.reasons.join(' ')).toContain('15-20% market band');
+    expect(result.moisture?.valuePct).toBe(17);
+    expect(result.moisture?.safeStorage).toEqual({ min: 13, max: 15 });
+  });
+
+  test('reads a dry crop as inside the safe-storage band', () => {
+    const result = harvestReadiness(
+      { stage: 'mature', moisturePct: 14 },
+      corn,
+    );
+    expect(result.reasons.join(' ')).toContain('13-15% safe-storage band');
+  });
+
+  test('warns above the severe gate', () => {
+    const result = harvestReadiness(
+      { stage: 'mature', moisturePct: 24 },
+      corn,
+    );
+    expect(result.reasons.join(' ')).toContain('22% severe gate');
+  });
+
+  test('forecasts drydown days as an estimate', () => {
+    const result = harvestReadiness(
+      { stage: 'mature', moisturePct: 23 },
+      corn,
+    );
+    expect(result.reasons.join(' ')).toContain('about 5 more day(s)');
+    expect(result.reasons.join(' ')).toContain('estimate');
+  });
+});
+
+describe('plantingWindows', () => {
+  test('reads the catalog window and optimum window', () => {
+    const windows = plantingWindows({
+      plantingWindow: {
+        start: { month: 4, day: 15 },
+        end: { month: 6, day: 5 },
+      },
+      optimalPlantingWindow: {
+        start: { month: 4, day: 25 },
+        end: { month: 5, day: 20 },
+      },
+    });
+    expect(windows.window).toEqual({
+      startMonth: 4,
+      startDay: 15,
+      endMonth: 6,
+      endDay: 5,
+    });
+    expect(windows.optimal?.startMonth).toBe(4);
+  });
+
+  test('is empty when the crop publishes no window', () => {
+    expect(plantingWindows({ name: 'Corn' })).toEqual({});
   });
 });

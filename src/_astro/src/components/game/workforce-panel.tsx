@@ -42,6 +42,8 @@ export function WorkforcePanel({
 }) {
   if (context === undefined) return null;
   const workers = context.workers.map(asRecord);
+  const hired = workers.filter((worker) => worker['owner'] !== true);
+  const owner = workers.find((worker) => worker['owner'] === true);
   const tools = SHORTCUTS.map((name) =>
     context.tools.find((tool) => tool.name === name),
   ).filter((tool): tool is ToolView => tool !== undefined);
@@ -50,15 +52,32 @@ export function WorkforcePanel({
       <CardHeader>
         <CardTitle>Crew</CardTitle>
         <CardDescription>
-          {workers.length} employed · wages, skills, and standing duties.
+          {hired.length} employed · wages, skills, and standing duties.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-2">
-        {workers.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No workers employed.</p>
+        {owner === undefined ? null : (
+          <p className="rounded border bg-muted/40 px-2 py-1.5 text-xs">
+            <span className="font-medium">Owner (you)</span>{' '}
+            {typeof owner['hoursUsedToday'] === 'number'
+              ? `${owner['hoursUsedToday']}${
+                  typeof owner['shiftHours'] === 'number'
+                    ? ` / ${owner['shiftHours']}`
+                    : ''
+                } h`
+              : 'hours not published'}{' '}
+            · span {String(owner['spanUsed'] ?? '?')} /{' '}
+            {String(owner['spanLimit'] ?? '?')} · 0¢/hr, unpaid
+          </p>
+        )}
+        {hired.length === 0 ? (
+          <p className="text-sm text-muted-foreground">
+            No hired workers. You are the whole crew - hire help when your
+            hours run out.
+          </p>
         ) : (
           <ul className="space-y-1 text-xs">
-            {workers.map((worker, index) => {
+            {hired.map((worker, index) => {
               const id =
                 pick(worker, ['workerId', 'worker_id', 'id']) ??
                 `worker-${index + 1}`;

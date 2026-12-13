@@ -9,6 +9,7 @@ import {
   QueueBoard,
   Timeline,
 } from '../src/components/common/game-ui.tsx';
+import { WorkspaceTabs } from '../src/components/common/workspace-tabs.tsx';
 import { JournalPanel } from '../src/components/game/journal-panel.tsx';
 
 function render(element: ReactElement): Window {
@@ -91,5 +92,33 @@ describe('game accessibility', () => {
     expect(
       calendarButtons.every((button) => button.classList.contains('fb-focus')),
     ).toBe(true);
+  });
+});
+
+describe('workspace tabs', () => {
+  test('expose one labelled tablist with a roving tabindex', () => {
+    const window = render(
+      createElement(WorkspaceTabs, {
+        label: 'Crop protection views',
+        tabs: [
+          { id: 'decide', label: 'Decide' },
+          { id: 'compare', label: 'Compare', badge: '2' },
+        ],
+        active: 'compare',
+        onSelect: () => undefined,
+      }),
+    );
+    const list = window.document.querySelector('[role="tablist"]');
+    expect(list?.getAttribute('aria-label')).toBe('Crop protection views');
+    const tabs = [...window.document.querySelectorAll('[role="tab"]')];
+    expect(tabs.map((tab) => tab.getAttribute('aria-selected'))).toEqual([
+      'false',
+      'true',
+    ]);
+    expect(tabs.map((tab) => tab.getAttribute('tabindex'))).toEqual([
+      '-1',
+      '0',
+    ]);
+    expect(tabs[1]?.textContent).toContain('2');
   });
 });

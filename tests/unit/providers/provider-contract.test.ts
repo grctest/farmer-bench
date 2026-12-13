@@ -25,6 +25,7 @@ import {
   type ProviderRequest,
   type ProviderResponse,
   promptFingerprint,
+  requestFingerprint,
 } from '../../../src/farmbench/providers/types.ts';
 import { createSession } from '../../../src/farmbench/runner/dispatcher.ts';
 
@@ -403,7 +404,7 @@ describe('provider session contracts', () => {
           toolCalls: [],
           promptFingerprint: mismatch
             ? promptFingerprint('planted extra context')
-            : promptFingerprint(request.prompt),
+            : requestFingerprint(request),
         };
       },
     });

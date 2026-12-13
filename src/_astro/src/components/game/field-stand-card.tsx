@@ -1,4 +1,5 @@
 import type { TurnContext } from '@/api/types.ts';
+import { MetricGauge } from '@/components/common/game-ui';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -19,13 +20,43 @@ type StandOutlook = {
   readonly uncertaintyLabel?: string;
 };
 
+type StandFlowerCutting = {
+  readonly cutsThisYear: number;
+  readonly expectedCutsPerYear: number;
+  readonly gddToNextCut: number;
+  readonly enablingTool?: string;
+};
+
+type StandPest = {
+  readonly profileName: string;
+  readonly kind: string;
+  readonly pressure: number;
+  readonly actionThreshold: number;
+  readonly provisional: boolean;
+};
+
 type StandRow = {
   readonly fieldId: string;
   readonly cropId?: string;
   readonly emergedPlantsPerAcre?: number;
+  readonly targetPlantsPerAcre?: number;
   readonly crustLossPct?: number;
   readonly replantRecommended?: boolean;
   readonly outlook?: StandOutlook;
+  readonly flowerCutting?: StandFlowerCutting;
+  readonly ph?: number;
+  readonly limeStale?: boolean;
+  readonly soilWaterMm?: number;
+  readonly fieldCapacityMm?: number;
+  readonly wiltingPointMm?: number;
+  readonly wfps?: number;
+  readonly trafficable?: boolean;
+  readonly trafficabilityReason?: string;
+  readonly tileInstalled?: boolean;
+  readonly tileConditionPct?: number;
+  readonly outletBlocked?: boolean;
+  readonly drainageMmPerDay?: number;
+  readonly pest?: StandPest;
 };
 
 function textIn(
@@ -100,12 +131,65 @@ function standRow(entry: unknown, index: number): StandRow | undefined {
   const cropId =
     textIn(crop, ['id', 'cropId', 'crop_id', 'name']) ??
     textIn(field, ['cropId', 'crop_id']);
-  if (cropId === undefined && Object.keys(crop).length === 0) return undefined;
+  const ph = numberIn(field, ['ph']);
+  const limeStale = field['limeStale'] === true ? true : undefined;
+  const soilWaterMm = numberIn(field, ['soilWaterMm']);
+  const fieldCapacityMm = numberIn(field, ['fieldCapacityMm']);
+  const wiltingPointMm = numberIn(field, ['wiltingPointMm']);
+  const wfps = numberIn(field, ['waterFilledPoreSpace']);
+  const trafficable =
+    typeof field['trafficable'] === 'boolean'
+      ? field['trafficable']
+      : undefined;
+  const trafficabilityReason = textIn(field, ['trafficabilityReason']);
+  const tileInstalled =
+    typeof field['tileInstalled'] === 'boolean'
+      ? field['tileInstalled']
+      : undefined;
+  const tileConditionPct = numberIn(field, ['tileConditionPct']);
+  const outletBlocked =
+    typeof field['outletBlocked'] === 'boolean'
+      ? field['outletBlocked']
+      : undefined;
+  const drainageMmPerDay = numberIn(field, ['effectiveDrainageMmPerDay']);
+  const pestRecord = asRecord(field['pestPressure']);
+  const pestName = textIn(pestRecord, ['profileName', 'name']);
+  const pestPressure = numberIn(pestRecord, ['pressure']);
+  const pestThreshold = numberIn(pestRecord, ['actionThreshold']);
+  const pestKind = textIn(pestRecord, ['kind']);
+  const pest =
+    pestName === undefined || pestPressure === undefined
+      ? undefined
+      : {
+          profileName: pestName,
+          kind: pestKind ?? 'pest',
+          pressure: pestPressure,
+          actionThreshold: pestThreshold ?? 0,
+          provisional: pestRecord['provisional'] === true,
+        };
+  const publishesCondition =
+    ph !== undefined ||
+    soilWaterMm !== undefined ||
+    wfps !== undefined ||
+    trafficable !== undefined ||
+    tileInstalled !== undefined ||
+    pest !== undefined;
+  if (
+    cropId === undefined &&
+    Object.keys(crop).length === 0 &&
+    !publishesCondition
+  ) {
+    return undefined;
+  }
   const fieldId =
     textIn(field, ['fieldId', 'field_id', 'id']) ?? `field-${index + 1}`;
   const emergedPlantsPerAcre = numberIn(field, [
     'emergedPlantsPerAcre',
     'emerged_plants_per_acre',
+  ]);
+  const targetPlantsPerAcre = numberIn(field, [
+    'targetPlantsPerAcre',
+    'target_plants_per_acre',
   ]);
   const crustLossPct = numberIn(field, ['crustLossPct', 'crust_loss_pct']);
   const replantRecommended =
@@ -114,13 +198,44 @@ function standRow(entry: unknown, index: number): StandRow | undefined {
       ? true
       : undefined;
   const outlook = outlookOf(field['weatherOutlook']);
+  const cutting = asRecord(field['flowerCutting']);
+  const cutsThisYear = numberIn(cutting, ['cutsThisYear']);
+  const expectedCutsPerYear = numberIn(cutting, ['expectedCutsPerYear']);
+  const gddToNextCut = numberIn(cutting, ['gddToNextCut']);
+  const cutTool = textIn(cutting, ['enablingTool']);
+  const flowerCutting =
+    cutsThisYear === undefined ||
+    expectedCutsPerYear === undefined ||
+    gddToNextCut === undefined
+      ? undefined
+      : {
+          cutsThisYear,
+          expectedCutsPerYear,
+          gddToNextCut,
+          ...(cutTool === undefined ? {} : { enablingTool: cutTool }),
+        };
   return {
     fieldId,
     ...(cropId === undefined ? {} : { cropId }),
     ...(emergedPlantsPerAcre === undefined ? {} : { emergedPlantsPerAcre }),
+    ...(targetPlantsPerAcre === undefined ? {} : { targetPlantsPerAcre }),
     ...(crustLossPct === undefined ? {} : { crustLossPct }),
     ...(replantRecommended === undefined ? {} : { replantRecommended }),
     ...(outlook === undefined ? {} : { outlook }),
+    ...(flowerCutting === undefined ? {} : { flowerCutting }),
+    ...(ph === undefined ? {} : { ph }),
+    ...(limeStale === undefined ? {} : { limeStale }),
+    ...(soilWaterMm === undefined ? {} : { soilWaterMm }),
+    ...(fieldCapacityMm === undefined ? {} : { fieldCapacityMm }),
+    ...(wiltingPointMm === undefined ? {} : { wiltingPointMm }),
+    ...(wfps === undefined ? {} : { wfps }),
+    ...(trafficable === undefined ? {} : { trafficable }),
+    ...(trafficabilityReason === undefined ? {} : { trafficabilityReason }),
+    ...(tileInstalled === undefined ? {} : { tileInstalled }),
+    ...(tileConditionPct === undefined ? {} : { tileConditionPct }),
+    ...(outletBlocked === undefined ? {} : { outletBlocked }),
+    ...(drainageMmPerDay === undefined ? {} : { drainageMmPerDay }),
+    ...(pest === undefined ? {} : { pest }),
   };
 }
 
@@ -158,6 +273,129 @@ function OutlookLine({ outlook }: { outlook: StandOutlook }) {
  * Purpose: the desk shows the engine's stand verdict and forecast band; it
  * never derives a replant call from a UI-side threshold. Owner: this file.
  */
+const CONDITION_KEYS = [
+  'ph',
+  'soilWaterMm',
+  'wfps',
+  'trafficable',
+  'tileInstalled',
+  'pest',
+] as const;
+
+function hasCondition(row: StandRow): boolean {
+  return CONDITION_KEYS.some((key) => row[key] !== undefined);
+}
+
+/**
+ * The published field-condition rows (pH and lime age, soil water against
+ * capacity and wilting point, WFPS, trafficability, drainage and pest
+ * pressure). One primitive, fed by FieldObservation, reused by the Crop,
+ * Water and Pest desks; a value the observation omits stays absent.
+ */
+function ConditionList({ row }: { row: StandRow }) {
+  if (!hasCondition(row)) return null;
+  return (
+    <dl className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px]">
+      {row.ph === undefined ? null : (
+        <div className="flex gap-1">
+          <dt className={MUTED}>pH</dt>
+          <dd className="tabular-nums">
+            {round(row.ph)}
+            {row.limeStale === true ? ' · lime stale' : ''}
+          </dd>
+        </div>
+      )}
+      {row.soilWaterMm === undefined ? null : (
+        <div className="flex gap-1">
+          <dt className={MUTED}>Soil water</dt>
+          <dd className="tabular-nums">
+            {round(row.soilWaterMm)} mm
+            {row.fieldCapacityMm === undefined
+              ? ''
+              : ` of ${round(row.fieldCapacityMm)} mm capacity`}
+            {row.wiltingPointMm === undefined
+              ? ''
+              : ` · wilting at ${round(row.wiltingPointMm)} mm`}
+          </dd>
+        </div>
+      )}
+      {row.wfps === undefined ? null : (
+        <div className="flex gap-1">
+          <dt className={MUTED}>WFPS</dt>
+          <dd className="tabular-nums">{round(row.wfps)}%</dd>
+        </div>
+      )}
+      {row.trafficable === undefined ? null : (
+        <div className="flex gap-1">
+          <dt className={MUTED}>Trafficable</dt>
+          <dd
+            className={`tabular-nums ${row.trafficable ? '' : 'text-warning'}`}
+          >
+            {row.trafficable ? 'yes' : 'no'}
+            {row.trafficabilityReason === undefined
+              ? ''
+              : ` · ${row.trafficabilityReason}`}
+          </dd>
+        </div>
+      )}
+      {row.tileInstalled === undefined ? null : (
+        <div className="flex gap-1">
+          <dt className={MUTED}>Drainage</dt>
+          <dd className="tabular-nums">
+            {row.tileInstalled ? 'tile installed' : 'no tile'}
+            {row.tileConditionPct === undefined
+              ? ''
+              : ` · ${round(row.tileConditionPct)}% condition`}
+            {row.outletBlocked === true ? ' · outlet blocked' : ''}
+            {row.drainageMmPerDay === undefined
+              ? ''
+              : ` · ${round(row.drainageMmPerDay)} mm/day`}
+          </dd>
+        </div>
+      )}
+      {row.pest === undefined ? null : (
+        <div className="flex gap-1">
+          <dt className={MUTED}>Pest</dt>
+          <dd className="tabular-nums">
+            {row.pest.profileName} ({row.pest.kind}) ·{' '}
+            {round(row.pest.pressure)} vs threshold{' '}
+            {round(row.pest.actionThreshold)}
+            {row.pest.provisional ? ' · provisional' : ''}
+          </dd>
+        </div>
+      )}
+    </dl>
+  );
+}
+
+/**
+ * Field-condition card for desks that are not about the stand: the same rows
+ * as the stand card without emergence or replant advice. Renders nothing when
+ * no field publishes a condition.
+ */
+export function FieldConditionCard({ context }: { context: TurnContext }) {
+  const rows = context.fields
+    .map((entry, index) => standRow(entry, index))
+    .filter((row): row is StandRow => row !== undefined && hasCondition(row));
+  if (rows.length === 0) return null;
+  return (
+    <section
+      aria-label="Field conditions"
+      className="space-y-2 rounded border p-2"
+    >
+      <h3 className="font-medium">Field conditions</h3>
+      <ul className="space-y-1">
+        {rows.map((row) => (
+          <li key={row.fieldId} className="rounded border p-2 text-[11px]">
+            <span className="font-mono">{row.fieldId}</span>
+            <ConditionList row={row} />
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 export function FieldStandCard({
   context,
   onOpenAction,
@@ -235,8 +473,70 @@ export function FieldStandCard({
                       </Badge>
                     ) : null}
                   </dl>
+                  <ConditionList row={row} />
+                  {row.emergedPlantsPerAcre === undefined ? null : (
+                    <div className="mt-1 space-y-0.5">
+                      <MetricGauge
+                        label="Population vs target"
+                        value={Math.round(row.emergedPlantsPerAcre)}
+                        max={Math.max(
+                          1,
+                          Math.round(row.emergedPlantsPerAcre),
+                          Math.round(row.targetPlantsPerAcre ?? 0),
+                        )}
+                        unit=" plants/ac"
+                        tone={
+                          row.replantRecommended === true
+                            ? 'warning'
+                            : 'default'
+                        }
+                        {...(row.targetPlantsPerAcre === undefined
+                          ? {}
+                          : { target: Math.round(row.targetPlantsPerAcre) })}
+                      />
+                      <p className={`text-[11px] ${MUTED}`}>
+                        {row.targetPlantsPerAcre === undefined ||
+                        row.targetPlantsPerAcre <= 0
+                          ? 'Target population not published.'
+                          : `Emerged ${Math.round(
+                              row.emergedPlantsPerAcre,
+                            ).toLocaleString('en-US')} of ${Math.round(
+                              row.targetPlantsPerAcre,
+                            ).toLocaleString('en-US')} target (${Math.round(
+                              (row.emergedPlantsPerAcre /
+                                row.targetPlantsPerAcre) *
+                                100,
+                            )}%).`}
+                        {row.replantRecommended === true
+                          ? ' Engine verdict: replant recommended.'
+                          : ' Engine verdict: no replant call.'}
+                      </p>
+                    </div>
+                  )}
                   {row.outlook === undefined ? null : (
                     <OutlookLine outlook={row.outlook} />
+                  )}
+                  {row.flowerCutting === undefined ? null : (
+                    <div className={`mt-1 space-y-0.5 text-[11px] ${MUTED}`}>
+                      <p>
+                        <span className="font-medium text-foreground">
+                          Flower cuts
+                        </span>{' '}
+                        <span className="tabular-nums">
+                          {row.flowerCutting.cutsThisYear} of{' '}
+                          {row.flowerCutting.expectedCutsPerYear} this year ·
+                          next cut after {round(row.flowerCutting.gddToNextCut)}{' '}
+                          GDD
+                        </span>
+                        {row.flowerCutting.enablingTool === undefined
+                          ? ''
+                          : ` · cut with ${row.flowerCutting.enablingTool}`}
+                      </p>
+                      <p>
+                        Bloom stage: Not published - the engine reports cuts
+                        taken and GDD to the next cut instead.
+                      </p>
+                    </div>
                   )}
                   {onOpenAction === undefined ? null : (
                     <div className="mt-1 flex flex-wrap items-center gap-2">

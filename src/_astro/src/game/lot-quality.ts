@@ -240,7 +240,22 @@ export function lotQuality(
       tone: 'muted',
     });
   }
+  if (isFlowerLot(lot)) {
+    lines.push({
+      label: 'Flower detail',
+      value: 'not published',
+      reason: 'stem length, vase life and turgor are not on the saleable lot view',
+      tone: 'muted',
+    });
+  }
   return lines;
+}
+
+function isFlowerLot(lot: SaleableLotView): boolean {
+  return (
+    /bunch|stem/i.test(lot.unit) ||
+    /flower|tulip|rose|dahlia|lily/i.test(lot.cropId)
+  );
 }
 
 export function mixingWarning(lot: SaleableLotView): string | undefined {
@@ -280,12 +295,18 @@ export function inspectionGauges(lot: SaleableLotView): InspectionGauge[] {
     });
   }
   if (lot.testWeightLbPerBu !== null) {
+    // The catalog's typical test weight is the display scale: a fixed
+    // 60 lb/bu made oats, sunflower, canola and barley read as permanent
+    // alarms even at their normal weight. Without a catalog value the gauge
+    // falls back to the old scale and says so.
+    const typical = lot.typicalTestWeightLbPerBu ?? null;
+    const max = typical ?? 60;
     gauges.push({
       label: 'Test weight',
       value: lot.testWeightLbPerBu,
-      max: 60,
-      tone: lot.testWeightLbPerBu < 54 ? 'warning' : 'success',
-      scale: DISPLAY_SCALE,
+      max,
+      tone: lot.testWeightLbPerBu < max * 0.9 ? 'warning' : 'success',
+      scale: typical === null ? DISPLAY_SCALE : 'catalog typical',
       unit: ' lb/bu',
     });
   }
@@ -371,9 +392,15 @@ export function storageLotPassport(lot: {
   readonly mycotoxinRiskIndex?: number | null;
   readonly sampleGradeSuspected?: boolean | null;
   readonly siloHeatingRisk?: boolean | null;
+  readonly flowerGrade?: string | null;
+  readonly vaseLifeDaysRemaining?: number | null;
+  readonly turgorPct?: number | null;
+  readonly damagePct?: number | null;
+  readonly flowerUnit?: string;
 }): StorageLotPassport {
   const rows: QualityLine[] = [];
   const flags: string[] = [];
+  const productClass = classFromProduct(lot.productId);
   const add = (label: string, value: string, tone?: QualityTone) => {
     rows.push({ label, value, ...(tone === undefined ? {} : { tone }) });
   };
@@ -387,8 +414,16 @@ export function storageLotPassport(lot: {
     add('In structure', lot.storageStructureId);
   }
   if (lot.moisturePct !== undefined && lot.moisturePct !== null) {
-    const wet = lot.moisturePct > 15;
-    add('Moisture', `${lot.moisturePct}%`, wet ? 'warning' : undefined);
+    // Fruit water is maturity, not grain moisture: a produce lot at 85% is
+    // normal, so the 15% grain band never applies to it.
+    const wet = productClass !== 'produce' && lot.moisturePct > 15;
+    add(
+      'Moisture',
+      productClass === 'produce'
+        ? `${lot.moisturePct}% fruit water`
+        : `${lot.moisturePct}%`,
+      wet ? 'warning' : undefined,
+    );
     if (wet) flags.push('Moisture above the safe storage band; dry or aerate.');
   }
   if (lot.grade !== undefined && lot.grade !== null) {
@@ -409,11 +444,27 @@ export function storageLotPassport(lot: {
     );
   }
   if (lot.holdingTempC !== undefined && lot.holdingTempC !== null) {
+    const chilled =
+      productClass === 'produce' &&
+      lot.holdingTempC < PRODUCE_MIN_TEMPERATURE_C;
     add(
       'Holding temp',
       `${lot.holdingTempC} °C`,
-      lot.holdingTempC > 25 ? 'warning' : undefined,
+      chilled
+        ? 'danger'
+        : productClass === 'produce'
+          ? lot.holdingTempC > PRODUCE_MAX_TEMPERATURE_C
+            ? 'warning'
+            : undefined
+          : lot.holdingTempC > 25
+            ? 'warning'
+            : undefined,
     );
+    if (chilled) {
+      flags.push(
+        `Below ${PRODUCE_MIN_TEMPERATURE_C} °C the fruit chills and rots instead of keeping; hold at ${PRODUCE_MIN_TEMPERATURE_C}-${PRODUCE_MAX_TEMPERATURE_C} °C.`,
+      );
+    }
   }
   if (lot.holdingRhPct !== undefined && lot.holdingRhPct !== null) {
     add('Holding RH', `${lot.holdingRhPct}%`);
@@ -438,6 +489,32 @@ export function storageLotPassport(lot: {
   if ((lot.mycotoxinRiskIndex ?? 0) > 0) {
     add('Mycotoxin risk', `${lot.mycotoxinRiskIndex}`, 'warning');
   }
+  if (lot.flowerGrade !== undefined && lot.flowerGrade !== null) {
+    add('Flower grade', lot.flowerGrade);
+  }
+  if (
+    lot.vaseLifeDaysRemaining !== undefined &&
+    lot.vaseLifeDaysRemaining !== null
+  ) {
+    add(
+      'Vase life left',
+      `${lot.vaseLifeDaysRemaining}d`,
+      lot.vaseLifeDaysRemaining <= 2
+        ? 'danger'
+        : lot.vaseLifeDaysRemaining <= 5
+          ? 'warning'
+          : undefined,
+    );
+    if (lot.vaseLifeDaysRemaining <= 5) {
+      flags.push('Vase life is nearly spent; sell or process the flowers now.');
+    }
+  }
+  if (lot.turgorPct !== undefined && lot.turgorPct !== null) {
+    add('Turgor', `${lot.turgorPct}%`, lot.turgorPct < 60 ? 'warning' : undefined);
+  }
+  if (lot.damagePct !== undefined && lot.damagePct !== null) {
+    add('Damage', `${lot.damagePct}%`, lot.damagePct > 10 ? 'warning' : undefined);
+  }
   if (lot.holdingWindowExceeded === true) {
     flags.push('Holding window exceeded; sell, dry or move the lot.');
   }
@@ -456,6 +533,7 @@ export type StorageClass =
   | 'forage'
   | 'root'
   | 'flower'
+  | 'produce'
   | 'livestock-product'
   | 'other';
 
@@ -465,6 +543,7 @@ export interface StorageGuidanceLot {
   readonly unit?: string;
   readonly moisturePct?: number | null;
   readonly holdingTempC?: number | null;
+  readonly holdingRhPct?: number | null;
   readonly storability?: number | null;
   readonly grade?: string | null;
 }
@@ -486,6 +565,18 @@ const FLOWER_MIN_TEMPERATURE_C = 2;
 const FLOWER_MAX_TEMPERATURE_C = 5;
 const LIVESTOCK_COLD_CHAIN_MAX_C = 4;
 const LOW_STORABILITY = 0.6;
+
+/**
+ * Produce cool-holding band mirrored from the catalog `pumpkin` handling
+ * profile (grain-handling.json: 10-13 °C, 70-75% RH, 168-336 h). The engine
+ * owns the real holding-loss math; these labels only explain it on the desk.
+ */
+export const PRODUCE_MIN_TEMPERATURE_C = 10;
+export const PRODUCE_MAX_TEMPERATURE_C = 13;
+export const PRODUCE_MIN_HUMIDITY_PCT = 70;
+export const PRODUCE_MAX_HUMIDITY_PCT = 75;
+export const PRODUCE_HOLDING_DAYS_MIN = 7;
+export const PRODUCE_HOLDING_DAYS_MAX = 14;
 
 const FLOWER_WORDS = [
   'flower',
@@ -556,6 +647,27 @@ const LIVESTOCK_WORDS = [
   'hide',
   'hides',
 ];
+const PRODUCE_WORDS = [
+  'pumpkin',
+  'pumpkins',
+  'squash',
+  'gourd',
+  'gourds',
+  'melon',
+  'melons',
+  'watermelon',
+  'tomato',
+  'tomatoes',
+  'pepper',
+  'peppers',
+  'cucumber',
+  'cucumbers',
+  'lettuce',
+  'cabbage',
+  'broccoli',
+  'cauliflower',
+  'produce',
+];
 const GRAIN_WORDS = [
   'corn',
   'soy',
@@ -600,6 +712,7 @@ function classFromProduct(productId: string): StorageClass {
   if (hasAny(tokens, FLOWER_WORDS)) return 'flower';
   if (hasAny(tokens, FORAGE_WORDS)) return 'forage';
   if (hasAny(tokens, ROOT_WORDS)) return 'root';
+  if (hasAny(tokens, PRODUCE_WORDS)) return 'produce';
   if (hasAny(tokens, LIVESTOCK_WORDS)) return 'livestock-product';
   if (hasAny(tokens, GRAIN_WORDS)) return 'grain';
   return 'other';
@@ -850,6 +963,49 @@ function livestockProductGuidance(lot: StorageGuidanceLot): StorageGuidance {
   };
 }
 
+function produceGuidance(lot: StorageGuidanceLot): StorageGuidance {
+  const temperature = finite(lot.holdingTempC);
+  const humidity = finite(lot.holdingRhPct);
+  const storability = finite(lot.storability);
+  const risks: string[] = [];
+  if (temperature !== undefined && temperature < PRODUCE_MIN_TEMPERATURE_C) {
+    risks.push(
+      `Holding at ${temperature} °C is below the ${PRODUCE_MIN_TEMPERATURE_C} °C chilling floor; fruit shows chilling injury instead of keeping longer.`,
+    );
+  } else if (
+    temperature !== undefined &&
+    temperature > PRODUCE_MAX_TEMPERATURE_C
+  ) {
+    risks.push(
+      `Holding at ${temperature} °C is above the ${PRODUCE_MIN_TEMPERATURE_C}-${PRODUCE_MAX_TEMPERATURE_C} °C produce band; rot accelerates.`,
+    );
+  }
+  if (humidity !== undefined && humidity > PRODUCE_MAX_HUMIDITY_PCT) {
+    risks.push(
+      `Holding humidity ${humidity}% is above the ${PRODUCE_MAX_HUMIDITY_PCT}% produce band; rot and mould risk rise.`,
+    );
+  } else if (humidity !== undefined && humidity < PRODUCE_MIN_HUMIDITY_PCT) {
+    risks.push(
+      `Holding humidity ${humidity}% is below the ${PRODUCE_MIN_HUMIDITY_PCT}% produce band; the fruit loses weight and stem quality.`,
+    );
+  }
+  if (storability !== undefined && storability < LOW_STORABILITY) {
+    risks.push(
+      `Storability ${storability} is low; deliver or sell the lot soon.`,
+    );
+  }
+  const graded = gradeRisk(lot.grade);
+  if (graded !== undefined) risks.push(graded);
+  return {
+    className: 'produce',
+    curing:
+      'Field-cure in shade with the stem intact and stack no more than 2-3 layers.',
+    drying: `No grain drying: hold produce at ${PRODUCE_MIN_TEMPERATURE_C}-${PRODUCE_MAX_TEMPERATURE_C} °C and ${PRODUCE_MIN_HUMIDITY_PCT}-${PRODUCE_MAX_HUMIDITY_PCT}% humidity; fruit water is maturity, not elevator moisture.`,
+    risks,
+    actionHint: `Deliver or sell within the ${PRODUCE_HOLDING_DAYS_MIN}-${PRODUCE_HOLDING_DAYS_MAX} day holding window and never hold below ${PRODUCE_MIN_TEMPERATURE_C} °C.`,
+  };
+}
+
 function otherGuidance(): StorageGuidance {
   return {
     className: 'other',
@@ -861,8 +1017,8 @@ function otherGuidance(): StorageGuidance {
 
 /**
  * Curing, drying and holding rules for a storage lot, separated by product
- * class so grain advice is never shown for roots, forage, flowers or animal
- * products.
+ * class so grain advice is never shown for roots, forage, flowers, produce or
+ * animal products.
  */
 export function storageGuidance(lot: StorageGuidanceLot): StorageGuidance {
   const fromProduct = classFromProduct(lot.productId);
@@ -877,6 +1033,8 @@ export function storageGuidance(lot: StorageGuidanceLot): StorageGuidance {
       return rootGuidance(lot);
     case 'flower':
       return flowerGuidance(lot);
+    case 'produce':
+      return produceGuidance(lot);
     case 'livestock-product':
       return livestockProductGuidance(lot);
     default:

@@ -116,11 +116,55 @@ describe('capacity drawers', () => {
         owner: 'NPC-1',
         capacity: 100,
         booked: 40,
+        available: 60,
         day: 3,
       },
     ]);
     expect(drawers[1]?.rows[0]?.crewDays).toBe(6);
     expect(drawers[2]?.rows[0]?.available).toBe(12);
+  });
+
+  test('keeps farm bookings apart from pooled NPC bookings', () => {
+    const drawers = capacityDrawers([
+      {
+        kind: 'elevatorSlot',
+        id: 'SLOT-2',
+        fields: {
+          capacityUnits: 120,
+          bookedUnits: 90,
+          farmBookedUnits: 12,
+          ownerId: 'NPC-2',
+          day: 4,
+        },
+      },
+    ]);
+    expect(drawers[0]?.rows).toEqual([
+      {
+        id: 'SLOT-2',
+        owner: 'NPC-2',
+        capacity: 120,
+        booked: 90,
+        farmBooked: 12,
+        playerSharePct: 10,
+        available: 18,
+        day: 4,
+      },
+    ]);
+  });
+
+  test('prefers a published availability over the derived one', () => {
+    const drawers = capacityDrawers([
+      {
+        kind: 'elevatorSlot',
+        id: 'SLOT-3',
+        fields: {
+          capacityUnits: 100,
+          bookedUnits: 40,
+          availableUnits: 3,
+        },
+      },
+    ]);
+    expect(drawers[0]?.rows[0]?.available).toBe(3);
   });
 
   test('returns no drawer for kinds without records', () => {

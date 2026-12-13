@@ -71,6 +71,9 @@ const SPECIES_GLYPHS = [
   ['honey', 'BEE'],
   ['fish', 'FSH'],
   ['worm', 'WRM'],
+  ['guardian', 'DOG'],
+  ['dog', 'DOG'],
+  ['alpaca', 'ALP'],
 ] as const;
 
 /** Short species-derived badge; falls back to the species initials. */
@@ -115,18 +118,28 @@ function herdAriaLabel(herd: HerdTile): string {
   return parts.join(', ');
 }
 
+export interface ApiaryTileSummary {
+  readonly hives: number;
+  readonly inBloom: number;
+  readonly needsAttention: number;
+}
+
 export function FarmBoard({
   fields,
   herds,
   buildings,
+  apiary,
   selection,
   onSelect,
+  onOpenApiary,
 }: {
   fields: readonly FieldTile[];
   herds: readonly HerdTile[];
   buildings: readonly BuildingTile[];
+  apiary?: ApiaryTileSummary;
   selection: FarmSelection;
   onSelect: (kind: 'field' | 'herd' | 'building', id: string) => void;
+  onOpenApiary?: () => void;
 }) {
   const rects = layoutFields(
     fields.map((field) => ({
@@ -311,10 +324,49 @@ export function FarmBoard({
             </div>
           </button>
         ))}
+        {apiary === undefined ||
+        apiary.hives === 0 ||
+        onOpenApiary === undefined ? null : (
+          <button
+            type="button"
+            onClick={onOpenApiary}
+            aria-label={`Apiary: ${apiary.hives} hives${
+              apiary.inBloom === 0 ? '' : `, ${apiary.inBloom} in bloom`
+            }${
+              apiary.needsAttention === 0
+                ? ''
+                : `, ${apiary.needsAttention} need attention`
+            }`}
+            className="rounded border border-chart-5/50 bg-chart-5/10 px-1.5 py-1.5 text-left font-mono text-[11px] hover:bg-muted"
+          >
+            <div className="flex items-baseline justify-between gap-1">
+              <span className="truncate">Apiary</span>
+              <span aria-hidden="true" className="font-semibold">
+                BEE
+              </span>
+            </div>
+            <div className="truncate text-muted-foreground">
+              {apiary.hives} hives
+              {apiary.inBloom === 0 ? '' : ` · ${apiary.inBloom} in bloom`}
+            </div>
+            {apiary.needsAttention === 0 ? null : (
+              <div className="mt-0.5 flex flex-wrap items-center gap-1 text-[10px]">
+                <span
+                  aria-hidden="true"
+                  className="text-amber-600 dark:text-amber-400"
+                >
+                  ●
+                </span>
+                <span>{apiary.needsAttention} need attention</span>
+              </div>
+            )}
+          </button>
+        )}
       </div>
 
       <p className="mt-2 font-mono text-[10px] text-muted-foreground">
         Legend: area = acres · colour = crop · herd badge = species · B building
+        · BEE apiary
       </p>
     </div>
   );
