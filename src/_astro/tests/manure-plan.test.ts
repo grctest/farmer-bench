@@ -9,6 +9,7 @@ import {
   mmpMeter,
   mmpStatus,
   nutrientPreview,
+  penaltyNotices,
   setbackChecks,
   spreadWindow,
   storageGauges,
@@ -199,6 +200,42 @@ describe('manure hub readouts', () => {
       'Stored now',
     ]);
     expect(massStrip(undefined)).toEqual([]);
+  });
+
+  test('penalty notices keep their published year and newest first', () => {
+    const rows = penaltyNotices([
+      {
+        id: 'N-1',
+        code: 'SPILL_PENALTY',
+        message: 'Spill penalty charged',
+        day: 10,
+        yearIndex: 1,
+      },
+      {
+        id: 'N-2',
+        code: 'NOTICE_FINE',
+        message: 'Notice fine charged',
+        day: 300,
+        yearIndex: 2,
+      },
+      {
+        id: 'N-3',
+        code: 'WASTE_INSPECTION',
+        message: 'Inspection scheduled',
+        day: 5,
+        yearIndex: 2,
+      },
+      {
+        id: 'N-4',
+        code: 'NOTICE_FINE',
+        message: 'Notice fine charged',
+        day: 40,
+        yearIndex: 2,
+      },
+    ]);
+    expect(rows.map((row) => row.id)).toEqual(['N-2', 'N-4', 'N-1']);
+    expect(rows.map((row) => row.yearIndex)).toEqual([2, 2, 1]);
+    expect(penaltyNotices([])).toEqual([]);
   });
 });
 

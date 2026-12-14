@@ -142,3 +142,21 @@ Legend: yes = fully served today; partial = some of it is visible or doable, but
 - Holds are food-safety authority; the UI shows the block and its end day.
 - Unit conversion is engine-owned; the UI offers only the conversions the engine supports.
 - If the engine does not publish a net for an outlet, the row shows "Unavailable" rather than an estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-16-testing-probes.md`.
+- **Delivered since the report:** proof receipt; envelope witness; call-id replay/conflict ledger; integrity "Try it" drawer with findings; provenance seal; honesty formatters. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - The lot view carries one blended quote, not one per outlet: `SaleableLotView` has `netQuoteCentsPerUnit`, `spotQuoteCentsPerUnit`, grade discount, moisture discount and buyer multiplier (`protocol.ts:647-677`), but no outlet rows.
+  - The sell wizard chooses a channel and then shows a single settlement estimate for the lot (`grain-sale-wizard.tsx:31-53, 71-87`); there is no side-by-side comparison and no reason per difference.
+  - No hold banner exists: an active residue hold is only visible as a PHI label on the grade cell (`market-depth.tsx:123-125`) or as a refusal code after the attempt; `lotHoldActive` (`food-safety.ts:473-485`) is not projected as a dated hold.
+  - Unit mismatch is discovered after choosing an outlet: the engine has stable codes (`market-sale-paths.ts:262-330`) but the outlet chips do not disable for a wrong unit and no conversion is offered in place.
+  - There is no parity ribbon or parity finding: nothing tells the player that all four outlets share a grade line, and an outlet paying a premium for the same defect would not be flagged.
+  - Buyer comparison compares counterparties by standing multiplier (`lot-quality.ts:321-344`), not outlets by channel economics, so "why one pays more" is not answered.
+  - The Market desk never passes `settlementDetails` into `MarketingSignals` (`market-desk.tsx:705-710`), so the itemized ticket board is dead code on that surface even though the component exists (`market-depth.tsx:397-457`).
+  - No probe ledger records each outlet attempt as consistent or inconsistent.
+  - The empty state exists for lots but the outlet comparison has no empty state of its own.
+  - The glossary explains Dockage and Shrink (`glossary.ts:106-119`) but not "outlet" or "parity".
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

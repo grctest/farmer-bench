@@ -77,8 +77,6 @@ describe('models, season and play CLI entrypoints', () => {
           '1',
           '--days',
           '1',
-          '--max-rounds-per-phase',
-          '1',
           '--data-dir',
           dataDir,
           '--manifest-at',

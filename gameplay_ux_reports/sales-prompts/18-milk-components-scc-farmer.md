@@ -134,3 +134,19 @@ Primary flow: morning tank card -> milk check preview (components, SCC tier, gra
 - The spoilage share from cold-chain breaks and whether it reduces settled cash.
 - Herd-health and milk-production models that set components and SCC.
 - Block processing economics and storage.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: in-progress.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`.
+- **Delivered since the report:** market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - The milk check does not exist. `milk_test` (`observability.ts:1570-1665`) returns `bulkScc`, `milkFatPct`, `milkProteinPct`, residue screen, tank and dumped pounds - and the Dairy desk ignores every component because `DairyHerdRow` only reads tank, dump share, cooler, lactation, calving, product units and health (`dairy-plan.ts:74-88`).
+  - SCC has thresholds and a price effect in the engine (`MILK_SCC_THRESHOLDS` 200/250/400 at `dairy-operations.ts:1172-1176`, applied in `milkSettlementMultiplier` `:1232-1290`), but SCC is never shown as a tier or a trend, so the student cannot connect mastitis to money.
+  - The tank gauge is honest about its limits (`dairy-desk.tsx:156-160` says the engine's dump and sale rules remain the authority) but it shows no hours out of range, no capacity, no overflow warning and no spoilage share by excursion.
+  - `bulkTankOccupancyLitres` and the 2,000 L capacity exist in the engine (`dairy-operations.ts:524,557-590`) but are not projected, so the tank cannot warn before it overflows.
+  - Withdrawal is the best-handled part of the feature (badge, sentence, blocked sale), but there is no countdown calendar and no link from the block to the treatment that caused it.
+  - Mastitis is an action button; there is no herd-health card with high-SCC cows, treatment, cull and the expected price effect.
+  - The milk-versus-block route has no comparison, no processing time or fee preview, and no storage risk for the block.
+  - A cold-chain break produces no alert: the journal has no temperature incident entry, and the day recap tracks only cash, inbox, alerts and deadlines (`feedback.ts:8-18`).
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

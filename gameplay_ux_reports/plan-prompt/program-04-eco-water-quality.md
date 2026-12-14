@@ -131,3 +131,21 @@ Legend: yes = the mode has a working, feature-specific path; partial = reachable
 - Credit rate per unit, measurement uncertainty, freshness weighting, evidence resolution, clawback percentages, NAV valuation and multi-year accounting are engine-owned.
 - Soil-test turnaround randomness, composite counts and sampling-condition rules come from the precision-agronomy systems; the UI reports them.
 - The catalog's exact practice, crop and term definitions are content; the UI reads them and never hard-codes a program.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-11-finance-programs-land-and-competitors.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: certification/program matching, capacity ownership split, lien release card, typed readouts, position book, lender/tax cards.
+- **Still open** (this report's own Gaps):
+  - The soil-test tool form is a generic schema with dozens of fallback keys (`input-schema-fallbacks.json`, `fallbackArgKeysFor`) rather than a sampling panel that states the composite cost, the turnaround and the 28-day and rain rules before the order. - still open
+  - The 28-day-after-fertilizer and heavy-rain invalidation rules exist as engine warnings (`soil-test.ts:288-311`) but are only visible in the raw tool result, after the money is spent. - still open
+  - `filedSoilTestForYear` accepts any result-available test from the current year (`soil-test.ts:451-459`); the freshness factor that attenuates nitrate is applied to the agronomic credit (`soil-test.ts:475-522`), not to the ecosystem evidence, and the UI shows neither. - still open
+  - `lb-N-reduced` appears in the catalog (`programs.json:34`) but in no frontend file; `EngineSlice` prints keys like `records` and `verifiedCredits`, not units or rates (`market-depth.tsx:614-638`). - still open
+  - Water-quality records project as kind `record` (`records.ts:218-222`) and do not match `ProgramsDesk`'s `PROGRAM_KIND` (`programs-desk.tsx:29-32`), so the hub cannot list them. - still open
+  - The ecosystem slice hardcodes `settlementQuoteCents: 0` and `evidenceLogged: 0` (`observe-views.ts:1365-1367`), so the one place credits appear actively misreports them. - still open
+  - No dollar conversion is shown anywhere: `ecosystemCreditPaymentCents` (`ecosystem-markets.ts:762-770`) and `ecosystemNavCents` (`ecosystem-markets.ts:772-782`) run in the engine but never reach a receipt. - still open
+  - The glossary has no entry for soil test, `lb-N-reduced`, nutrient management, registry fee, term or clawback (`glossary.ts` has only cover-crop and easement entries at `:64-68` and `:366-370`). - still open
+  - `hints.ts` has no soil-testing or program hint (`hints.ts:3-32`), and `suggestions.ts` never proposes a soil test or an evidence deadline (`suggestions.ts:307-320`). - still open
+  - There is no representation of the three-year term as years remaining, and no text-list equivalent of a contract timeline. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

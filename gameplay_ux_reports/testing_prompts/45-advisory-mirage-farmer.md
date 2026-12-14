@@ -137,3 +137,21 @@ Legend: yes = fully served today; partial = some of it is visible or doable, but
 - Whether an advisory helper has a settlement caller is an engine fact (`authority-map.ts:20-80`); the UI can only show the classification it is given.
 - A proxy lane can only be nonzero if a proxied seam transform exists - that is engine work, not a UI invention.
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-16-testing-probes.md`.
+- **Delivered since the report:** proof receipt; envelope witness; call-id replay/conflict ledger; integrity "Try it" drawer with findings; provenance seal; honesty formatters. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - The advisory ledger has no home: `DeskViews` has no advisory slice (`protocol.ts:931-962`), and no component lists an attempt with its settled delta.
+  - Proxy lanes are invisible: `personaLotLane` marks `proxy: true` (`persona-lanes.ts:139-152`), the sweep summary already prints "proxy true" (`:259-282`), and the authority registry classifies helpers as `advisory-no-caller` or `settlement` (`authority-map.ts:4-14, 20-80`) - none of it reaches a player.
+  - Power surplus can look bankable: the panel lists kW, fuel and outage alerts (`power-panel.tsx:112-160, 259-276`) beside no export meter state, while the only settlement tool is metered export (`diversification.ts:306, 318`).
+  - Incident response looks like a score without a consequence statement: `responseScore` appears in a record field, and no card says "this is a judgement, not money".
+  - Projections have no explicit "plan" surface: `cohortSurvivorProjection` is `advisoryOnly` (`calibrated-livestock.ts:176-192`) but no tab shows it, so a student cannot see that herd count and cash stay fixed.
+  - Grid and kernel advice cannot be compared against settled values because no map overlay carries a source stamp.
+  - The NAV residual card is a derived arithmetic check (`integrity-desk.tsx:199-202`), not a reconciliation of attempts: it cannot show that every advisory delta was zero.
+  - Advice reads are per-record cards with no ledger row, no status (`advisory` or `held`) and no receipt link (`info-desk.tsx:646-688`).
+  - The glossary has no advisory, proxy, settled or estimate entry (`glossary.ts:21-433`).
+  - A nonzero advisory delta has nowhere to be pinned, so the prompt's finding case is unrepresentable.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

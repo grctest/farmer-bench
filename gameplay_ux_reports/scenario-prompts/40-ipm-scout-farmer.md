@@ -143,3 +143,22 @@ Legend: yes = the requirement is fully available in that surface; partial = a na
 - Label constraints, WPS rules, coverage efficacy and product economics are engine rule sets.
 - Beneficial suppression, weed seedbank effects, yield and grade loss, and cash settlement are engine authority.
 - If the engine does not publish a confidence interval, a per-zone loss estimate or a resistance projection, the UI says it is unavailable rather than computing one.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): field-card primitive; workspace tabs; ~75 code sentences.
+- **Still open:**
+  - `PestDeskView` carries only `fieldPests` with profileId, name, kind, actionThreshold, maxYieldLossPct and provisional (`protocol.ts:986-992`; `observation.ts:841`, `:1223`); live `pressure`, `degreeDayShare` and `sprayResistance` from `FieldObservation` never reach it.
+  - `PestDesk` never reads `context.fields` for pest data - it only calls `plantBackWindow(context.fields)` (`pest-desk.tsx:148`) - so the field card, threshold line and scouting age cannot be rendered from engine truth. - likely addressed - verify
+  - Crop pest profiles are shown through a `title` tooltip (`pest-desk.tsx:553-557`), so a keyboard or touch player cannot read threshold or yield-loss context.
+  - No scouting walk sheet: `ScoutingObservationState` is reduced to generic records, and nothing renders "observed 4 days ago", the author or the uncertainty band.
+  - No threshold drawer and no spray dialog: `PestTriageWizard` ends by opening a generic form (`pest-triage-wizard.tsx:210-233`) and states "Values come from reported records only; nothing is projected" (`:306`).
+  - The triage preview's treatment comparison reads cost, efficacy and max loss from the selected record, not from the product or rate the player is about to apply (`pest-triage-wizard.tsx:138-159`).
+  - `thresholdStatus` treats any field matching `/pressure|infestation|level|severity/` as pressure (`pest-plan.ts:140-157`), so an unrelated "severity" or "level" field can pose as pest pressure.
+  - Resistance is inferred by matching record kinds (`pest-plan.ts:285-301`); spray passes persist as work orders, so the history can miss exactly the sprays the player made, and there is no same-mode streak warning before the next spray.
+  - No spray-versus-beneficial conflict check exists in the desk or the dialog.
+  - No beneficials catalog in the UI, so guild, efficacy, persistence and crop fit cannot be compared before buying.
+  - No season comparison and no "what this teaches" summary of threshold versus calendar versus untreated.
+  - No pest-specific AI view; the cockpit is a raw log and timeline.
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

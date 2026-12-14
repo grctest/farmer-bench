@@ -136,3 +136,21 @@ Legend: yes = the surface supports the step today; partial = data or a generic t
 - Exact potato emergence and stand modelling (soil temperature, crusting, frost) lives in the engine; the UI can only present what the engine exposes.
 - Published order rate versus condition-scaled actual rate can differ because condition scaling happens in the scheduler; the UI must label estimates as estimates until the pass settles.
 - Custom-hire availability for potato planting is a catalog/contractor question; the frontend can only offer what exists.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-08-equipment-fleet.md`):
+  - dealer browser/compare
+  - machine identity page
+  - calibration state
+- **Still open** (this report's own Gaps):
+  - **No planter identity in the shop.** `shop-dialog.tsx:124-133` is one button, and `equipmentId` is a free-text field because `entity-options.ts:30-62` maps machines but never the equipment catalog; a student must already know the id `potato_planter_4row`. - still open
+  - **No delivery tracker against the potato window.** The Equipment desk renders a Delivery section from `availableDay` (`equipment-desk.tsx:901-931`) but nothing compares it to the potato planting window in `potato.json:12-31`; the amber "arrives after the window" moment only exists as a server refusal after the order is attempted. - _likely addressed - verify_ (wave: "dealer browser/compare")
+  - **Calibration is a stamp table, not a state.** `calibrationBoard` (`machine-dossier.ts:730-760`) has no interval, due day, overdue tone or population-error estimate, so the amber "calibration overdue" banner and one-click Calibrate cannot be built from what is shown. - _likely addressed - verify_ (wave: "calibration state")
+  - **No planter-specific planting dialog.** The plant action (`action-catalog.ts:44-52`) offers every field (`targetsFor` does not filter by the selected machine's potato scope), shows no seedbed, soil temperature, stone class or frost summary, and has no N recommendation. - still open
+  - **No pass feedback.** There is no live acres/hopper/stand card and no pause/stop at the last boundary; the work order appears only as a booking row after submission. - still open
+  - **Journal cannot reconcile.** The journal entry carries a code and a sentence, not seed used, acres, population %, fuel, hours, condition and cash deltas with units. - still open
+  - **No next-best-action line.** `machinePlan` (`machine-plan.ts:42-112`) produces warnings and a next step, but only inside the guided Machine care wizard (`machine-care-wizard.tsx:12`), not on the selected machine. - still open
+  - **Potato-specific lay-up card absent.** Winter lay-up exists as a workshop tool, with no $85/shed/protected-from-frost presentation. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

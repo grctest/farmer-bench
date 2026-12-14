@@ -135,3 +135,21 @@ Legend: yes = dedicated player-facing surface; partial = reachable through a gen
 - The mow preview numbers (nectar lost, affected hives) need engine math; the UI can only warn with published fields (`apiary-quality.ts:1196-1216`).
 - Honey grade and settlement remain engine authority (`apiary-quality.ts:116-160`).
 - Per-window recap and journal lines need engine history of window state.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
+- **Delivered since the report:** regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - **Calendar windows are anonymous.** Each card is labelled `Bloom window N` with no forage name, stage or hives covered (`apiary-desk.tsx:490`); the name exists in the engine constant but the projection drops it (`observe-views.ts:3814-3825`).
+  - **The calendar depends on owning a hive.** `bloomWindows` fans out over hive rows (`apiary-plan.ts:444-456`), so a farm with fields but no hive reads "No bloom calendar is published yet" (`apiary-desk.tsx:480-483`) even though the engine calendar is global.
+  - **No bloom stage on the field card.** The field record carries `nectarWindow` (`observe-views.ts:3311`) but `agronomyHints` only reads trafficability, rain, ponding and growth (`field-desk.tsx:166-194`).
+  - **Mowing is still blind.** The Bloom tab warns after a cut (`apiary-desk.tsx:448-476`), but the mow confirm never names the blackout end day or the hives in range (`action-dialog.tsx:249-266`).
+  - **The placement bonus is invisible.** The placement card is a list, not a map, and shows no radius or bonus (`apiary-desk.tsx:547-564`) even though `geographyForageFactor` prices distance (`apiary-quality.ts:552-576`).
+  - **Expired blackout chips linger.** Field rows show "cut blackout to day X" whenever the value is non-null (`apiary-desk.tsx:533-537`), while the warning above filters expired ones against today (`apiary-desk.tsx:448-451`).
+  - **No per-window journal or hive-beside-bloom suggestion.** Only the single global alert exists (`bees.ts:854-862`).
+  - **No season recap section.** Windows used, missed or mowed away are never listed (`season-recap.ts:295-303`).
+  - **No nectar-per-day or hives-in-range anywhere.** The only forage number is the percent gauge (`apiary-desk.tsx:636-646`).
+  - **No glossary terms** for bloom, nectar flow, dearth or blackout (`glossary.ts`).
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

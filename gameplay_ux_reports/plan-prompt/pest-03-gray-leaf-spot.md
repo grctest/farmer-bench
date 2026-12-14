@@ -145,3 +145,23 @@ Legend: **yes** = the surface exposes the requirement with real state; **partial
 - Whether a corn fungicide window rule should join `CROP_SPRAY_WINDOWS` (`pests.ts:1250-1282`).
 - Resistance constants and settlement/harvest wiring for the disease-pressure limiter.
 - Season scoring and the price simulation behind the final sale.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-06-crops-pests-and-perennials.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: field risk chips, crop-protection drawer, handling profile, planting preview, perennial hub fixes, weed screen, rotation timeline.
+- **Still open** (this report's own Gaps):
+  - No field-card chip for gray leaf spot and no wetness-driven risk indicator anywhere; the map and selected-entity card show crop, stage and acres only. - still open
+  - Leaf-wetness hours are computed in the engine (`leafWetnessHours`, `pests.ts:777-802`) and used in infection pressure (`pests.ts:869-902`), but the dashboard receives only raw weather values; no surface shows wetness hours, the 12-hour threshold or a canopy reading. - still open
+  - No fungicide window for corn: `CROP_SPRAY_WINDOWS` has no corn entry (`pests.ts:1250-1282`), so the "window closes in 2 days" suggestion cannot be grounded today; the UI should say "no published window for corn" rather than invent one. - still open
+  - The 480-degree-day band is shown only as a caption when a GDD field happens to be on the record; there is no progress bar and no advisory ghost against the pressure gauge. - still open
+  - The pressure gauge usually lacks its threshold because the scout's `treatment` object is nested and record projection drops it (`records.ts:149-165`). - still open
+  - `scout_field` returns `epidemiology` with degree days, share, wetness, economic threshold and treatment economics (`field-work-advisory.ts:116-288`), but the outcome banner shows only code and message (`outcome-banner.tsx:242-258`); the rest sits in flattened preview details (`preview-details.ts:17-63`) or the Inbox raw JSON. - still open
+  - No treatment compare that shows $30/acre, 65% efficacy, 18% max loss and the resistance delta beside wait and a rotation option. - still open
+  - No visible mode-rotation affordance; the resistance meter cannot see modes stored in nested spray effect data. - still open
+  - The harvest explain block names a disease-pressure limiter for corn (`observe-views.ts:2637-2652`), but no component reads `yieldLimiters`, so the settled cause of a lower grade never reaches the player. - still open
+  - No window-met/window-missed badge after a spray, so a mistimed pass is indistinguishable from a well-timed one. - still open
+  - No gray-leaf-spot empty state, no alert subscription, no automation entry, and no "this is a disease, not a bug" primer. - still open
+  - The AI cockpit has no wetness curve, pressure curve or spray-decision trace. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

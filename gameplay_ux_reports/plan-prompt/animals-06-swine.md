@@ -146,3 +146,22 @@ Legend: yes = the flow exists and is legible end to end; partial = a generic or 
 - Pork grading and buyer prices are catalog/engine truth.
 - ASF/PRRS radius and trace-back rules are engine compliance rules surfaced as events.
 - Feed prices and the DON hazard model come from input and disease systems.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-05-livestock-and-wildlife.md`):
+  - complete herd projection
+  - shop species cards
+  - herd standstill/withdrawal
+- **Still open** (this report's own Gaps):
+  - No four-slot ration card: the feed form is the schema-driven dialog (`action-dialog.tsx:187-198`) over `manage_livestock` fields (`livestock.ts:92`), so component completeness is invisible until the engine rejects or penalizes it. - still open
+  - No sow calendar or litter view: reproduction is one aggregate timeline (`herd-plan.ts:241-273`); the engine has sow intervals (`livestock-cohorts.ts:1566-1568`) and per-dam litter births (`livestock-cohorts.ts:1327-1370`) but the observation carries only `breeding`/`calvingDue`. - still open
+  - No standstill banner: `standstill` is on `HerdObservation` (`observe.ts:1346-1349`) and projected (`observe-alerts.ts:3675-3680`), with an ASF/PRRS trace-back radius in `livestock-reportable.ts:104-280`, but the Herd page never reads it and alerts live only in the journal (`journal-panel.tsx:55-60`). - _likely addressed - verify_ (wave: "complete herd projection")
+  - No ventilation or barn temperature row: housing shows capacity only (`animals-desk.tsx:999-1034`); heat is an alert word on the map (`farm-board.tsx:101-116`). - still open
+  - No nursery lots or wean-ready chip: `wean_piglets` is not in `action-catalog.ts` and piglet weights are not in `HerdChoice` (`entity-choices.ts:83-95`). - still open
+  - No 4/4 chip, sow count or market-weight target in the herd strip (`animals-desk.tsx:937-994`). - still open
+  - Pork and piglet sales are one generic form; the state-derived pork grade (`livestock-processing.ts:347-381`) is not previewed. - still open
+  - No DON refusal card even though feed safety actions are documented (`livestock.ts:92`). - still open
+  - No automation coverage for the ventilation controller or feeder; the crew panel lists workers only (`workforce-panel.tsx:36-147`). - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

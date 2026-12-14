@@ -126,3 +126,21 @@ Legend: yes = the mode has the surface and the evidence behind it; partial = the
 - Canonical hashing is core authority; the UI compares values and never computes them.
 - Registry and dispatcher caching are runner authority; the UI reports what was reused.
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-16-testing-probes.md`.
+- **Delivered since the report:** proof receipt; envelope witness; call-id replay/conflict ledger; integrity "Try it" drawer with findings; provenance seal; honesty formatters. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - **Guided Farm is single-session.** `GameScreen` holds one `sessionId`, and the session list opens one at a time (`GameScreen.tsx:734-744`); the two-farm fantasy has no entry point.
+  - **The session list has no identity.** It shows participant, day/phase and badges (`session-list.tsx:39-61`) but not seed, state hash, catalog pin or autonomy detail, so two farms cannot be told apart.
+  - **No cache inspector.** `get_grid_status` already returns `cache.scope`, `version`, `bumps`, live and persisted checksums and per-zone means (`tools/registry/grid.ts:96-130`), but nothing renders it as a table with an owner column; the action catalog does not include the tool at all (`game/action-catalog.ts:36` starts the curated definitions; `get_grid_status` is absent).
+  - **No owner label on values.** `cachedZoneMean` keys include the cache scope, grid identity, geometry, strips and version (`rollup-cache.ts:138-158`), but the returned number carries no session tag to the UI.
+  - **No rollup status.** The cache exposes hits/misses/bumps (`rollup-cache.ts:100-117`), yet no screen marks a zone mean fresh or invalidated after a chunk edit.
+  - **No same-seed hash panel.** Compare shows a seed note, not state hashes (`CompareScreen.tsx:122-134`, `protocol.ts:338-345`); the frame diff carries `fromHash`/`toHash` on the wire (`protocol.ts:222-228`) but the diff card renders only ticks and section summaries (`RunDetail.tsx:446-481`).
+  - **No cross-session reuse report.** The AI job view shows argv, progress and logs (`AIScreen.tsx:717-749`), not cache keys touched per session.
+  - **Invalidation is global, not attributable.** `notifyZoneCommits` bumps every live cache (`rollup-cache.ts:223-227`), which is safe but hides which session's chunk caused the bump; the grid world itself is run-scoped (`grid-tick.ts:294-312`) while a module-global store remains the default for direct calls (`grid-tick.ts:314-322`).
+  - **Verification is opt-in by environment.** Canonical cache mutation checking only runs when `FARMBENCH_VERIFY_CACHE=1` (`canonical.ts:28-30`), and the RNG cache can only be disabled by `FARMBENCH_DISABLE_RNG_CACHE=1` (`rng.ts:176`); neither is a drill control.
+  - **No teaching.** Hints, tutorial objectives and glossary say nothing about sessions, caches or determinism (`game/hints.ts:1-53`, `game/tutorial.ts:68-82`).
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

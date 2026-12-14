@@ -135,3 +135,22 @@ Legend: yes = a first-class path exists in that mode; partial = a generic form, 
 - Grade thresholds for moisture, purity and defects, band cutoffs, premium percentages and buyer capacity bands are engine and catalog calibration.
 - Whether standing is global or per buyer, and how it decays, is engine state.
 - Hive health and treatment-withdrawal timing come from the apiary systems; the sale UI only reflects them.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: in-progress.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`.
+- **Delivered since the report:** market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - The honey market board does not exist. The nearest surface is the Apiary channel panel in the Neighbours desk, which filters a few scalars by key and lists pollination contracts as a preview (`neighbours-desk.tsx:285-290,630-680`) - it is not a buyer board and has no capacity meter.
+  - Grade is shown, but only through the generic credentials slice: camelCase keys with no units, no issue list and no "why this grade" sentence. `honeyGrade` already returns `issues` (`apiary-quality.ts:128-181`), and they are dropped on the floor.
+  - Capacity is engine-only. The band caps (2000/500/100 lb) live in `registry-livestock-sales.ts:1100-1140`; neither the lot table nor the buyer board shows remaining capacity, so the block arrives after the player has filled the form.
+  - The `BUYER_CHANNEL_CAP` outcome reads as a hard failure in the banner (`outcome-banner.tsx:20-31`), when it is an ordinary guard with a clear next step (split or reduce quantity).
+  - No split exists, although the channel cap makes it the canonical response; one sale call handles one quantity.
+  - No receipt. The result has a premium percentage and a multiplier but no settled net key, so the ticket component has nothing to render; the player cannot verify the quoted premium against cash.
+  - The buyer-standing panel is the global reputation list, not the apiary standing that actually drives the honey band; the two can disagree and nothing says which one priced the lot.
+  - The lot table's `Moisture` column is `null` for honey (it reads `lot.moisturePct`, `market-depth.tsx:149`), while the honey moisture that set the grade is available in `honeyGrade.moisturePct`.
+  - The price-field absence is silent. The schema strips price aliases, but no hint says "the buyer's quote is the price".
+  - Storage economics (carryover cost and oversupply discount) are computed (`registry-apiary-upkeep.ts:285-310`) and never shown, so "hold for a better grade" has no visible cost.
+  - Units drift: the prompt speaks in kg, the catalog and sale gate in lb (`catalog/data/products/livestock.json:20-34`; `buyerChannelGate` lb input). The UI must pick one and label it.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

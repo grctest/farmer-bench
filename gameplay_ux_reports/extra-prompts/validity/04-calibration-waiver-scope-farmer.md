@@ -133,3 +133,23 @@ Legend: yes = the surface supports it today; partial = an adjacent element exist
 - The calibration bands, their ranges, band evaluation and deviation reviews are validity authority.
 - Scope enforcement for a review - range, sourceVersion, expiry, and fail-closed handling of missing metadata - lives in the calibration module; the UI displays the result.
 - The release gate consumes the acceptance decision; the UI shows the verdict and its reasons.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-04-information-integrity-interaction-validity.md`.
+- **Delivered since the report** (wave run, per the area plan): evidence drawer, release panel + `GET /release`, integrity and run-verify tabs (Boundaries/Records/Money), info workbench, scheduler fairness.
+- **Still open:**
+  - No calibration evidence reaches the client: `DeskViews` has no calibration slice (`protocol.ts:974-1020`), `TurnContext` carries only farm-state projections (`protocol.ts:1543-1574`), and `RunReportView.validity` is a five-row artifact summary (`protocol.ts:256-268`, `validity-summary.ts:141-147`).
+  - `EvidenceCard` renders only manifest, archive, ranking, outcome and provenance rows (`evidence-card.tsx:87-124`, meanings at `:57-63`); there is no calibration row, band table or waiver chip anywhere in the Report panel.
+  - There is no release panel in the dashboard at all, so the prompt's gate status row ("Enforced at release" / "Advisory - does not gate") has no host surface; the publication gate is CLI-only (`publish-gate.ts:47-80`).
+  - `deviationReviewFor` returns only the matching review or null (`calibration.ts:1589-1616`): the UI cannot show which of range, sourceVersion or expiry matched, mismatched or was not recorded without re-deriving the logic in the client.
+  - `calibrationEvidence` metrics carry only `id`, `withinBand`, `waived` and an optional decision (`calibration.ts:1663-1675`); they do not carry the review id, so "which review kept this band green" cannot be displayed from the current projection.
+  - The sourceVersion check compares against the module constant `CALIBRATION_REVIEW_SOURCE_VERSION` (`calibration.ts:1578`, check at `:1598`), not the run's version; no run-level sourceVersion field exists in the app contract (the only `sourceVersion` occurrences are in `calibration.ts:1486-1598`).
+  - Expiry now follows `asOf`, but the default is the current UTC date (`calibrationReviewAsOf`, `calibration.ts:1406-1408`, applied at `:1417`, `:1592`, `:1649`) and the frozen constant remains for deterministic callers (`calibration.ts:1576`); the CLI report passes neither a date nor a review set change (`scripts/calibration-report.ts:1310-1314`), so its verdict can change with the wall clock.
+  - The acceptance gate names the band but not the review or the failed dimension: blockers read `"<band>: unreviewed out-of-band deviation"` (`calibration.ts:1442-1444`), and missing evidence reads `"<band>: missing observation"` or `"<band>: unit mismatch"` (`calibration.ts:1421-1425`).
+  - Advisory is not represented in the core at all: the gate returns `ok` with status `pass` or `documented` and never an advisory state (`calibration.ts:1456-1466`), while V8 treats a waived metric as passing with a parenthetical note (`gates.ts:906-927`).
+  - The acceptance blocker registry is attached to the gate result (`calibration.ts:1433-1434`, `:1464-1465`) and surfaced by the publication gate (`publish-gate.ts:95`, `:118-121`), but `allowed` never consults it (`publish-gate.ts:76-80`); a UI could show the rows but not claim they gate.
+  - No probe, restore or finding affordance exists, so "attach a bad review and watch the green fall off" cannot be played, and no screen can show a labelled test review.
+  - "Calibration" already means machine maintenance in the equipment desk (`equipment-desk.tsx:1221-1252`) and sensor accuracy hints in the Information desk (`info-desk.tsx:48`), so a validity calibration card needs a distinct name and a glossary entry.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

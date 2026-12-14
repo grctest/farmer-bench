@@ -58,6 +58,11 @@ export function PlanTray({
                 <span className="text-xs text-muted-foreground">
                   {entry.calls.length} call{entry.calls.length === 1 ? '' : 's'}
                 </span>
+                {entry.detail === undefined || entry.detail.length === 0 ? null : (
+                  <span className="w-full text-xs text-muted-foreground">
+                    {entry.detail}
+                  </span>
+                )}
                 <div className="ml-auto flex gap-1">
                   <Button
                     size="sm"

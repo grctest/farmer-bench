@@ -19,6 +19,8 @@ import {
   automationStatusSlice,
   backupAssets,
   powerSummary,
+  ruleCatalogue,
+  ruleEditPrefill,
   ruleSummary,
   serviceQueue,
 } from '@/game/automation-plan';
@@ -46,6 +48,7 @@ import { money, titleCase } from '@/lib/format';
 import type { DeskProps } from './desk-types';
 import { MachineCareWizard } from './machine-care-wizard';
 import { PowerPanel } from './power-panel';
+import { SprayerHygieneCard } from './sprayer-hygiene-card';
 
 const EQUIPMENT_KIND =
   /machine|implement|attachment|structure|bin|dryer|auction|trailer|equipment/i;
@@ -360,6 +363,7 @@ export function EquipmentDesk({ context, actions, onOpenAction }: DeskProps) {
   const automationSlice = automationStatusSlice(
     infrastructureRecord['automation'],
   );
+  const ruleEntries = ruleCatalogue(automationSlice);
   const nightlyLog = automationLogEntries(context.notices ?? []);
   const power = powerSummary(context.machines);
   const serviceRows = serviceQueue(context.records);
@@ -785,6 +789,12 @@ export function EquipmentDesk({ context, actions, onOpenAction }: DeskProps) {
           </Badge>
         ))}
       </section>
+
+      <SprayerHygieneCard
+        context={context}
+        actions={actions}
+        onOpenAction={onOpenAction}
+      />
 
       {careOpen ? (
         <MachineCareWizard
@@ -2263,6 +2273,140 @@ export function EquipmentDesk({ context, actions, onOpenAction }: DeskProps) {
                   );
                 })}
               </div>
+            </section>
+          )}
+
+          {ruleEntries.length === 0 ? null : (
+            <section aria-labelledby="rule-catalogue-heading">
+              <h4 id="rule-catalogue-heading" className={HEADING}>
+                Rule catalogue
+                {automationSlice.ruleCount === undefined
+                  ? ''
+                  : ` · ${automationSlice.rules?.length ?? 0} of ${automationSlice.ruleCount} standing`}
+              </h4>
+              <p className={`mb-1 text-[11px] ${MUTED}`}>
+                Kinds below are the engine&apos;s schedulable Night rules. A
+                kind with no standing rule runs nothing until a rule is bound.
+              </p>
+              <ul className="space-y-1">
+                {ruleEntries.map((entry) => {
+                  const setAutomation = actions.find(
+                    (action) =>
+                      action.toolName === 'set_automation' && action.available,
+                  );
+                  return (
+                    <li
+                      key={entry.kind}
+                      className="rounded border p-2 text-xs"
+                    >
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-mono">{entry.kind}</span>
+                        {entry.rules.length === 0 ? (
+                          <Badge variant="outline">no rule</Badge>
+                        ) : (
+                          <Badge
+                            variant={
+                              entry.enabledCount > 0 ? 'secondary' : 'outline'
+                            }
+                          >
+                            {entry.enabledCount} enabled /{' '}
+                            {entry.rules.length} bound
+                          </Badge>
+                        )}
+                        {entry.rules.length > 0 ||
+                        setAutomation === undefined ? null : (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="ml-auto"
+                            onClick={() =>
+                              onOpenAction(setAutomation.id, {
+                                ruleType: entry.kind,
+                              })
+                            }
+                          >
+                            Bind rule
+                          </Button>
+                        )}
+                      </div>
+                      <p className={`mt-0.5 text-[11px] ${MUTED}`}>
+                        {entry.summary}
+                      </p>
+                      {entry.rules.length === 0 ? null : (
+                        <ul className="mt-1 space-y-0.5">
+                          {entry.rules.map((rule) => {
+                            const target =
+                              rule.fieldId ?? rule.herdId ?? rule.assetId;
+                            return (
+                              <li
+                                key={rule.ruleId}
+                                className="flex flex-wrap items-center gap-1.5"
+                              >
+                                <span className="font-mono text-[11px]">
+                                  {rule.ruleId}
+                                </span>
+                                <Badge
+                                  variant={
+                                    rule.enabled ? 'secondary' : 'outline'
+                                  }
+                                >
+                                  {rule.enabled ? 'enabled' : 'paused'}
+                                </Badge>
+                                <span className={MUTED}>
+                                  target {target ?? 'unbound'}
+                                </span>
+                                {rule.triggerPct === undefined ? null : (
+                                  <span className="tabular-nums">
+                                    trigger {rule.triggerPct}%
+                                  </span>
+                                )}
+                                {rule.amount === undefined ? null : (
+                                  <span className="tabular-nums">
+                                    amount {rule.amount}
+                                  </span>
+                                )}
+                                {rule.createdDay === undefined ? null : (
+                                  <span className={MUTED}>
+                                    set day {rule.createdDay}
+                                  </span>
+                                )}
+                                {setAutomation === undefined ? null : (
+                                  <span className="ml-auto flex gap-1">
+                                    <Button
+                                      size="sm"
+                                      variant="outline"
+                                      onClick={() =>
+                                        onOpenAction(
+                                          setAutomation.id,
+                                          ruleEditPrefill(rule),
+                                        )
+                                      }
+                                    >
+                                      Edit
+                                    </Button>
+                                    <Button
+                                      size="sm"
+                                      variant="outline"
+                                      onClick={() =>
+                                        onOpenAction(setAutomation.id, {
+                                          ruleId: rule.ruleId,
+                                          cancel: true,
+                                        })
+                                      }
+                                    >
+                                      Cancel
+                                    </Button>
+                                  </span>
+                                )}
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
             </section>
           )}
 

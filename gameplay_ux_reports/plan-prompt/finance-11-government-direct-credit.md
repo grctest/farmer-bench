@@ -140,3 +140,22 @@ Legend: yes = the mode has a working surface today; partial = reachable but miss
 - The credit product catalogue needs a read-only view the UI can compare.
 - A structured `NOT_ELIGIBLE` reason with an enabling tool is needed for the eligibility card.
 - An accept-offer step (or two-phase application) is a core change to the disbursement scheduling.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-11-finance-programs-land-and-competitors.md`):
+  - lender/tax cards
+- **Still open** (this report's own Gaps):
+  - No `Government-backed credit` row or `Credit` section anywhere in the Money desk: the desk stops at Credit line, Borrowing base and Co-op capital (`finance-desk.tsx:538-724`). - still open
+  - The denial-to-eligibility story is invisible. `get_credit_status` computes `denialOnRecord`, filings and the authoritative product (`registry/finance.ts:1141-1230`) but nothing renders it, so the gate reads as an arbitrary lock. - still open
+  - The farm plan is a persisted engine object (`farm-plan.ts`) with no screen; the player cannot see, edit or complete it outside a tool form. - still open
+  - The cash-flow projection is a verified accountant artifact (`finance-credit.ts:640-680`), yet nothing explains that `manage_consultation` is the path to it - the most likely "mystery upload". - still open
+  - Applying is a multi-tool sequence (`request_credit`, `record_farm_plan`, `file_lender_package`, `get_credit_status`, `get_lender_status`) with no wizard, no product picker and no review step. - _likely addressed - verify_ (wave: "lender/tax cards")
+  - The approval is not an offer the player accepts: `request_credit` schedules the disbursement immediately (`finance-credit.ts:537-547`), so there is no moment to read amount, rate, term and funds day before commitment. - still open
+  - The lag warning is a hard refusal (`LEAD_TIME_EXCEEDS_HORIZON`, `finance-credit.ts:398-420`), not the prompt's "warn, read, Continue" - a student who applies late gets a rejection instead of a choice. - still open
+  - A pending disbursement shows only as a bare `scheduled:` deadline; there is no `Pending - decision day N` or `Approved - funds day M` card. - still open
+  - At funding there is no debt card with principal, rate, term, first payment or total cost; the row simply appears in the Loans table. - still open
+  - No product comparison view: caps, rates, lags and requirements are engine constants with no read tool exposing them side by side (`credit.ts:99-121`). - still open
+  - `explainCode` has no copy for `CREDIT_DENIED`, `DUPLICATE_CREDIT_REQUEST`, `LEAD_TIME_EXCEEDS_HORIZON`, `ADVISORY_ONLY` or `MISSING_DOCUMENT` (`language.ts:47-57`). - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

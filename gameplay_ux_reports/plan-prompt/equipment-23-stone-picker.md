@@ -128,3 +128,20 @@ Legend: yes = a dedicated player-facing surface; partial = reachable through a g
 - The below-ceiling gate depends on defined stone data; a missing survey is an engine/projection decision, not UI copy.
 - Working width, tractor requirement and throughput come from the catalog.
 - Repair quotes, downtime and auction economics are engine numbers.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · open (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-08-equipment-fleet.md`):
+  - dealer browser/compare
+  - machine identity page
+- **Still open** (this report's own Gaps):
+  - **Dockage is the modeled consequence and it is never shown.** The survey shows a bruise percentage (`field-pass-planner.tsx:95-102`) but not what it costs at harvest, so the player cannot weigh a 14 h pass against a grade loss. - still open
+  - **One pass removes one class, silently.** The engine removes exactly one stone class per pass (`crop-operations.ts:2035-2037`) and the UI mirrors that (`observe-views.ts:2871`), yet nothing says a second pass may be needed on a very stony field. - still open
+  - **The slow pass has no schedule context.** The hours chip exists, but there is no window end and no "what else slips"; the booking board lives only inside the machine dossier (`equipment-desk.tsx:1145-1191`). - _likely addressed - verify_ (wave: "machine identity page")
+  - **Below the ceiling, the warning lacks the arithmetic.** `Plan pass anyway` (`field-pass-planner.tsx:109`) does not show cost versus expected savings, so the "honestly small result" is only discovered afterwards. - still open
+  - **No survey means no row at all.** Unknown verdicts are filtered out (`field-pass-planner.tsx:210-212`), so a field without stone data silently disappears instead of saying `no stone survey` - the opposite of the prompt's honesty rule. - still open
+  - **Condition and wear never reach the preview.** The dossier shows condition (`equipment-desk.tsx:768-774`), but the stone row does not say that a worn picker covers fewer acres. - still open
+  - **Wet or frozen ground is a hidden penalty.** The engine adds compaction and posts a notice (`crop-operations.ts:2041-2090`), and tramples a young stand (`2066-2072`), but the planner shows no trafficability warning. - still open
+  - **No shop compare card.** The equipment shop tab is a single `Buy machinery` button (`shop-dialog.tsx:126-136`), so new/used/lease, 2.4 m and 3 ac/h are not comparable in place. - _likely addressed - verify_ (wave: "dealer browser/compare")
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

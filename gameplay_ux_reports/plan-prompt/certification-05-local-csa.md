@@ -128,3 +128,19 @@ Legend: yes = a dedicated, legible path in that mode; partial = raw data or a ge
 - Outlet requirement resolution and premium settlement are core/catalog-owned; the UI must display the actual outcome, including an unresolvable outlet requirement (`certifications.ts:978-1142`, `markets.json:151-178`).
 - Audit draws and transition accounting are engine-owned; the UI reads chance, window and past results.
 - Whether multiple certification premiums stack is a scoring rule; the UI must show the engine's chosen rate rather than adding them.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-11-finance-programs-land-and-competitors.md`):
+  - certification/program matching
+- **Still open** (this report's own Gaps):
+  - There is no buyer directory. The one place where `requires_certification`, `gateSatisfied` and remaining capacity are computed (`quotes.ts:280-360`) is not reachable from any catalog action. - _likely addressed - verify_ (wave: "certification/program matching")
+  - The sale wizard's "Channel" step lists `sell_spot` / `sell_direct` / `sell_product`, not outlets, and the estimate is identical for every choice because it is computed from the lot alone (`grain-sale-wizard.tsx:34-46`, `sale-estimate.ts:15-52`). - still open
+  - The player must type `channel_id` from memory; no picker, no autocomplete, no requirement badge (`action-catalog.ts:568-571`). - still open
+  - The premium is invisible before and after the sale: no line, no withheld reason, no missed-premium lesson, even though the engine returns `certificationPremiumPct` and `premiumWithheldReason` (`market-channels.ts:1350-1365`). - _likely addressed - verify_ (wave: "certification/program matching")
+  - No local CSA card, no application entry from the catalog, no records drawer. - still open
+  - Two premium rules that change the money are unstated: only the highest certification applies (max, not sum) and the rate is prorated by enrolled acres ÷ sale units (`certifications.ts:234-278`). - _likely addressed - verify_ (wave: "certification/program matching")
+  - No suspension banner; `reinstate_certification` has no catalog action (`compliance.ts:1036`). - _likely addressed - verify_ (wave: "certification/program matching")
+  - The "unknown outlet requirement = not eligible" behaviour is correct but silent. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

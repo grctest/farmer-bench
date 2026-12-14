@@ -134,3 +134,21 @@ Legend: yes = a dedicated surface exists today; partial = reachable through a ge
 - Wildlife pressure, predator presence and landscape siting come from environmental systems.
 - Scoring of protected-enterprise value is engine truth; the UI explains it at a high level.
 - The daily walk's labour cost binds to the worker/capacity system.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-05-livestock-and-wildlife.md`):
+  - complete herd projection
+  - pond/wildlife/beneficial cards
+  - species verbs
+- **Still open** (this report's own Gaps):
+  - The dog has no identity in the UI: the map tile (`farm-board.tsx:237-288`), Holdings (`holdings-card.tsx:47-62`) and `selected-entity.tsx:28-37` all present it like a market herd, with no "Working animal - no saleable products" line. - still open
+  - The generic `sell-livestock` action is offered to every herd (`action-catalog.ts:282-291`, `animals-desk.tsx:802-805`), which is the exact affordance the prompt forbids. - still open
+  - The measured protection already computed per herd (`predation.ts:460-495`, `observe-views.ts:3655-3665`) never reaches a component. - still open
+  - The walk, yard repair and yard water chores exist only as raw tool arguments (`species-husbandry.ts:213-232`); `speciesChoreView` is projected into the observation but unread in `_astro`. - still open
+  - Assignment is a tool-only action with no herd picker (`tools/registry/predation.ts:50-75`). - still open
+  - No loss ledger or baseline is shown, so "avoided loss" cannot be separated from ordinary luck. - still open
+  - `suggestions.ts:97-341` has no "walk the dogs" nudge and `tutorial.ts:70-107` has no dog objective. - still open
+  - No autonomy label distinguishes a model-chosen walk or assignment from a player one. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

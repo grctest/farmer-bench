@@ -126,3 +126,18 @@ Legend: yes = supported end to end; partial = reachable but unshaped; no = not r
 - The rotation acceptance curve, nitrogen fixation, removal and diversity index are engine math (`field-history.ts:154-215`).
 - Field and zone history persistence, bounding to four seasons and the ordering invariant are server-side state.
 - Weather and per-zone environmental effects come from the simulation; the UI attributes them, it does not compute them.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-11-finance-programs-land-and-competitors.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: certification/program matching, capacity ownership split, lien release card, typed readouts, position book, lender/tax cards.
+- **Still open** (this report's own Gaps):
+  - History is buried: it appears only in the Crop desk, in 10px muted text, not on the field card, the map tile or the plan queue. - still open
+  - The rotation verdict is retrospective. `fieldHistoryView` computes it for `field.cropStand?.cropId` (`observation.ts:993-1014`) - the crop already in the ground - so the player reads the penalty after planting, not before. - still open
+  - The history line drops everything that makes it a story: `fieldHistoryRow` keeps crop ids only, discarding year labels and yields (`crop-plan.ts:470-486`), so "corn → corn → corn" has no years, no outcomes and no effects. - still open
+  - No gap handling: a missing year is silently skipped in the join, contrary to the prompt's honesty requirement. - still open
+  - No per-zone history, no diversity meter with words, no two-cycle comparator, no repair explanation. - still open
+  - No legume credit line in any harvest summary; `harvestSummaries` and the nutrient settlement are not surfaced in the dashboard (`crop-completion.ts:1590-1620`). - still open
+  - No next-crop preview: the plant dialog is a generic schema form (`action-dialog.tsx:133-248`), and `rotationNitrogenCredits` is only used by the nitrogen-guidance tool (`observe.ts:776-818`). - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

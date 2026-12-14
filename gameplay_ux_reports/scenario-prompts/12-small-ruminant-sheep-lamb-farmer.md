@@ -138,3 +138,19 @@ Legend: yes = surfaced and usable; partial = exists but incomplete, buried or re
 - Wool, lamb and cull prices and processor rules are catalog/engine truth.
 - Chore intervals, procedure skill and the annual shearing gate are engine rules; the UI surfaces the state and the reason.
 - If the engine cannot confirm heat relief after shearing, the card says "not measured" rather than claiming relief.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): welfare breakdown; unified sale-gate banner across livestock/milk/flower/grain; herd-work slice; workspace tabs; ~75 code sentences.
+- **Still open:**
+  - `animals-desk.tsx` is species-agnostic. There is no Wool tab, no annual clip gate, no micron or grade card, no fleece history and no heat-relief chip.
+  - `entity-choices.ts:83-95` keeps only id, species, head, health, feed, water, housing, withdrawal, heat/cold danger and flags. `HerdObservation` already carries `welfare`, `predationRiskBand`, `predationProtectionPct`, `predationRecoverySteps`, `flyRiskBand`, `nutrition.conditionScore`, `mineral.copperBand`, `standstill` and `genetics` (`observe.ts:1289-1350`), none of which reach the flock card.
+  - No FEC evidence, no egg count and no resistance history is shown; `husbandry-deworm` is a blind generic form, so the lesson "drench on evidence" cannot be taught.
+  - No annual shearing gate: a second shear is refused by the engine (`livestock-husbandry.ts:2056`) but the button gives no reason, next date or wool-lot outcome.
+  - No guardian-dog card or assignment view, although `manage_predation action=assign_guardian` exists (`predation.ts:50-60`) and `guardian_dog` is a purchasable species.
+  - No pasture rotation panel; rest days, residual height and stocking density are not rendered anywhere in the dashboard.
+  - No copper-mineral warning surface, although `assess_copper_risk` is a registered read tool (`w3-read-tools.ts:544`) and `mineral.copperBand` is observed.
+  - `action-catalog.ts` has no `predation`, `guardian`, `FEC`, `weigh` or `pasture-rotate` verbs; those stay in the tool index.
+  - `suggestions.ts:97-341` has no shearing, drench or predator nudge, and the tutorial has no sheep step.
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

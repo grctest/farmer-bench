@@ -140,3 +140,20 @@ Legend: yes = reachable and complete for the requirement; partial = reachable bu
 - Soil-test timing, validity and nitrate credit are engine rules; the UI shows pending and available states.
 - Fertilizer product analysis, inventory and application settlement are engine and catalog authority; the UI shows the ticket.
 - Harvest export settlement and crop quality are engine authority; the UI reconciles the receipt.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): workspace tabs; ~75 code sentences.
+- **Still open:**
+  - There is no Nitrogen desk or tab: `office-dialog.tsx:192-215` registers Fields, Crops, Manure, Water, Pests and others, but the N story is split across Crop inputs and the Manure desk with no home.
+  - `input-plan.ts:204-255` collapses every N-like key into one `n` value (`input-plan.ts:93-104` matches nitrate, ammonium and nitrogen alike), so nitrate N and total N can never be shown separately.
+  - The MRTN tool and its catalog bands are invisible in the dashboard; `glossary.ts` has no MRTN, credit, immobilization, denitrification or export entry.
+  - No credit stack exists, so the prompt's central lesson - each credit subtracted exactly once, with its source date - cannot be taught or checked.
+  - The application form is the generic schema form; there is no ticket that shows nutrient analysis, lb N/ac, total lb, inventory consumed, cash, operator and machine together.
+  - No timing surface reads soil temperature for fall anhydrous, and no top-dress cutoff is shown; the only N-aware warning is the generic fertilize hint (`hints.ts:7-8`).
+  - There is no uptake curve, no harvest export receipt and no balance table, so the season cannot close its nitrogen loop.
+  - `crop-desk.tsx:363` prints N/P/K gauge values with an empty unit string, and `manure-plan.ts:160-179` prints nutrient previews as "per unit" - the exact ambiguity the prompt forbids.
+  - Manure nutrients are previewed (`manure-spread-wizard.tsx:57-68`) but never compared with the MRTN band, so the double-credit risk is neither shown nor prevented.
+  - `suggestions.ts:102-333` has no "test pending" or "timing window closing" card.
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

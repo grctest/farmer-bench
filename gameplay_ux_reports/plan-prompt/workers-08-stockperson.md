@@ -125,3 +125,19 @@ Legend: yes = dedicated player-facing surface; partial = reachable through a gen
 - Off-duty life is absent by design; there is no housing or family dimension to the stockperson.
 - Regulatory movement rules and their exact penalties are engine/catalog behavior; the UX shows the gate and the remedy.
 - Visitor-log and equipment-cleaning biosecurity state does not exist yet; the checklist can only show engine-reported rows until it does.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-10-people-and-contractors.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: crew readiness + worker cards, counterparty standing, contractor shelf/peak marker, consult reply card, delegation board.
+- **Still open** (this report's own Gaps):
+  - **The specialty is invisible.** `stockperson` gates vaccinate, deworm, foot trim, vet, inspect and shear (`workforce.ts:123-133`) with a 0.5 skill floor (`workforce.ts:103-112`), yet no UI names the chip or the requirement until a form refuses. - still open
+  - **Health work is a pile of buttons.** There is no due-date list with a skill badge and a `why it matters` line; the Health tab shows clocks, not the next check. - still open
+  - **Diagnostics are not readable.** BCS appears only inside a condition gauge, and the parasite, foot, mortality and lab readings are computed and dropped. - still open
+  - **Quarantine has no pen.** The player can start quarantine but cannot see who is inside, why, days remaining or the release criteria. - still open
+  - **Biosecurity is a word in the glossary.** Only a standstill alert exists; there is no checklist with pass or gap. - still open
+  - **Movement paperwork is a raw tool.** No pending/submitted/cleared list with the regulator gate. - still open
+  - **No deadstock path.** Disposal is buried in the generic husbandry form. - still open
+  - **The empty state does not teach.** `No herds on the farm yet` (`animals-desk.tsx:935`) does not mention that health checks will queue for want of a stockperson. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

@@ -137,3 +137,20 @@ Legend: yes = the mode has a working surface today; partial = reachable but miss
 - Multi-day work-window projection is engine work; the UI cannot promise 14 days from a 7-day forecast (`weather.ts:559-580`).
 - Whether an outlet is per field or per drainage system is an engine data-model decision.
 - Tile installation design (spacing, depth, cost per acre) belongs to the tile-drainage feature (`field-work.ts:1386-1490`).
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-09-automation-infrastructure-energy.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: power & backup card, automation asset cards, nightly log, infrastructure watch, energy site card, rule-bound state.
+- **Still open** (this report's own Gaps):
+  - No outlet control in the game UI: `manage_water_ops` has no catalog action, so the only path is the specialist tool list with a two-dozen-field form, and no hint explains `action` or `mode` (`action-catalog.ts:1249-1265`, `hints.ts:3-32`). - still open
+  - The engine already publishes the retention story: `drainageRetention` with its basis and enabling tool sits in `infrastructure.derived` (`observe-views.ts:637-652`, `:804-825`), but `water-desk.tsx` reads only `assets` and `winterisation` from the infrastructure desk (`water-desk.tsx:350-376`). - still open
+  - The blocked state is a badge without age, mode or consequence: `outletSetDay` is projected (`observe-views.ts:3027-3029`) but never shown, so `Blocked 14 days` cannot be rendered even though the data exists. - still open
+  - Nothing pairs retention with trafficability: the `Field access` chip appears only after the field is already blocked (`crop-plan.ts:99-109`), and the field card's stress chips never show nutrients or drainage. - still open
+  - No preview or undo: outlet changes are free and reversible in the engine (`water-operations.ts:698-760`) but the form gives no before/after, and the water domain has no dry run (`input-schema-fallbacks.ts:333-345`). - still open
+  - No release reminder or suggestion: the seasonal rhythm has no surface, and the tutorial has only plant/tend/harvest/sell/day-7 objectives (`suggestions.ts`, `tutorial.ts:75-106`). - still open
+  - The empty state neither teaches what a drained field does nor links to `install_tile` (`water-desk.tsx:1146-1149` vs `field-work.ts:1386-1490`). - still open
+  - No glossary entry for `controlled drainage`, `retention` or `outlet` (`glossary.ts` term list), and no plain copy for drainage refusal codes in `language.ts:3-30`. - still open
+  - The work-window ribbon cannot be built from today's data: the forecast horizon is capped at 7 days with a rising error scale (`weather.ts:559-580`, `:1719`), and only current-day trafficability is projected. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

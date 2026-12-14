@@ -124,3 +124,19 @@ Legend: yes = the surface supports the requirement end to end; partial = some pr
 - The `year_offset` harvest scheduling and Day-365 save semantics.
 - The Fusarium/DON disease model and straw byproduct registration.
 - The grain-handling profile and market pricing.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · open (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-06-crops-pests-and-perennials.md`):
+  - handling profile
+- **Still open** (this report's own Gaps):
+  - No "Still growing next year" tag, carried-cost line or year-boundary field recap: the finance carryover panel is the only boundary surface (`finance-desk.tsx:808-910`), and it does not mention fields. - still open
+  - Vernalization data exists in the observation (`observe-views.ts:2759-2762`) but is invisible to the player - a pure presentation gap, not an engine gap. - still open
+  - The harvest panel treats wheat like every other crop with a 15% gate; winter wheat's 18-23% band, 16% severe gate and sprout damage have no representation. - still open
+  - Straw is only a raw field attribute and a forage-lot list; nothing on the harvest screen offers bale/leave or shows the two ledger lines. - still open
+  - The Feekes 10.5.1 spray window is absent; the generic spray form cannot say "this is the heading window" or estimate suppression. - still open
+  - Dormant-state copy and art do not exist; the Field conditions card looks the same in January as in June. - still open
+  - The season recap shows `Year N` but has no cross-year cash flow or field asset line (`season-recap.ts:105-137`). - still open
+  - The market desk has no per-crop grain channel notes (DON, protein, test weight), so a wet-year downgrade has nowhere to land. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

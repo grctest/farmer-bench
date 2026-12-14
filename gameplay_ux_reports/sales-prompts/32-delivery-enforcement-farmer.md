@@ -131,3 +131,21 @@ Legend: yes = the mode supports it today; partial = a raw readout or one leg exi
 - Whether a run or buyer requires delivery is a run-level engine setting (`market-system.ts:273-306`); the UI can only display it.
 - Freight, queue and ticket math belong to the elevator and logistics systems (`elevator.ts:563-700`).
 - Window-miss standing deltas and penalties are marketing-channel rules (`direct-channels.ts:199-207`).
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: in-progress.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`.
+- **Delivered since the report:** market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - The policy is invisible: `deliveryEnforcementEnabled` is derived from run state and is always on for the standard config (`market-system.ts:273-306`), yet no screen says "Delivery required". A player discovers it only by being refused.
+  - The refusal is misclassified: `DELIVERY_REQUIRED` is absent from `HELD_CODES` and `HELD_PREFIXES` (`outcome-banner.tsx:20-32`), so `classifyOutcome` returns `failed` and the banner reads "That did not go through" in destructive tones (`outcome-banner.tsx:34-44`, `69-83`) for a lawful, expected next step.
+  - The refusal has no button: the data carries `reason` and destination but no `enablingTool` (`markets-tool-sell-spot.ts:346-360`), and `enablingToolOf` reads only `enablingTool`/`nextEnablingTool` fields (`outcome-banner.tsx:91-98`), so no "Book now" appears even though the reason names hauling.
+  - The second refusal is worse: `scheduleHaulBooking` returns `DELIVERY_REQUIRED` with `{ lotId, reason }` when no `fieldId` exists (`logistics.ts:651-657`), giving the player no destination, no day and no link.
+  - No checklist state: the wizard prints one "Next step" sentence (`haul-settle-wizard.tsx:113-126`) from `deliveryStage` (`haul-plan.ts:5-23`), but there is no Booked / Hauled / Settled row with done/not-done and an action per row.
+  - No receipt path: the journal receipt itemizes tool names and codes (`journal-panel.tsx:166-187`); nothing records "Delivered via booking #12, ticket #34" or links them.
+  - No instant-versus-delivered teaching: the sale wizard has one channel list (`grain-sale-wizard.tsx:35-38`) and no compare panel, so an instant settlement looks identical to a delivered one except for the absence of a truck.
+  - The policy is not echoed after an instant sale: there is no "Instant settlement - no delivery was required" copy anywhere, so silence is ambiguous.
+  - `scheduleHaul` and `truckId` are schema arguments of `sell_spot` (`input-schema-fallbacks.ts`), so the form can render them as unexplained controls; a player can trigger a booking without knowing what it does.
+  - The AI cockpit cannot show an early settle attempt or its recovery: `TranscriptEntryView` carries only tool names and an error code (`protocol.ts:270-277`).
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

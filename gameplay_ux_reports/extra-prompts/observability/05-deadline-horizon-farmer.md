@@ -141,3 +141,21 @@ Legend: yes = the mode has a working surface for this; partial = raw data or a g
 - The payable window and the named-deadline horizon are engine-owned; the UI displays whichever windows feed it.
 - Lease, contract and RMA cutoff dates are engine simulation.
 - If a long-horizon deadline never reaches the observation, that is an engine fix, not a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-03-observability-operations-spatial.md`.
+- **Delivered since the report** (wave run, per the area plan): notices/domains/capacity/cash-flow/spatial projections, Farm Desk shell, Zone Board with quality, Work Orders desk with coverage receipt, Grid telemetry drawer, Day Clock/sleep dialog, Night desk, spatial evidence card.
+- **Still open:**
+  - `src/_astro/src/islands/GameScreen.tsx` has no Deadline Rail; the only Guided deadline surface is the Journal's Deadlines tab, which slices to ten (`journal-panel.tsx:370`) and shows no enabling tool.
+  - The Farm Office overview slices deadlines to six (`office-dialog.tsx:376`, `629-655`), and the Journal tab count is the full array length (`journal-panel.tsx:66`) while the list is truncated - silent undercount.
+  - `observe-views.ts:4466-4470` drops obligations and scheduled items beyond three days (`NEAR_TERM_DEADLINE_DAYS`, line 34); a bill due in ten days is absent from the dashboard unless it is also a named deadline.
+  - `observe-alerts.ts:272-287` stamps every obligation with the current year and computes `daysUntil` as `dueDay - day` with no rollover, so an obligation that falls early next year reads as overdue.
+  - `evidence-lists.tsx:253-262` coerces a missing date to zero rather than showing "date not reported", so honesty is inverted for undated items.
+  - `evidence-lists.tsx:295-303` calls the list "opening obligations carried by the farm state" without separating a bill from a lease notice from an insurance cutoff; kind is only a badge.
+  - `src/_astro/src/game/suggestions.ts:312-319` creates "Review a deadline" with no `actionId`, so the nearest deadline cannot be acted on from the suggestion.
+  - `src/_astro/src/components/game/finance-desk.tsx:68-82` renders a deadline as text with the raw tool name; there is no preview, detail or discharge flow.
+  - No component renders a deadline's `severity` as a last-actionable-day state, and no calendar month grid or 60-day summary exists.
+  - `get_upcoming_obligations` supports a 1-365 day horizon (`finance.ts:1010-1050`), but no UI exposes it; the dashboard is stuck on the 3-day window.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

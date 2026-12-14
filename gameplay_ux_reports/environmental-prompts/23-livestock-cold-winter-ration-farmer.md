@@ -128,3 +128,18 @@ Legend: yes = dedicated player-facing surface; partial = reachable through a gen
 - The nightly herd pass owns consumption, condition and mortality; the UI previews and reports (`src/farmbench/engine/livestock-tick.ts`).
 - Weather generation decides the cold snaps and wind-chill; the UI attributes them.
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
+- **Delivered since the report:** regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - **No winter surface exists.** The only cold copy in the dashboard is the care-wizard warning (`src/_astro/src/game/season-plan.ts:193-198`) and the board chip (`src/_astro/src/components/game/farm-board.tsx:102-107`); the Animals desk has no card between its "Needs care" badge and the herd board (`src/_astro/src/components/game/animals-desk.tsx:868-933`).
+  - **`coldDanger` never reaches the map.** `HerdTile` carries `heatDanger` only (`src/_astro/src/game/view-model.ts:42-60`, `174`, `214`), so a herd in dangerous wind-chill shows nothing while a merely warm one shows "Heat danger".
+  - **The uplift is folded into one number.** `feedNeedPerHead` absorbs the uplift (`src/farmbench/engine/livestock-tick.ts:1394-1396`) and the winter hay/silage ration already embeds it (`src/farmbench/engine/grazing.ts:570-579`); a player cannot see why the herd eats more.
+  - **Bedding is a hidden nightly cost.** The 1.5x winter multiplier (`src/farmbench/engine/grazing.ts:127-128`, `580-581`) draws straw every night (`src/farmbench/engine/livestock.ts:413-423`); a shortage posts `BEDDING_SHORT`/`WINTER_BEDDING_SHORT` notices (`src/farmbench/engine/livestock.ts:497-510`) that never reach `TurnContext`.
+  - **Shelter relief is real but unreachable as a decision.** `shelterThermalRelief` cuts cold load to x0.1 in a barn, x0.35 in a shelter and x0.6 behind a windbreak (`src/farmbench/engine/livestock-ration.ts:1173-1210`); the only way to set it is a raw `manage_livestock action:shelter` field (`src/farmbench/tools/livestock/livestock.ts:97`).
+  - **No mortality attribution.** A cold loss is posted as a notice (`src/farmbench/engine/livestock-tick.ts:305-315`); no ledger, journal card or recap names cold exposure and the shelter in place.
+  - **Housing warmth cannot be shown.** The frontend receives four housing fields (`src/_elysia/app/src/sessions/observation.ts:1169-1175`) although the state holds bedding kind, ventilation and predator proofing (`src/farmbench/engine/housing.ts:83-104`).
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

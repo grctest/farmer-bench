@@ -133,3 +133,20 @@ Legend: yes = the mode has a working surface today; partial = reachable but miss
 - Whether a watercourse buffer is a hard block or a priced risk is an engine rule; the UI must show whichever is true.
 - Per-bushel removal ratios come from the catalog.
 - A calibrated price-ratio rate table for P/K is not modelled yet (`nutrient-recommendations.ts:416-460`); until it is, the UI shows soil-test values and the build-to-sufficiency curve without promising a recommended rate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-07-inputs-water-and-sensors.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: amendment profile drawer/picker, diesel depot, variety chooser, irrigation receipts, nutrient advice, water service in the wizard.
+- **Still open** (this report's own Gaps):
+  - The bank card is not a bank: the Crop inputs gauge shows P and K as raw numbers with no sufficiency band, no `low/target/high` word and no last-season removal, and it is a farm-wide panel rather than the field the player is working (`crop-desk.tsx:339-385`). - still open
+  - The guided form hides the decision. `fertilize` shows only the field target; product and rate are behind Expert JSON (`action-catalog.ts:96-104`, `action-dialog.tsx:200-210`), and the P2O5/K2O product distinction is never explained. - still open
+  - Runoff is computed but invisible. The field projection produces `runoffPKgHa`/`runoffKKgHa` (`observe-views.ts:2990-3005`) and `get_erosion_status` returns them with slope and cover (`observability.ts:2520-2565`), but no component displays them and no alert watches a high-risk window. - still open
+  - The expected loss is never priced: the engine can compute runoff kilograms but the UI has no dollars, no buffer gap and no `Apply anyway` framing for a high-risk spread. - still open
+  - Build-up vs maintenance is untaught: the engine has rate curves (`soil-variable-rate.ts:131-151`) while the guidance itself is deferred (`nutrient-recommendations.ts:416-460`), and no surface contrasts the two intents or shows the cost per kg. - still open
+  - No removal receipt exists, so the loop from spread to crop to next year's plan never closes; nothing offers `Use last removal`. - still open
+  - The shop cannot show price, unit or stock (`shop-dialog.tsx:53-73`), and `Order` opens a form with no quantity field while the handler rejects a zero quantity (`input-market.ts:616-622`). - still open
+  - No `Spread P/K` suggestion exists (`suggestions.ts`), and the tutorial has no soil-bank objective (`tutorial.ts:75-106`). - still open
+  - The handbook has no `P2O5`, `K2O`, `build-up`, `maintenance` or `runoff` entry (`glossary.ts` term list), and `language.ts` has no nutrient refusal copy (`language.ts:3-30`). - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

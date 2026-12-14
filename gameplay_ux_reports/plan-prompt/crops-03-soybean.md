@@ -124,3 +124,19 @@ Legend: yes = the surface supports the requirement end to end; partial = some pr
 - The calibrated drydown/equilibrium-moisture model and the 60 lb/bu oilseed profile.
 - Specialty buyer terms and protein/oil thresholds in the catalog.
 - The market price simulation.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-06-crops-pests-and-perennials.md`):
+  - field risk chips
+- **Still open** (this report's own Gaps):
+  - The legume credit is a phrase, not a number: no lb/ac N credit, no "next year" destination, no field-plan line that shows it being spent. - still open
+  - The rotation verdict is buried in tiny 10px text under a field condition card (`crop-desk.tsx:1048-1067`); its advice, interval years and consecutive-year count are projected (`observation.ts:994-1013`) but never shown. - still open
+  - No flowering surface: stage and GDD chips exist, but the pollination percentage and the hive context are not rendered on the Field card. - still open
+  - Harvest readiness is one generic 15% gate for every crop; soybean's 13% market band, 11-13% storage band, 18% severe warning and late-shatter loss are not modeled in the UI. - still open
+  - No starter-N explanation: the planting form cannot say "low N is intentional" or show the credit as a separate preview line. - still open
+  - No specialty channel UI: protein/oil gates, cleanout, off-type and premium are absent from the market desk even though contracts are listed. - still open
+  - No crop-specific empty state: the Crop desk says "No crops in the catalog" rather than offering a "why rotate?" lesson. - still open
+  - The season recap counts decisions by category but never shows whether the rotation paid off (`season-recap.ts:234-292`). - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

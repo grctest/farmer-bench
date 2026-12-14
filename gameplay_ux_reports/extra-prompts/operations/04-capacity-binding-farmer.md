@@ -127,3 +127,19 @@ Legend: yes = present and complete; partial = present but incomplete, generic, o
 - The engine owns capacity derivation, phase limits and the binding decision (`capacity.ts`, `scheduler/index.ts`); the UI displays slots and never grants one itself.
 - Seed inventory and deduction are engine authority (`scheduler/index.ts:1419-1470`); the receipt reports the engine's number.
 - Queue ordering and activation policy belong to the scheduler (`work-orders.ts:1512-1530`); the UI can only show and request.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-03-observability-operations-spatial.md`.
+- **Delivered since the report** (wave run, per the area plan): notices/domains/capacity/cash-flow/spatial projections, Farm Desk shell, Zone Board with quality, Work Orders desk with coverage receipt, Grid telemetry drawer, Day Clock/sleep dialog, Night desk, spatial evidence card.
+- **Still open:**
+  - `src/_astro/src/components/game/crop-season-wizard.tsx:12-80` leads with field and operation but never shows seeders, crew hours or truck slots, so the player cannot see capacity before committing.
+  - `src/_astro/src/game/season-plan.ts:30-109` has no seed-hold line; a planting order can queue and the player is not told that the barn count is unchanged.
+  - `src/_astro/src/components/game/field-desk.tsx` shows soil and crop facts but no order card, no queue position and no bound-slot chips.
+  - `get_action_capacity` is available but its nested result (`pausedOrders`, `ownerStatus`, `livestockChoreCapacity`) is dropped by the primitive-only envelope summary (`manager.ts:273-286`); only scalar keys reach the journal.
+  - No frontend code sends or reads a queue position, because no such field is projected - the state stores `priority` and array order only (`work-orders.ts:471,1512-1530`).
+  - The scheduler tools do not accept `dry_run` (`registry/scheduler.ts:340-575`), so the planting confirmation cannot preview "will bind now" versus "will queue" with the engine's own numbers.
+  - `src/_astro/src/islands/PlayScreen.tsx:558-563` lists orders as generic entity records; the equipment desk (`equipment-desk.tsx:1146-1160`) is the only place a binding is visible, and only per machine.
+  - No cancellation copy reassures that seed stays in the barn; `language.ts:5-30` has no work-order or capacity entries at all.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

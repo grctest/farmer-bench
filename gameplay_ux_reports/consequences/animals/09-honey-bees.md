@@ -134,3 +134,20 @@ Legend: yes = a dedicated surface exists today; partial = reachable through a ge
 - Mite growth, colony population and winter survival are engine calibration; the UI displays them.
 - Honey grade, buyer standing, contract terms and hive value are engine/catalog truth.
 - Settlement and NAV are engine settlement; the UI reconciles but never recomputes.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-01-consequence-chains.md`.
+- **Delivered since the report** (wave run, per the area plan): work-window strip with wrap-around, alert ranking/dedupe/critical floor, HUD deadline pin, herd care-due card.
+- **Still open:**
+  - The apiary has no home. `desks.apiary` is on the wire but the Office tab map has no apiary or bee desk (`office-dialog.tsx:191-215`); the Animals desk only matches apiary records through a generic regex (`animals-desk.tsx:45-48`).
+  - The data is there and unread: health, population, mite level, queen status, feed ETA, withdrawal, buyer standing, placement, drift geometry, smoke taint, stored grade, storage temperature and humidity, winter risk, split readiness, forage index and water stress are all projected (`observe-views.ts:3722-3885`).
+  - Mites are the signature failure and have no card. The season curve, the winter-risk threshold of 0.25 (`bees.ts:337`) and the withdrawal clock exist, but a student sees only a raw `miteLevel` number if they open the record.
+  - Contracts are shown only as a neighbour-side list. The booking-fee-only outcome (`POLLINATION_BOOKING_FEE_SHARE = 0.25`, `apiary-booking-fee.ts:4`) and the settlement-risk factors (`bees.ts:476-495`) are not explained where the player accepts an offer.
+  - Honey sale has a gate the UI does not name. Grade, oversupply discount, buyer standing and the hold are enforced in the tool (`apiary.ts:19-33`; `apiary-quality.ts:963`), so a refusal reads as a broken button.
+  - Winter preparation has no surface: syrup reserve, winter-feed deficit, spring survivors and winter risk are projected (`observe-views.ts:3794-3810`) but not shown.
+  - Split readiness and blockers (`apiary-gates.ts:22-44`) are projected and unread, so the split action has no readiness explanation.
+  - Spray danger is only a one-line note inside the pest triage wizard ("hives are on or near this farm", `pest-triage-wizard.tsx:190-200`); the apiary itself never shows drift exposure or a spray night.
+  - There is no guided feed, treat, requeen, split, move or harvest verb (`action-catalog.ts:208-410`), and the glossary has no Varroa, colony, super, dearth or taint term (`glossary.ts:18-430`).
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

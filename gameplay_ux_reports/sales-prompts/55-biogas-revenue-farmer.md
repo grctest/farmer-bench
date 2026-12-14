@@ -132,3 +132,20 @@ Legend: yes = the mode supports it today; partial = a raw readout or one leg exi
 - Manure production and digestate nutrient content come from the herd/environmental systems.
 - Power availability comes from the power system (`power-system.ts:236-246`).
 - NAV treatment of the digester asset and its decommission payable comes from scoring.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: in-progress.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`.
+- **Delivered since the report:** market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - There is no Biogas card and no Diversify hub. The only frontend trace of a digester is the catalog action (`action-catalog.ts:859-863`), the digestate glossary entry (`glossary.ts:422-427`) and a generic count badge on the Water & Energy desk (`water-desk.tsx:446`).
+  - The build button is not gated in the UI. Availability is phase-level, so the player can open the form with no herd; the herd, power and cash checks only appear after the dry run (`diversified-enterprises.ts:1083-1110`), and the banner then shows `Precondition failed.` or `Scale not met.` via the fallback (`language.ts:32-37`) without `requiredHead`/`currentHead`.
+  - The conversion preview mis-signs the project. `capitalCents`, `annualRevenueCents`, `navDeltaCents` and `decommissionLiabilityCents` are all positive cents, so the waterfall lists capital and liability as credits (`settlement-preview.ts:224-229,262-279`) and there is no net key, so no ticket is produced at all (`settlement-preview.ts:148-190`).
+  - Settlement has no designed entry: `settle_biogas_revenue` (`diversification.ts:347-380`) is not a guided definition (`action-catalog.ts:48-947`), only a generic specialist action (`action-catalog.ts:1262-1277`), so the annual payment, the digestate lot and the handling cost arrive with no ticket or project context.
+  - The digestate loop has no designed entry: `apply_digestate` (`diversification.ts:381-420`) is a specialist action, the manure wizard only spreads manure (`manure-spread-wizard.tsx:59-88`), and `nutrientPreview` (`manure-plan.ts:160-179`) is never fed digestate values.
+  - Digestate looks sellable but is not. Every inventory lot appears in `saleableLots` (`observe-views.ts:868-872`), including digestate, while `byproductSaleGate` refuses it with `digestate is applied to fields rather than sold` (`diversified-enterprises.ts:305-320`) - a dead end discovered after opening a sale.
+  - The feedstock story is missing: the engine derives digestate from herd head at settlement (`diversified-enterprises.ts:1234-1235`) and the revenue is a declared flat contract (`BIOGAS_REVENUE_IS_FLAT` `diversified-enterprises.ts:288-301`), but no card shows `head fed`, a gauge, or the flat-vs-coproduct split.
+  - Power is a gate but not a state: the failure names `buy_automation` and `refuel_generator` (`diversified-enterprises.ts:1094-1104`), yet only the first enabling tool survives in the banner (`outcome-banner.tsx:91-98,221-231`).
+  - No glossary entry for biogas, feedstock or payback; Digestate exists but is defined only as "residual material" (`glossary.ts:422-427`).
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

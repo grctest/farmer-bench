@@ -137,3 +137,22 @@ Legend: `yes` = shipped and legible in that mode; `partial` = data or a control 
 - Whether a block can bear within a run is set by the bearing-age rule and the horizon (`perennial-blocks.ts:111`, `1528-1596`).
 - Frost and chilling come from the weather system (`chill-photoperiod.ts`); the UI displays the signal.
 - Which crop-load number is authoritative - the 65% target or the prompt's 100-160% band - is a catalog/engine decision.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-06-crops-pests-and-perennials.md`):
+  - perennial hub fixes
+- **Still open** (this report's own Gaps):
+  - **The block loses its field id.** `records.ts` walks nested state and names records from the first `*Id` key (`records.ts:99-122`); `perennialBlock` has no id, so it is named `apple`. Two apple blocks collapse into one record because the seen-id set keys on `perennialBlock:apple`. - still open
+  - **Acres and chill are structurally unreportable.** The projection carries `cropId`, `ageYears`, `yearsToBearing`, `nextHarvestYearIndex`, `horizonYears`, `bearsWithinHorizon`, `cropLoadPct`, prune/thin year indices and `enablingTool` (`observe.ts:1072-1093`) - no acres, no chill hours, no band, no frost, no NAV. The desk honestly prints "not reported" for acres (`perennial-plan.ts:145-150`). - still open
+  - **The horizon note exists in data and is never shown.** `horizonYears` and `bearsWithinHorizon` are projected (`observe.ts:1086-1088`) and the desk never reads them; the not-bearing panel prints only the bearing sentence (`perennial-desk.tsx:502-526`). - still open
+  - **NAV and resale are merged.** `blockPlan` reads one field matching `/nav|resale|assetValue|valueCents/` and labels it `NAV / resale` (`perennial-plan.ts:234-241`); the block record has none of those keys, so no value line renders at all. The structure's resale value is only visible in the Equipment desk's structure list (`equipment-desk.tsx:1617-1619`). - still open
+  - **Establishment is an unprepared form.** `cropId` is fed from the annual crop catalog (`entity-options.ts:60`), which never contains orchard ids ("Orchard ids are block-level and never enter the annual crop catalog", `registry/perennial-blocks.ts:149-151`), and `trainingSystem` has no option source. The student must type `apple` and `open_center` from memory. - still open
+  - **The crop-load band contradicts the prompt and the engine.** The prompt says thin to 100-160%; the engine caps input at 100 (`perennial-blocks.ts:580-582`) and penalizes any load above the 65% target (`:1488-1490`). A student who follows the prompt would be rejected or penalized. - still open
+  - **Window alerts are dead in the desk.** `windowAlerts` needs keys such as `pruneWindowStart` (`perennial-plan.ts:61-62`); the block record has `lastPruneYearIndex`, which does not match, so the panel is always empty while the real windows sit in the profile. - still open
+  - **Chill has no meter.** Chill is weather-driven (`chill-photoperiod.ts`) and the glossary defines vernalization (`glossary.ts:53-57`), but no block value shows accrued chill against 900. - still open
+  - **The harvest verb is a trap for a whole run.** It is listed in quick actions (`perennial-desk.tsx:553-573`) with no "year 4" explanation until it fails. - still open
+  - **There is no teaching.** No orchard objective exists in the tutorial chain (`tutorial.ts:74-107`) and no perennial hint exists (`hints.ts:3-35`). - still open
+  - **The payback alert leaks raw cents.** Its message prints `realizable 180000c against 90000c establishment cost` (`observe-alerts.ts:1058-1063`). - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

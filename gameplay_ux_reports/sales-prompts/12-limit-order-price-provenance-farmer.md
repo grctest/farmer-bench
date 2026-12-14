@@ -135,3 +135,21 @@ Legend: **yes** = the mode shows or can do it today; **partial** = reachable but
 - Whether the provisional register actually feeds a quoted price; the badge must reflect the real source.
 - Market close recording and order persistence across days.
 - Edit and cancel tools for resting orders, and stop-order support, if the product wants them.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: in-progress.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`.
+- **Delivered since the report:** market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - The parked order row is a raw fact list: no status word, no expiry date, no "last checked" time, no edit or cancel, no link to the lot or the fill.
+  - Notices for rejected, filled and expired orders are written by the engine (`market-system.ts:1699-1715`, `:1770-1799`) but never reach the player; `notices` is not in `TurnContext` and is skipped by records.
+  - The Deadline tab treats the limit price as a cash amount: `amountCents` is the per-unit limit (`markets.ts:399-401`) but `DeadlinesTab` renders it with `money()` (`journal-panel.tsx:374-383`), so a $4.80/bu target reads as $4.80.
+  - Price provenance is visible only for inventory lots; the price board, curve and order ticket prices have no source badge, and `priceProvenance` is in `MarketState` (`markets.ts:74-75`) but not in `MarketDeskView` (`protocol.ts:968-973`).
+  - The fallback provenance is explicitly low-confidence ("Provisional code-literal base price", `markets.ts:473-480`); nothing on screen tells the player when a price is that provisional value.
+  - No source drawer, no as-of day, no citation.
+  - No order history, no state-change reasons and no fill receipt tied to the order.
+  - No edit or cancel verb exists in the engine for parked limit orders, so the UI cannot offer one.
+  - No stop order support was found in the order tools, despite `action-catalog` and the prompt naming stop orders.
+  - The empty state is silence rather than guidance.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

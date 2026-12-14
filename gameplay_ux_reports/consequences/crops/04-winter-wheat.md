@@ -132,3 +132,20 @@ Legend: yes = the surface covers it; partial = some data or step exists but the 
 - DON grading, straw byproduct accounting and grade discounts are engine and catalog truth.
 - Settlement across the save boundary is engine settlement; the UI reconciles the tickets.
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-01-consequence-chains.md`.
+- **Delivered since the report** (wave run, per the area plan): work-window strip with wrap-around, alert ranking/dedupe/critical floor, HUD deadline pin, herd care-due card.
+- **Still open:**
+  - No cross-year identity in the crop UI: the desk never prints the year beside a field, stand, ticket or journal entry, although `CalendarView.yearIndex` is available (`protocol.ts:1168-1177`).
+  - The 600-hour vernalization truth exists only in the engine (`observe-views.ts:617-633`); the student sees a stalled crop with no meter and no reason.
+  - The catalog's `harvest.year_offset = 1` (`src/farmbench/catalog/data/crops/winter_wheat.json`) is invisible: the harvest-readiness panel (`crop-desk.tsx:1095-1142`) treats the crop like any annual.
+  - There is no boundary surface: `carryover-plan.ts` reads a desk record, not the field's stand, chill, work orders and bin state before and after Day 365.
+  - Straw is a byproduct with no object of its own: `strawFate` is projected (`observe-views.ts:2837`) but no component lists bales, bale moisture or a buyer quote, and the forage price line is buried in the storage hint class (`lot-quality.ts:757-796`).
+  - DON is shown as a bare mycotoxin index on the lot (`lot-quality.ts:149-156`), with no test, threshold, discount or route-to-feed explanation.
+  - The journal cannot show which year an event belongs to (`language.ts:66-76`), so the two-year lesson cannot be reconstructed from history.
+  - `TurnContext.fields` is `readonly unknown[]` (`protocol.ts:1199`), so the desk guesses keys (`crop-desk.tsx:78-98`) instead of reading the vernalization and photoperiod fields the engine already publishes.
+  - The Guided season wizard is a two-step field-plus-operation flow with no year marker (`crop-season-wizard.tsx:43-152`).
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

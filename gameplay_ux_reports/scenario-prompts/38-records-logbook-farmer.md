@@ -136,3 +136,18 @@ Legend: yes = the requirement is fully available in that surface; partial = a na
 - Compliance filing deadlines, penalties and MMP sweeps are engine/Night settlement (`compliance.ts`, `observe-alerts.ts`).
 - Verification checks, rework pricing and clean-audit credit are engine authority (`verification.ts`).
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-15-scenario-personas-business.md`): desk KPI chrome; inbox receipt with state hash/NAV/entity refs.
+- **Still open:**
+  - There is no Records desk. `office-dialog.tsx:53-189` has Programs, Certification, Integrity, History and All records tabs, but no logbook or compliance desk; the top-bar Records button opens `RecordsDialog` (`GameScreen.tsx:782-789`).
+  - `RecordsDialog` is a copy-id picker for forms, not evidence: "Every id the farm knows about, for forms that ask for one" (`records-dialog.tsx:43-45`), fed by the 800-record walker (`sessions/records.ts:12`).
+  - The player journal is browser-local (`language.ts:80-82`, `:117-152`, capped at 100 entries `:78`), while the inspector's operations log is server state (`operations-log.ts:14`, `MAX_OPERATIONS_LOG_ENTRIES = 120`); nothing reconciles the two, so "I saw it in my journal" is not evidence.
+  - No coverage meter, due list, gap card, match preview, verification findings panel, filing calendar or audit packet preview component exists in `src/_astro`.
+  - `get_records_status` and `get_verification_status` are Manual-only tools; no Guided action opens them, and the alert text they feed has no link back to the record or work order.
+  - No provenance on entries, so an auto-logged work order and a player-filed note look identical in every list.
+  - `buildSuggestions` (`suggestions.ts:97-340`) never suggests a filing pass, a gap match or a verification.
+  - `HistoryDesk` is benchmark run history (transcript, timeline, inbox) (`history-desk.tsx:17-23`, `:228-253`), not a farm logbook, and the Timeline tab shows engine day logs rather than filed entries. - likely addressed - verify
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

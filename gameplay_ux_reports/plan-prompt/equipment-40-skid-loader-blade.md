@@ -140,3 +140,22 @@ Legend: yes = the mode exposes the task end to end; partial = something exists b
 - Configure-before-bind refusal is a core workflow dependency.
 - Per-attachment economics are not yet evidenced; show actuals, not promises.
 - Used-equipment condition and lease terms are catalog and engine facts.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-08-equipment-fleet.md`):
+  - machine identity page
+  - loader bay
+- **Still open** (this report's own Gaps):
+  - The blade has no identity in the interface: it appears as a catalog row and, at best, a line in the loader's parts table (`equipment-desk.tsx:1076-1143`), never as a titled asset with its 2.1 m width, its grade-only suitability and its own price history. - _likely addressed - verify_ (wave: "loader bay")
+  - The `construct` verb is absent from the human action catalog (`action-catalog.ts` has plant, till, weed, spray, harvest and no construct entry), so the blade's defining job is reachable only through the all-tools index or a plan tray, not from a structure or the loader bay. - _likely addressed - verify_ (wave: "loader bay")
+  - The loader bay is a fantasy: `attachmentId` is read as a raw machine field (`equipment-desk.tsx:432-442`) and there is no three-slot view, no mounted highlight and no `Switch: 0.5 h · 8 km/h` pill. - _likely addressed - verify_ (wave: "loader bay")
+  - The shop teaches none of the three acquisition paths. New, used (condition 58, `machinery.ts:691-692`) and lease are all behind one generic equipment button (`shop-dialog.tsx:124-133`); prices exist only in catalog data and in a read-only status tool's output (`registry/machinery.ts:698-700`). - still open
+  - The wrong-attachment refusal arrives after submit. Suitability is an engine gate (`application-constraints.ts:2021-2046`) and the required attachment is checked at activation (`scheduler/machine-capability.ts:376-421`), but the form never shows which attachment the job needs. - still open
+  - The +10% gain has no receipt and no idempotency message: the engine applies it once per order (`infrastructure-assets.ts:1094`) but a player can repeat the form expecting another 10%. - still open
+  - Fuel is presented as the attachment's own gauge, not as the loader's tank: `loaderFuelStamp` gives every loader-family acquisition the loader capacity (`registry/machinery.ts:131-150`), so the UI cannot say "comes from the loader's 70 L tank" without a tank-source label. - _likely addressed - verify_ (wave: "loader bay")
+  - Wet/frozen site wear is not surfaced for structures; only field warnings exist (`equipment-desk.tsx:866-899`), and the wear multipliers (`machinery.ts:205-217`) are invisible. - still open
+  - The machine-care wizard treats the blade and the loader as interchangeable "machines" (`machine-care-wizard.tsx:27-95`), losing the attachment-as-asset idea. - _likely addressed - verify_ (wave: "loader bay")
+  - Snow clearing is not a modeled construct sub-task: the sub-tasks are grade/dig/lift/carry (`application-constraints.ts:1979`), so "Clear snow" is a fantasy the UI cannot yet back with a job. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

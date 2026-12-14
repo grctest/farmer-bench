@@ -131,3 +131,20 @@ Legend: yes = the surface covers it; partial = some data or step exists but the 
 - Pound-based yield, prices and grade discounts are catalog and engine truth (`sunflower.json`, `grain-handling.json`).
 - Specialty identity gates and settlement are engine settlement; the UI reconciles the ticket.
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-01-consequence-chains.md`.
+- **Delivered since the report** (wave run, per the area plan): work-window strip with wrap-around, alert ranking/dedupe/critical floor, HUD deadline pin, herd care-due card.
+- **Still open:**
+  - No pound-first discipline: the unit comes from the lot record (`market-depth.tsx:115-117`), so nothing asserts lb for sunflower, and the shared test-weight gauge uses a 60 lb/bu max with a warning below 54 (`lot-quality.ts:282-291`) against the catalog's 28-32 lb/bu sunflower range (`src/farmbench/catalog/data/grain-handling.json`) - always wrong-looking.
+  - Pollination is engine-only: the `pollination` limiter and `pollinationPct` are projected (`src/farmbench/engine/observe-views.ts:2618-2628`, `:2726-2728`) but unread; hive booking lives outside the frontend catalog (`src/_astro/src/game/action-catalog.ts` has no apiary/hive action).
+  - Sclerotinia pressure is invisible: the host group, interval and timing grade (`crop-quality.ts:1608-1630`, `:2049-2075`) never reach a card, and field history shows only a penalty factor (`crop-desk.tsx:1049-1067`).
+  - Bird loss is invisible until the lot is smaller: the engine caps grade at US No. 2 above 20% (`crop-completion-harvest.ts:1156-1168`) but no UI shows exposure, netting or loss to date.
+  - Self-heating is discovered at sale: `siloHeatingRisk` is a badge (`crop-desk.tsx:1213-1215`) and a passport flag (`lot-quality.ts:444-446`) with no aeration action or cost preview.
+  - Specialty-oil identity is not in the sale path: the oil channel exists in the catalog (`markets.json`) but `GrainSaleWizard` shows generic channel buttons (`src/_astro/src/components/game/grain-sale-wizard.tsx:126-149`) and no eligibility checklist.
+  - No Sclerotinia, pollination, hive, bird or head-rot vocabulary in the glossary (`src/_astro/src/game/glossary.ts:18-422`).
+  - `TurnContext.fields` is `readonly unknown[]` (`protocol.ts:1199`), so the desk guesses keys (`crop-desk.tsx:78-98`) and cannot read bird damage or pollination.
+  - The Guided season wizard never mentions hives or bloom timing (`crop-season-wizard.tsx:43-152`).
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

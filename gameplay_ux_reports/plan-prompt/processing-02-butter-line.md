@@ -130,3 +130,24 @@ Legend: yes = the mode exposes the task end to end; partial = something exists b
 - Line capital, throughput, yield, shelf-life and price tables.
 - Spoilage behaviour, lot minting and id format.
 - Sale gates, lien checks and NAV.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-12-processing-manure-and-logistics.md`):
+  - typed manure/value-added/postharvest slices
+  - line cards + aging ladder
+  - batch wizard
+- **Still open** (this report's own Gaps):
+  - The 4.5% ratio is never stated in the game: `1,000 kg milk -> 45 kg butter` exists only in the prompt and the engine constant (`value-added-processing.ts:70-82`), and the batch preview cannot compute it (`processing-plan.ts:142-147`). - still open
+  - The $45,000 capital and $95/kg price never appear together before the build; the generic form offers no throughput, yield or expected value line. - still open
+  - The butter line is not selectable: the wizard's first available process action may belong to any owned line (`processing-batch-wizard.tsx:33-35`), and `line_id` is not prefilled (`61-72`). - still open
+  - The 45-day clock is invisible. The engine alert fires at 7 days for every line (`observe-alerts.ts:2111-2133`), so cheese, butter and canning share one threshold instead of butter's amber-10/red-3. - still open
+  - The preview's `Shelf life` comes from the raw lot's fields (`processing-plan.ts:116-119`), not the batch's 45 days, so the most timing-sensitive line shows the least reliable clock. - still open
+  - Capacity is not enforced in the wizard: quantity is capped by the lot (`processing-batch-wizard.tsx:41-47`) while the engine processes at most 180 kg that day (`value-added-processing.ts:786-810`). - still open
+  - The sale quote can be one cent against a $95/kg settlement: the Market desk uses `market.pricesCents` (`observe-views.ts:874-883`) while the finished-good register is read at `market-channels.ts:514` and `markets.ts:171`. - still open
+  - The finished butter's expected revenue ($95 x kg) is only in `get_value_added_status` (`tools/registry/value-added-processing.ts:228-245`), which has no desk surface. - still open
+  - No butter-versus-cheese comparison on the same milk: the player cannot see that 1,000 kg milk makes 45 kg butter at $95 or 110 kg cheese at $85. - still open
+  - The shared six-line cap (`value-added-processing.ts:288-289`) is invisible in the build form, so a seventh build fails as a generic rejection. - still open
+  - Spoiled butter is not marked in the list and the salvage value is not previewed before the sale. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

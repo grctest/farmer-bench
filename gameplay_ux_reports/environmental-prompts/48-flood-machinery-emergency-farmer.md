@@ -128,3 +128,21 @@ Primary flow: watch banner -> Yard & Emergency -> incident card -> asset list ->
 - Flood extremes, incident opening, playbooks, nightly progression and damage settlement are engine systems (`emergency-response.ts`, `events.ts`); the UI displays their state.
 - Cold-store damage and protection factors and compound loss are engine authority (`infrastructure-assets.ts:1752-1958`).
 - Asset values and NAV settlement remain engine authority.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Not supported - status: triage.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
+- **Delivered since the report:** area wave work only - regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. The partial plan still lists this report among the open items.
+- **Still open:**
+  - There is no Yard desk or Emergency tab at all; the office tabs are Fields, Crops, Land, Animals, Dairy, Perennials, Equipment, People, Money, Market, Processing, Water & Energy, Pests, Info, Settlement, Contractors, Storage, Manure, Neighbours, Integrity, Certification, Programs, History, Records (`office-dialog.tsx:53-189`).
+  - A flood incident can open in the engine (`events.ts:1107-1223`) and the player may never see it as an incident: it degrades into an alert line or a ledger charge.
+  - Machines expose no flood-safe state, so a moved machine is indistinguishable from one still in the low shed (`observation.ts:885-978`).
+  - Structures expose `coldStore` and `floodProtectedThroughDay` in engine state (`infrastructure-assets.ts:82,91,207`), but the client sees them only if they survive the 14-field record cap (`records.ts:125`).
+  - Protection duration is invisible: a sandbag that covers one night reads the same as one that covers the incident.
+  - There is no before/after preview of a night, so the player cannot weigh moving the tractor against sandbagging the cold store.
+  - The day recap reports only cash, inbox, alerts and deadlines (`feedback.ts:76-113`; `day-recap-dialog.tsx:23-58`), so a flooded baler has no narrative moment.
+  - The season recap has no emergency panel, so mitigation spend and avoided damage are never compared (`season-recap.ts:19-40`).
+  - The power panel covers outage risk (`power-panel.tsx:112-284`) but not water in the yard, which is the storm's other half.
+  - **Not supported:** the partial plan's wave status still lists this report as Not supported.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

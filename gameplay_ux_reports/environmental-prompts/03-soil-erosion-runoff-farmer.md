@@ -120,3 +120,18 @@ Legend: yes = dedicated player-facing surface; partial = reachable through a gen
 - Erosion loss, P/K runoff, slope and cover fractions, waterway sediment and the complaint record are engine systems; the UI displays their values and never recomputes them.
 - Community standing effects of a complaint response are engine authority.
 - Yield and settlement debits from lost topsoil and nutrients remain engine authority.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
+- **Delivered since the report:** regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - **The erosion numbers have no home.** `soilLostKgHa` and `runoffPKgHa` are in the field object but match no hint pattern and no stress chip, and the Field desk's Live status caps at 20 scalars (`record-context.ts:8,53-62`), so they are usually truncated away.
+  - **Slope and cover are invisible even though the server computes them.** The player cannot see why one field erodes more than another.
+  - **Tillage is a blind choice.** The picker shows `Conventional / Reduced / Strip / No-till / Ridge` as a flat action, with no residue left, no erosion trend and no cost comparison; `tillage-policy.ts` already holds those multipliers.
+  - **Storm loss is not an event.** Nothing groups the rain, the field, the kg/ha and the P/K into one card, and nothing names the waterway.
+  - **The complaint is a number, not a story.** The Neighbours desk shows a complaint count; the neighbour, waterway, storm and field that fed it are not joined, and the reply tool is buried in More tools.
+  - **The recap has no stewardship ledger,** so cover cost versus erosion cost is never compared.
+  - **No empty state** explains which fields are at risk before the first storm.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

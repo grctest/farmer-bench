@@ -134,3 +134,22 @@ Legend: yes = fully served; partial = some published data or a generic surface e
 - Canonical envelope construction and persisted-read validation belong to the engine (`persisted-json.ts`, `run-store.ts:858`); the desk can only display what they report.
 - If the engine does not publish a boundary's caller or check count, the drawer shows an honest unavailable state instead of an estimate.
 - A server-side audit job and its evidence export need engine/runner support before the UI can offer them.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-04-information-integrity-interaction-validity.md`.
+- **Delivered since the report** (wave run, per the area plan): evidence drawer, release panel + `GET /release`, integrity and run-verify tabs (Boundaries/Records/Money), info workbench, scheduler fairness.
+- **Still open:**
+  - There is no Mutation Gate card: `integrity-desk.tsx` has no boundary rows, verdict icons, check counts or enforced/advisory footer.
+  - There is no boundary drawer: no check description, last-run day, guarded fields, caller chain or evidence link. - likely addressed - verify (evidence drawer)
+  - The hub throws instead of publishing a verdict. `assertStateInvariants` returns `void` (`invariants.ts:121`), so nothing can report a per-boundary pass, count or skip.
+  - A tool-commit rejection surfaces as a code plus a message; there is no offending field, attempted value, kept value or boundary id.
+  - The Night check is invisible: it happens inside `endPhase` (`facade.ts:330-340`) and leaves no player-readable record.
+  - The reload check is invisible: `restoreRun` validates (`facade.ts:278`) but a corrupt save surfaces only as a generic error, not as a named failing field with a read-only farm.
+  - No UI separates enforced from advisory, and no advisory concept exists in the protocol.
+  - There is no seeded-audit entry point, no export and no empty state.
+  - `TurnContext` has no integrity projection (`protocol.ts:931-962`), and `records.ts:17-30` deliberately skips `ledger`, `events` and `evidence`, so the desk cannot inspect evidence rows.
+  - The per-run verify view answers "is this run's manifest/archive intact", not "did each mutation boundary block" - a different question with a similar green badge.
+  - The journal is per-browser localStorage (`language.ts:81`, `:149`), so a rejection disappears on another device or after storage is cleared; it is not part of the run's persisted evidence.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); spot-checked in source: the Integrity desk now has a Boundaries tab with a Mutation Gate card that says 'not published' per row (`integrity-desk.tsx:285-330,1218`); the card is static, with no per-boundary drawer or caller chain.

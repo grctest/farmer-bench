@@ -20,8 +20,11 @@ import {
   certificationLedger,
   coverageGaps,
   crewHierarchy,
+  DAY_RING_TICK_HOURS,
+  type DayRing,
   DELEGATION_LANE_LABELS,
   DELEGATION_LANES,
+  dayRing,
   delegationLanes,
   onboardingNote,
   payrollBoard,
@@ -32,7 +35,11 @@ import {
   workerReadiness,
   workerRoster,
 } from '@/game/crew-plan';
-import { labourDesk, type LabourDeskView } from '@/game/desk-views';
+import {
+  customHireDesk,
+  type LabourDeskView,
+  labourDesk,
+} from '@/game/desk-views';
 import { asRecord } from '@/game/format.ts';
 import { liveMetricsFor, type RecordMetric } from '@/game/record-context';
 import type { GameActionView } from '@/game/types';
@@ -87,6 +94,7 @@ function crewFrom(raw: unknown, index: number) {
     injured: worker['injured'] === true || worker['injury'] !== undefined,
     ill: worker['ill'] === true || worker['illness'] !== undefined,
     readiness: workerReadiness(worker),
+    ring: dayRing(worker),
   };
 }
 
@@ -162,6 +170,85 @@ function StatChip({ label, value }: { label: string; value: string | number }) {
         {label}
       </p>
       <p className="text-lg font-semibold tabular-nums">{value}</p>
+    </div>
+  );
+}
+
+const RING_SIZE = 40;
+const RING_STROKE = 4;
+
+function DayRingGauge({ ring }: { ring: DayRing }) {
+  const radius = (RING_SIZE - RING_STROKE) / 2;
+  const circumference = 2 * Math.PI * radius;
+  const used = ring.usedFraction ?? 0;
+  const over = ring.overtimeHours !== undefined && ring.overtimeHours > 0;
+  const label =
+    ring.limitHours === undefined
+      ? `${ring.usedHours} hours today`
+      : `${ring.usedHours} of ${ring.limitHours} hours${
+          ring.tickFraction === undefined
+            ? ''
+            : `, ${DAY_RING_TICK_HOURS}-hour tick`
+        }`;
+  return (
+    <div className="flex items-center gap-1.5">
+      <svg
+        width={RING_SIZE}
+        height={RING_SIZE}
+        viewBox={`0 0 ${RING_SIZE} ${RING_SIZE}`}
+        role="img"
+        aria-label={`Day ring: ${label}`}
+        className="shrink-0"
+      >
+        <circle
+          cx={RING_SIZE / 2}
+          cy={RING_SIZE / 2}
+          r={radius}
+          fill="none"
+          strokeWidth={RING_STROKE}
+          className="stroke-muted"
+        />
+        <circle
+          cx={RING_SIZE / 2}
+          cy={RING_SIZE / 2}
+          r={radius}
+          fill="none"
+          strokeWidth={RING_STROKE}
+          strokeLinecap="round"
+          strokeDasharray={`${used * circumference} ${circumference}`}
+          transform={`rotate(-90 ${RING_SIZE / 2} ${RING_SIZE / 2})`}
+          className={over ? 'stroke-destructive' : 'stroke-primary'}
+        />
+        {ring.tickFraction === undefined ? null : (
+          <line
+            x1={RING_SIZE / 2}
+            y1={RING_STROKE / 2}
+            x2={RING_SIZE / 2}
+            y2={RING_STROKE * 2}
+            strokeWidth={1.5}
+            className="stroke-foreground"
+            transform={`rotate(${ring.tickFraction * 360} ${RING_SIZE / 2} ${RING_SIZE / 2})`}
+          />
+        )}
+        <text
+          x="50%"
+          y="52%"
+          textAnchor="middle"
+          dominantBaseline="middle"
+          className="fill-current text-[9px] tabular-nums"
+        >
+          {ring.usedHours}
+          {ring.limitHours === undefined ? '' : `/${ring.limitHours}`}
+        </text>
+      </svg>
+      <span className="text-[11px] text-muted-foreground">
+        {ring.limitHours === undefined
+          ? `${ring.usedHours} h today`
+          : `${ring.usedHours} / ${ring.limitHours} h`}
+        {ring.budgetHours === undefined
+          ? ''
+          : ` · sustainable ${ring.budgetHours} h`}
+      </span>
     </div>
   );
 }
@@ -246,24 +333,14 @@ function WorkerCard({
           </>
         )}
       </div>
-      <div className="flex flex-wrap gap-1 tabular-nums">
+      <div className="flex flex-wrap items-center gap-2 tabular-nums">
         <Badge variant="outline">
-          Fatigue {Math.round(worker.fatigue)}/100 · {worker.readiness.fatigueBand}
+          Fatigue {Math.round(worker.fatigue)}/100 ·{' '}
+          {worker.readiness.fatigueBand}
         </Badge>
-        {worker.readiness.hoursToday === undefined ? null : (
-          <Badge variant="outline">
-            Hours {worker.readiness.hoursToday}
-            {worker.readiness.shiftHours === undefined
-              ? ''
-              : ` / ${worker.readiness.shiftHours}`}{' '}
-            h
-          </Badge>
-        )}
-        {worker.readiness.hoursBudget === undefined ? null : (
-          <Badge variant="outline">
-            Sustainable {worker.readiness.hoursBudget} h
-          </Badge>
-        )}
+        {worker.ring === undefined ? null : <DayRingGauge ring={worker.ring} />}
+      </div>
+      <div className="flex flex-wrap gap-1 tabular-nums">
         {worker.readiness.overtimeHours === undefined ||
         worker.readiness.overtimeHours <= 0 ? null : (
           <Badge variant="destructive">
@@ -272,8 +349,7 @@ function WorkerCard({
         )}
         {worker.readiness.spanLimit === undefined ? null : (
           <Badge variant="outline">
-            Span {worker.readiness.spanUsed ?? 0} /{' '}
-            {worker.readiness.spanLimit}
+            Span {worker.readiness.spanUsed ?? 0} / {worker.readiness.spanLimit}
           </Badge>
         )}
         {worker.readiness.noShowProb === undefined ? null : (
@@ -506,6 +582,196 @@ function CoverageGapList({ gaps }: { gaps: readonly CoverageGap[] }) {
   );
 }
 
+function OwnerDayCard({
+  owner,
+  ownerOrders,
+  actions,
+  onOpenAction,
+}: {
+  owner: CrewMember | undefined;
+  ownerOrders: readonly string[];
+  actions: readonly GameActionView[];
+  onOpenAction: DeskProps['onOpenAction'];
+}) {
+  const statusAction = actions.find(
+    (action) => action.toolName === 'get_owner_status',
+  );
+  const ring = owner?.ring;
+  const used = ring?.usedHours ?? 0;
+  const cap = ring?.limitHours;
+  const budget = ring?.budgetHours;
+  const left = cap === undefined ? undefined : Math.max(0, cap - used);
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Owner's day</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-2 text-xs">
+        <div className="flex flex-wrap items-center gap-2 tabular-nums">
+          <span className="font-medium">
+            {cap === undefined
+              ? `${used} owner hours used`
+              : `${used} of ${cap} owner hours used`}
+          </span>
+          {left === undefined ? null : (
+            <span className={MUTED}>{left} left today</span>
+          )}
+          {budget === undefined ? null : (
+            <Badge variant="outline">
+              {budget} h sustainable · {cap ?? '?'} h hard limit
+            </Badge>
+          )}
+          {owner === undefined ? null : (
+            <Badge variant="outline">
+              Workload {owner.readiness.fatigueBand}
+            </Badge>
+          )}
+          {statusAction === undefined ? null : (
+            <Button
+              size="sm"
+              variant="outline"
+              className="ml-auto"
+              disabled={!statusAction.available}
+              title={statusAction.reason ?? statusAction.description}
+              onClick={() => onOpenAction(statusAction.id)}
+            >
+              {statusAction.label}
+            </Button>
+          )}
+        </div>
+        {ring === undefined ? (
+          <p className={MUTED}>
+            Owner hours are not published in this view yet.
+          </p>
+        ) : (
+          <>
+            {owner === undefined ? null : <DayRingGauge ring={ring} />}
+            <p className={`text-[10px] ${MUTED}`}>
+              Off-farm wages, custom work and farm chores all draw from this one
+              owner-hour budget. Text equivalent: used {used}
+              {left === undefined ? '' : `, left ${left}`}
+              {cap === undefined ? '' : `, of ${cap}`}.
+            </p>
+          </>
+        )}
+        {ownerOrders.length === 0 ? null : (
+          <div>
+            <h4 className={HEADING}>Owner-bound orders</h4>
+            <ul className="space-y-0.5">
+              {ownerOrders.map((order) => (
+                <li key={order} className="font-mono text-[11px]">
+                  {order}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function SideIncomeCard({
+  context,
+  actions,
+  onOpenAction,
+}: {
+  context: DeskProps['context'];
+  actions: readonly GameActionView[];
+  onOpenAction: DeskProps['onOpenAction'];
+}) {
+  const customHire = customHireDesk(context);
+  const offers = customHire?.offers ?? [];
+  const openTool = (tool: string, prefill: Record<string, unknown> = {}) => {
+    const action =
+      actions.find((entry) => entry.toolName === tool) ??
+      actions.find((entry) => entry.toolName.startsWith(tool));
+    if (action !== undefined) onOpenAction(action.id, prefill);
+  };
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Side income</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-2 text-xs">
+        <div className="flex flex-wrap items-baseline gap-2 tabular-nums">
+          {customHire === undefined ? (
+            <span className={MUTED}>No cap published yet.</span>
+          ) : (
+            <>
+              <span>Buyer standing {customHire.buyerStanding}</span>
+              <span className={MUTED}>
+                {customHire.capCents === null
+                  ? 'season cap not published'
+                  : `season cap left ${money(customHire.capCents)}`}
+              </span>
+            </>
+          )}
+        </div>
+        {offers.length === 0 ? (
+          <p className={MUTED}>
+            No off-farm hours today. Your owner hours are all in the farm.
+          </p>
+        ) : (
+          <ul className="space-y-1">
+            {offers.map((offer) => (
+              <li
+                key={offer.offerId}
+                className="flex flex-wrap items-baseline gap-2 rounded border border-border/50 p-1.5"
+              >
+                <span className="font-mono">{offer.offerId}</span>
+                {offer.licenceRequired ? (
+                  <Badge variant="secondary">licence required</Badge>
+                ) : null}
+                <span className="tabular-nums">{money(offer.rateCents)}</span>
+                <span className={MUTED}>{offer.units} units</span>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="ml-auto h-6"
+                  onClick={() =>
+                    openTool(offer.enablingTool, { offerId: offer.offerId })
+                  }
+                >
+                  Record the job
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+        <div className="flex flex-wrap gap-1.5">
+          <Button
+            size="sm"
+            variant="outline"
+            className="h-6"
+            onClick={() => openTool('quote_custom_job')}
+          >
+            Quote a custom job
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            className="h-6"
+            onClick={() => openTool('record_ancillary_income')}
+          >
+            Take a wage shift
+          </Button>
+          {customHire === undefined ? null : (
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-6"
+              onClick={() => openTool(customHire.enablingTool)}
+            >
+              Post an offer
+            </Button>
+          )}
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
 function EmployerObligationsCard({
   labour,
   actions,
@@ -565,9 +831,7 @@ function EmployerObligationsCard({
           ) : (
             <span className="tabular-nums">
               {labour.unfiledMarkers
-                .map((marker) =>
-                  marker.replace(/^labour_filing_unfiled:/, ''),
-                )
+                .map((marker) => marker.replace(/^labour_filing_unfiled:/, ''))
                 .join(' · ')}
             </span>
           )}
@@ -575,8 +839,7 @@ function EmployerObligationsCard({
         <div className="flex flex-wrap items-baseline gap-2">
           <span className="font-medium">Labour reserve</span>
           <span className="tabular-nums">
-            bond {money(labour.reserveBondCents)} · on call{' '}
-            {labour.onCallHead}
+            bond {money(labour.reserveBondCents)} · on call {labour.onCallHead}
           </span>
           <Badge variant="outline">
             {labour.reserveConfigured ? 'configured' : 'not configured'}
@@ -675,12 +938,14 @@ function PayrollBoardCard({
             </div>
             <p className="text-xs text-muted-foreground">
               {board.headcount} worker{board.headcount === 1 ? '' : 's'} ·
-              hourly rates only; hours and weekly cost are not projected.
+              hourly rate, hours today and accrued pay as published. No weekly
+              cost is derived.
             </p>
             <div className="overflow-auto">
               <table className="w-full text-xs tabular-nums">
                 <caption className="pb-1 text-left text-[10px] uppercase tracking-wide text-muted-foreground">
-                  Hourly wage per worker. Hours are not projected.
+                  Per-worker payroll detail. A dash means the engine did not
+                  publish that value.
                 </caption>
                 <thead>
                   <tr className="border-b text-left text-muted-foreground">
@@ -692,6 +957,18 @@ function PayrollBoardCard({
                     </th>
                     <th scope="col" className="py-1 text-right font-medium">
                       Rate / hour
+                    </th>
+                    <th scope="col" className="py-1 text-right font-medium">
+                      Hours today
+                    </th>
+                    <th scope="col" className="py-1 text-right font-medium">
+                      Overtime
+                    </th>
+                    <th scope="col" className="py-1 text-right font-medium">
+                      Accrued
+                    </th>
+                    <th scope="col" className="py-1 text-right font-medium">
+                      Withheld
                     </th>
                   </tr>
                 </thead>
@@ -709,13 +986,48 @@ function PayrollBoardCard({
                       </th>
                       <td className="py-1">{titleCase(row.role)}</td>
                       <td className={ROW}>
-                        {row.wageCentsPerHour === 0 && /owner/i.test(row.role)
+                        {row.owner && row.wageCentsPerHour === 0
                           ? "0¢ - owner's own labour is unpaid"
                           : `${money(row.wageCentsPerHour)}/hr`}
+                      </td>
+                      <td className={ROW}>{row.hoursToday ?? '–'}</td>
+                      <td className={ROW}>
+                        {row.overtimeHours === undefined ||
+                        row.overtimeHours <= 0
+                          ? '–'
+                          : row.owner
+                            ? `${row.overtimeHours} h unpaid`
+                            : `${row.overtimeHours} h`}
+                      </td>
+                      <td className={ROW}>
+                        {row.payAccruedCents === undefined
+                          ? '–'
+                          : money(row.payAccruedCents)}
+                      </td>
+                      <td className={ROW}>
+                        {row.withheldPayCents === undefined ||
+                        row.withheldPayCents === 0
+                          ? '–'
+                          : money(row.withheldPayCents)}
                       </td>
                     </tr>
                   ))}
                 </tbody>
+                {hold.accruedCents > 0 || hold.withheldCents > 0 ? (
+                  <tfoot>
+                    <tr className="text-muted-foreground">
+                      <th
+                        scope="row"
+                        colSpan={5}
+                        className="py-1 text-left font-normal"
+                      >
+                        Totals
+                      </th>
+                      <td className={ROW}>{money(hold.accruedCents)}</td>
+                      <td className={ROW}>{money(hold.withheldCents)}</td>
+                    </tr>
+                  </tfoot>
+                ) : null}
               </table>
             </div>
             <p className="text-xs text-muted-foreground">
@@ -831,11 +1143,16 @@ function DelegationBoard({
   rows,
   available,
   verify,
+  backlog,
   onOpenAction,
 }: {
   readonly rows: readonly TaskQueueRow[];
   readonly available: readonly WorkerRosterRow[];
   readonly verify?: GameActionView;
+  readonly backlog?: {
+    readonly criticalUnreviewed: number;
+    readonly taskIds: readonly string[];
+  };
   readonly onOpenAction: DeskProps['onOpenAction'];
 }) {
   const lanes = delegationLanes(rows);
@@ -854,6 +1171,21 @@ function DelegationBoard({
         <CardTitle>Delegation board</CardTitle>
       </CardHeader>
       <CardContent className="space-y-3">
+        {backlog === undefined ? null : (
+          <div className="flex flex-wrap items-center gap-2 rounded border border-destructive/50 bg-destructive/5 p-1.5 text-xs">
+            <Badge variant="destructive">
+              {backlog.criticalUnreviewed} critical unreviewed
+            </Badge>
+            {backlog.taskIds.map((id) => (
+              <span key={id} className="font-mono">
+                {id}
+              </span>
+            ))}
+            <span className="text-muted-foreground">
+              Review these first; critical work waits for a manager.
+            </span>
+          </div>
+        )}
         <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
           {DELEGATION_LANES.map((lane) => (
             <section
@@ -1027,6 +1359,14 @@ export function PeopleDesk({ context, actions, onOpenAction }: DeskProps) {
   );
   const ledger = certificationLedger(context.workers);
   const crewById = new Map(crew.map((member) => [member.id, member]));
+  const ownerMember = crew.find((member) => member.readiness.owner);
+  const ownerOrders = context.workOrders
+    .filter(
+      (order) =>
+        ownerMember !== undefined && order.operatorId === ownerMember.id,
+    )
+    .slice(0, 6)
+    .map((order) => `${order.id} · ${order.operation} · ${order.status}`);
   const needle = query.trim().toLowerCase();
   const grouped = new Map<string, EntityRecordView[]>();
   for (const record of context.records) {
@@ -1077,6 +1417,20 @@ export function PeopleDesk({ context, actions, onOpenAction }: DeskProps) {
         actions={perWorkerActions}
         onOpenAction={onOpenAction}
       />
+
+      <div className="grid gap-4 lg:grid-cols-2">
+        <OwnerDayCard
+          owner={ownerMember}
+          ownerOrders={ownerOrders}
+          actions={actions}
+          onOpenAction={onOpenAction}
+        />
+        <SideIncomeCard
+          context={context}
+          actions={actions}
+          onOpenAction={onOpenAction}
+        />
+      </div>
 
       {labour === undefined ? null : (
         <EmployerObligationsCard
@@ -1188,6 +1542,11 @@ export function PeopleDesk({ context, actions, onOpenAction }: DeskProps) {
               </table>
             </div>
           )}
+          {roster.every((member) => /owner/i.test(member.role ?? '')) ? (
+            <p className="text-xs text-muted-foreground">
+              Only the owner is on the crew. Hire a hand before delegating work.
+            </p>
+          ) : null}
         </CardContent>
       </Card>
 
@@ -1355,6 +1714,7 @@ export function PeopleDesk({ context, actions, onOpenAction }: DeskProps) {
           rows={queue}
           available={roster.filter((member) => member.flags.length === 0)}
           verify={actions.find((action) => action.toolName === 'verify_task')}
+          backlog={context.reviewBacklog}
           onOpenAction={onOpenAction}
         />
 

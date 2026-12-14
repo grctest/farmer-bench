@@ -142,3 +142,23 @@ Since the previous report: the produce class and cool-holding card, the holding 
 - Contract settlement pricing and direct-market pricing for the pumpkin channels.
 - Hand-labour capacity and crew costing in the scheduler.
 - A produce size/grade model for bruising beyond the harvest handling stamp (`crop-quality.ts:897-913`).
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · open (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-06-crops-pests-and-perennials.md`):
+  - field risk chips
+- **Still open** (this report's own Gaps):
+  - No buyer step at planting: the Plant dialog is the generic form (`action-catalog.ts:44-62`) and nothing there mentions the direct outlets, the signed contract or the 0.8x fallback that settlement applies (`timing-curves.ts:1041-1065,1102-1111`). - still open
+  - Per-crop contract terms are missing: `ContractTermsView` carries fee bands, defaults, blacklists and receipts (`protocol.ts:810-819`, `observation.ts:447-465`) but no contract id, volume, price or delivery window for the pumpkin card. - still open
+  - The guide card's 10-13 °C / 70-75% RH is a mirrored constant (`lot-quality.ts:569-579`) while the engine reads the catalog profile (`crop-quality.ts:714-722`); only holding hours are projected (`observation.ts:1974-1976`), so the card can drift from the band the Night pass prices. - still open
+  - Hive coverage is not on the dashboard: the field observation publishes factor, shortfall and hives required (`observe-alerts.ts:3866-3880`) but not hives effective, which lives only in the tool output (`observability.ts:803-819`); the apiary desk is `unknown` (`protocol.ts:1033`) rendered as scalar key/values (`neighbours-desk.tsx:287-293,699-740`). - still open
+  - No produce holding alert: the storage alert list is generated from root holding only (`observe-views-slices.ts:282-295`), so a pumpkin past its 14-day window is silent until the passport is opened. - still open
+  - Chilling injury is priced and persisted (`crop-quality.ts:832-841,1449-1453`) but not projected: `STORAGE_LOT_KEYS` has no `chillingPct` (`observation.ts:331-360`), so the desk shows the grade `chilled` (`crop-quality.ts:1445`) without a plain reason or a share. - still open
+  - The holding-window flag still says "sell, dry or move the lot" (`lot-quality.ts:519`) - drying is exactly what a pumpkin must not do. - still open
+  - The saleable-lot moisture line still applies the 15% grain reason to produce (`lot-quality.ts:92-104`), so an 85% pumpkin lot reads "high moisture: dry or aerate" even though the storage passport is fixed (`lot-quality.ts:416-427`). - still open
+  - Days held warns only over 180 days (`lot-quality.ts:220-227`), which can never fire against a 14-day window, and bruising has no lot field to display (`observation.ts:212-243`). - still open
+  - Frost is not joined to the crop: the outlook band (`field-stand-card.tsx:165-187`) and the harvest window (`observation.ts:1941`) never meet, and the pumpkin alert fires only at `mature` (`observe-alerts.ts:1477-1499`), not through bloom. - still open
+  - The per-lot clock is fed from a storage slice capped at 25 rows (`observe-views-slices.ts:36,169`), so a lot beyond the cap disappears from the guide card. - still open
+  - Empty states are generic (`crop-desk.tsx:1200-1203`, `storage-desk.tsx:175`) and the recap (`season-recap.ts:20-41`) has no pumpkin, contract or holding outcome. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

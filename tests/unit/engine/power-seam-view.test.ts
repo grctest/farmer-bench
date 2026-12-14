@@ -1,0 +1,49 @@
+/**
+ * Power seam projection: the infrastructure desk must carry the generator's
+ * rated capacity and the transfer-switch state the engine already stores, so
+ * the power card never infers either from machine records.
+ */
+import { describe, expect, test } from 'bun:test';
+import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { buildObservation } from '../../../src/farmbench/engine/observe.ts';
+import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
+import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
+
+const catalog = await loadCatalogBundle();
+
+function withPower(base: FarmState): FarmState {
+  return {
+    ...base,
+    extendedSystems: {
+      ...base.extendedSystems,
+      power: {
+        gridUp: false,
+        generatorKw: 24,
+        generatorFuelL: 80,
+        autoTransfer: true,
+        outageDaysRemaining: 3,
+        cause: 'storm',
+      },
+    },
+  };
+}
+
+describe('power seam view', () => {
+  test('publishes generator capacity and transfer-switch state', () => {
+    const power = buildObservation(withPower(buildStartingState(catalog)))
+      .infrastructure?.power;
+    expect(power).toBeDefined();
+    expect(power?.gridUp).toBe(false);
+    expect(power?.cause).toBe('storm');
+    expect(power?.outageDaysRemaining).toBe(3);
+    expect(power?.generatorKw).toBe(24);
+    expect(power?.autoTransfer).toBe(true);
+    expect(power?.generatorFuelL).toBe(80);
+  });
+
+  test('reports no seam when the farm has no power state', () => {
+    const power = buildObservation(buildStartingState(catalog)).infrastructure
+      ?.power;
+    expect(power ?? null).toBeNull();
+  });
+});

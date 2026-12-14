@@ -133,3 +133,19 @@ Legend: yes = the requirement is directly supported; partial = the data or a fra
 - Intercrop profiles and amendment caps are catalog truth.
 - Rotation quality factors are engine authority.
 - Plan variance attribution may be unavailable; the UI must show an honest unavailable state rather than a wrong number.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): unified sale-gate banner across livestock/milk/flower/grain; field-card primitive; workspace tabs; ~75 code sentences.
+- **Still open:**
+  - `src/_astro/src/components/game/office-dialog.tsx` has no Soil desk, so Field, Cover, Amendments, Plan and Season tabs do not exist.
+  - `src/_astro/src/game/action-catalog.ts` has no cover verbs; `plant_intercrop`, `terminate_intercrop` and `graze_cover_crop` are reachable only as specialist tools by name.
+  - `crop-desk.tsx` shows gauges, pH, amendment slots and rotation, but no cover panel with species, planting date, age, days to minimum termination age, nitrogen-credit range or residue estimate.
+  - The cover-mix row is buried in the stone/weed pass planner (`crop-desk.tsx:1077-1094`) rather than the field card, and the tillage chip is seventh in a capped chip list (`crop-plan.ts:55`), so it disappears on a busy field. - likely addressed - verify
+  - `input-plan.ts:347-400` reports slot use, but no per-amendment "effect appears in N days" or where to see it.
+  - No tillage policy card explaining residue, fuel, wear and compaction, or the refusal rule; the chip only names the current system.
+  - No plan-versus-actual component with separate "your assumptions" and "ledger actual" columns and a variance line or an honest "cannot attribute" state.
+  - No season view of cover seed, amendments, field work and storage against sale, or a soil trend across seasons.
+  - `suggestions.ts:97-341` cannot raise "the cover is 3 days from its termination credit".
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

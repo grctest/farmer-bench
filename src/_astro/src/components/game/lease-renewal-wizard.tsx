@@ -3,7 +3,8 @@ import type { TurnContext } from '@/api/types.ts';
 import { ActionWizard, PreviewPanel } from '@/components/common/game-flows';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { leaseChoices, leasePlan } from '@/game/lease-plan';
+import { negotiationDesk } from '@/game/desk-views';
+import { leaseChoices, leaseNegotiations, leasePlan } from '@/game/lease-plan';
 import type { GameActionView } from '@/game/types';
 import { initialWizard, wizardReducer } from '@/game/wizard';
 import { money, titleCase } from '@/lib/format';
@@ -24,6 +25,20 @@ function fieldText(key: string, value: Scalar): string {
 
 function labelFor(key: string): string {
   return titleCase(key.replace(/([a-z0-9])([A-Z])/g, '$1 $2'));
+}
+
+/** Prefill only the argument keys the action actually exposes. */
+function prefillFrom(
+  action: GameActionView | undefined,
+  values: readonly (readonly [RegExp, string])[],
+): Record<string, unknown> {
+  if (action === undefined) return {};
+  const prefill: Record<string, unknown> = {};
+  for (const key of action.propertyKeys) {
+    const match = values.find(([pattern]) => pattern.test(key));
+    if (match !== undefined) prefill[key] = match[1];
+  }
+  return prefill;
 }
 
 export function LeaseRenewalWizard({
@@ -59,6 +74,41 @@ export function LeaseRenewalWizard({
   const termFields = Object.entries(lease?.fields ?? {}).filter(([key]) =>
     TERM_FIELD.test(key),
   );
+  const negotiations = leaseNegotiations(
+    negotiationDesk(context)?.sessions ?? [],
+    lease?.id,
+  );
+  const actionFor = (toolName: string): GameActionView | undefined =>
+    actions.find((entry) => entry.toolName === toolName);
+  const openNegotiation = actionFor('open_negotiation');
+  const reopenNegotiation = actionFor('reopen_negotiation');
+  const makeOffer = actionFor('make_negotiation_offer');
+  const settleNegotiation = actionFor('settle_negotiated_sale');
+  const withdrawNegotiation = actionFor('withdraw_negotiation');
+  const negotiationStatus = actionFor('get_negotiation_status');
+  const landlordId =
+    typeof lease?.fields['landlordId'] === 'string'
+      ? lease.fields['landlordId']
+      : undefined;
+  const openPrefill: Record<string, unknown> =
+    openNegotiation === undefined || lease === undefined
+      ? {}
+      : {
+          ...prefillFrom(openNegotiation, [
+            [/subject.*kind/i, 'lease'],
+            [/subject/i, lease.id],
+            [/counterparty.*kind/i, 'landlord'],
+          ]),
+          ...(landlordId === undefined
+            ? {}
+            : prefillFrom(openNegotiation, [
+                [/counterparty.*id/i, landlordId],
+              ])),
+        };
+  const sessionPrefill = (
+    action: GameActionView | undefined,
+    sessionId: string,
+  ): Record<string, unknown> => prefillFrom(action, [[/session/i, sessionId]]);
 
   const confirm = (): void => {
     if (action === undefined || lease === undefined) return;
@@ -151,6 +201,168 @@ export function LeaseRenewalWizard({
                 </li>
               ))}
             </ul>
+          )}
+          {lease === undefined ? null : (
+            <div className="mt-3 space-y-1 border-t pt-2">
+              <h4 className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                Negotiation room
+              </h4>
+              {negotiations.length === 0 ? (
+                <p className="text-xs text-muted-foreground">
+                  No negotiation is on file for this lease. Open one to bargain
+                  the rent; the landlord's walk-away price stays hidden.
+                </p>
+              ) : (
+                <ul className="space-y-1">
+                  {negotiations.map((row) => (
+                    <li
+                      key={row.id}
+                      className="space-y-0.5 rounded border p-1.5 text-[11px]"
+                    >
+                      <div className="flex flex-wrap items-baseline gap-1.5">
+                        <span className="font-mono">{row.id}</span>
+                        <Badge variant="outline">{row.status}</Badge>
+                        <span className="text-muted-foreground">
+                          round {row.rounds}
+                          {row.maxRounds === undefined
+                            ? ''
+                            : ` / ${row.maxRounds}`}
+                        </span>
+                        {row.counterpartyKind === undefined ? null : (
+                          <span className="text-muted-foreground">
+                            {titleCase(row.counterpartyKind)}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-muted-foreground tabular-nums">
+                        {row.latestOfferCents === undefined
+                          ? 'No offer yet'
+                          : `Latest offer ${money(row.latestOfferCents)}${
+                              row.latestBy === undefined
+                                ? ''
+                                : ` (${row.latestBy})`
+                            }`}
+                        {row.agreedPriceCents === undefined
+                          ? ''
+                          : ` · agreed ${money(row.agreedPriceCents)}`}
+                        {row.expiresDay === undefined
+                          ? ''
+                          : ` · expires day ${row.expiresDay}`}
+                      </p>
+                      {row.markCents === undefined ||
+                      row.bandMinCents === undefined ||
+                      row.bandMaxCents === undefined ? null : (
+                        <p className="text-muted-foreground tabular-nums">
+                          Mark {money(row.markCents)} · accepted band{' '}
+                          {money(row.bandMinCents)} – {money(row.bandMaxCents)}
+                        </p>
+                      )}
+                      {row.tradeBlockCode === undefined ? null : (
+                        <p className="text-destructive">
+                          Trade blocked: {row.tradeBlockCode}
+                        </p>
+                      )}
+                      <div className="flex flex-wrap gap-1">
+                        {row.canOffer && makeOffer !== undefined ? (
+                          <Button
+                            size="xs"
+                            variant="outline"
+                            disabled={!makeOffer.available}
+                            title={makeOffer.reason}
+                            onClick={() =>
+                              onOpenAction(
+                                makeOffer.id,
+                                sessionPrefill(makeOffer, row.id),
+                              )
+                            }
+                          >
+                            Offer
+                          </Button>
+                        ) : null}
+                        {row.canSettle && settleNegotiation !== undefined ? (
+                          <Button
+                            size="xs"
+                            variant="outline"
+                            disabled={!settleNegotiation.available}
+                            title={settleNegotiation.reason}
+                            onClick={() =>
+                              onOpenAction(
+                                settleNegotiation.id,
+                                sessionPrefill(settleNegotiation, row.id),
+                              )
+                            }
+                          >
+                            Settle
+                          </Button>
+                        ) : null}
+                        {negotiationStatus === undefined ? null : (
+                          <Button
+                            size="xs"
+                            variant="outline"
+                            disabled={!negotiationStatus.available}
+                            title={negotiationStatus.reason}
+                            onClick={() =>
+                              onOpenAction(
+                                negotiationStatus.id,
+                                sessionPrefill(negotiationStatus, row.id),
+                              )
+                            }
+                          >
+                            Status
+                          </Button>
+                        )}
+                        {row.canReopen && reopenNegotiation !== undefined ? (
+                          <Button
+                            size="xs"
+                            variant="outline"
+                            disabled={!reopenNegotiation.available}
+                            title={reopenNegotiation.reason}
+                            onClick={() =>
+                              onOpenAction(
+                                reopenNegotiation.id,
+                                sessionPrefill(reopenNegotiation, row.id),
+                              )
+                            }
+                          >
+                            Reopen
+                          </Button>
+                        ) : null}
+                        {row.canOffer && withdrawNegotiation !== undefined ? (
+                          <Button
+                            size="xs"
+                            variant="outline"
+                            disabled={!withdrawNegotiation.available}
+                            title={
+                              withdrawNegotiation.reason ??
+                              'Walk away without settling; the session can be reopened.'
+                            }
+                            onClick={() =>
+                              onOpenAction(
+                                withdrawNegotiation.id,
+                                sessionPrefill(withdrawNegotiation, row.id),
+                              )
+                            }
+                          >
+                            Withdraw
+                          </Button>
+                        ) : null}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {openNegotiation === undefined ? null : (
+                <Button
+                  size="xs"
+                  variant="outline"
+                  disabled={!openNegotiation.available}
+                  title={openNegotiation.reason}
+                  onClick={() => onOpenAction(openNegotiation.id, openPrefill)}
+                >
+                  Open negotiation
+                </Button>
+              )}
+            </div>
           )}
         </div>
       ) : state.step === 1 ? (

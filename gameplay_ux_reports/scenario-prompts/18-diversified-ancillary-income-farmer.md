@@ -138,3 +138,18 @@ Legend: yes = the mode has a working surface for this requirement; partial = a g
 - Digester herd gates, biogas revenue and digestate nutrients are engine rules; the UI explains them.
 - Ancillary caps, dominance and late liability are engine authority; the UI shows the remaining cap.
 - Structure values, decommissioning liabilities and NAV are engine and scoring authority; the UI shows both bases.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-15-scenario-personas-business.md`): typed infrastructure/farm-plan/negotiation/custom-hire/land-enterprise slices; desk KPI chrome; inbox receipt with state hash/NAV/entity refs.
+- **Still open:**
+  - There is no Enterprise portfolio board. The four streams have no card, status, liability chip or next date; they exist only as buttons in the market group of `GameScreen.tsx`. - likely addressed - verify
+  - No offering calendar and no insurance card: the non-crop policy is a generic finance record, and the 20-head gate is only explained by the tool after refusal.
+  - No digester card with the herd gate, digestate balance or last settlement, even though `get_enterprise_status` already computes `herdHead`, `headShortfall` and `gateMet` (`diversification.ts:508-524`).
+  - No cap meter: `customHire.capCents` is projected to the client but typed `unknown` and shown as raw JSON-like text, so the student cannot see remaining room before accepting a job.
+  - No retirement checklist, so decommissioning payables and disposal proceeds are invisible until they hit NAV.
+  - The NAV strip shows one basis; `FinanceDesk` does not offer the forced-liquidation basis beside the ordinary one.
+  - `energyExport`, `customHire`, `assetSales`, `ecosystem` and `coopPatronage` are untyped sales slices (`protocol.ts:812-816`), and only their raw engine text is rendered.
+  - `power-panel.tsx` covers outage risk and backup, but it is buried in the Equipment desk (`equipment-desk.tsx:1438`) rather than tied to the energy stream that earns revenue.
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

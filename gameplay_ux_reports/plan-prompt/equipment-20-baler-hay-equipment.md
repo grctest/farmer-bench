@@ -136,3 +136,21 @@ Legend: yes = the mode exposes the task end to end; partial = an action exists b
 - Working width, tractor requirement and bale sizes come from the catalog/engine (75 hp, 1.5 m).
 - A baler calibration control should exist only if the engine consumes it; if calibration has no settlement consumer, show moisture and density as read-only feedback.
 - Repair quotes, downtime and auction economics are engine numbers.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · open (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-08-equipment-fleet.md`):
+  - dealer browser/compare
+  - machine identity page
+  - calibration state
+- **Still open** (this report's own Gaps):
+  - The central number is invisible before the decision. Windrow moisture cures day by day and rises with rain (`forage.ts:580-596`), and the safe band is catalog-derived (`forage.ts:80-106`), but the only moisture the player ever sees is on a lot after baling (`equipment-desk.tsx:1505`). The `manage_forage status` payload already carries `moisturePct`, `safeMoistureBandPct`, `cutMoistureBandPct`, `moistureBandReason`, `cureAdvice` and the cut window (`registry-work-order-forage.ts:273-330`) and is never rendered. - still open
+  - The "test moisture" verb is buried as a raw operation value in a generic form; a student has no reason to type `test` and no reading appears as a gauge. - still open
+  - Wet baling is an invisible choice. Combustion risk is computed from the moisture above the safe ceiling (`forage.ts:1025-1038`) and only surfaces after the fact as a badge; the pre-confirm line `Baling at 24% - expected quality drop and combustion risk` does not exist. - still open
+  - The Night consequence has no recovery UI. The draw can burn up to 20% of a lot (`forage.ts:154`, `FORAGE_COMBUSTION_MAX_LOSS_SHARE`) and leaves a notice (`forage.ts:1628-1635`), but the player sees a `heating` flag and can do nothing from it - no open, move or discard. - still open
+  - The contractor compare is not honest because the contractor does not cure or bale the windrow; it books crew-days and cost only (`hire-contractor.ts:199,781`; `observe-alerts.ts:2724`). The UI cannot claim `you avoid the hours and wear` without also saying `the curing risk stays with you`. - _likely addressed - verify_ (wave: "dealer browser/compare")
+  - Rain damage is quiet: a rained-on windrow loses 6 quality points per hit and gains 9 moisture points (`forage.ts:580-590`), with a mustiness grade cap at baling (`forage.ts:1035-1046`), and the player is told nothing before the lot is graded. - still open
+  - Storage full is only discovered at settlement (`forage.ts:1000-1020`); no card warns before the job and no row offers `Clear storage`. - still open
+  - There is no bale log, no lot actions, and the baler asset page has no calibration consequence (the `baler` kind exists, but no density/pickup effect is explained). - _likely addressed - verify_ (wave: "calibration state")
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

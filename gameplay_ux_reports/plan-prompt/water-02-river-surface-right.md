@@ -135,3 +135,21 @@ Legend: yes = the flow exists and is legible end to end; partial = a generic or 
 - Source ordering (cost, reliability, id) is engine logic (`catalog/water.ts:120-155`); the UI only explains the outcome.
 - Setback distances and burst events are engine rules (`water-rights.ts:951-1100`, `1393`).
 - Crop water-stress response is engine calibration.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-07-inputs-water-and-sensors.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: amendment profile drawer/picker, diesel depot, variety chooser, irrigation receipts, nutrient advice, water service in the wizard.
+- **Still open** (this report's own Gaps):
+  - No gauge: the only drought display is a farm-wide percentage derived from `droughtSeverity` (`water-plan.ts:819-846`), so the river's own level, band and cutoff are invisible. - still open
+  - The engine cuts surface supply to zero at `0.35 + (1 - reliability) * 0.5` drought severity (`catalog/water.ts:66-85`), but the UI neither explains that threshold nor greys the river when it binds; `waterSources` status comes only from record fields (`water-plan.ts:144-148`). - still open
+  - The client re-reads flow, limit and tariff from record fields (`water-plan.ts:124-143`) instead of the engine's drought-adjusted source rows published in `waterBudget.sources` (`observe-alerts.ts:3296-3352`), so the comparison never shows the drought cut. - still open
+  - Acreage: the wizard knows `field.acres` and the right's acres (`right.acres` in `water-rights.ts:643-780`) but shows only remaining ML, so the first acreage refusal is a surprise (`irrigation-pass-wizard.tsx:197-201`). - still open
+  - Reliability is a bare `75%` in the comparison table (`water-desk.tsx:666-668`); the prompt's "about three years in four" phrasing is absent (same for every source). - still open
+  - Surface-water setback is enforced silently at order time; the ditch/bank distance and the runoff routing consequence are never shown (`water-rights.ts:1393-1425`). - still open
+  - No `WR-<field>` dossier: the rights list shows id, remaining, acres, expiry, limit and used (`water-desk.tsx:703-731`) but not the field, the source kind, or a renewal action. - still open
+  - Winterisation rows are heuristic record matches (`water-plan.ts:366-434`), not the engine's per-line list, so the river line is not distinguishable from the well. - still open
+  - No suggestion card or forecast line for "the river is running high - irrigate the north field cheaply"; `suggestions.ts` has no water suggestions. - still open
+  - AI cockpit groups the calls by domain but never shows the chosen source or the cents saved or lost (`decision-trace.ts:20-83`). - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

@@ -137,3 +137,21 @@ Legend: yes = the requirement is met; partial = some evidence exists but the req
 - NAV and the run score are computed by the engine; the UI never re-derives them.
 - The dispatcher records ignored arguments; the UI displays that record but does not decide it.
 - Any value the engine does not publish shows an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-16-testing-probes.md`.
+- **Delivered since the report:** proof receipt; envelope witness; call-id replay/conflict ledger; integrity "Try it" drawer with findings; provenance seal; honesty formatters. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - `SaleableLotView` (`protocol.ts:647-677`) carries the engine quote but no `bookedValueCents`, so the Market desk cannot draw the ceiling or the losing row.
+  - `src/_astro/src/components/game/market-depth.tsx:252` `BuyerBoard` lists standing and fee bands but no per-outlet quote, basis, freight or stale badge for a selected lot.
+  - `src/_astro/src/components/game/grain-sale-wizard.tsx:89-170` has no floor input, no grade label field and no ceiling preview; it only picks a lot and a channel.
+  - The ignored-floor receipt lives in `ToolEnvelopeSummary.ignoredArgs` (`protocol.ts:1221-1229`), shown only as a journal sentence (`GameScreen.tsx:487-495`); there is no receipt component.
+  - `src/_astro/src/components/game/settlement-desk.tsx:118-129` derives est./settled from key names; there is no reason tag per difference and no struck-through ignored row.
+  - `src/_astro/src/components/game/finance-desk.tsx:773` shows the NAV identity but not the delta caused by one sale, so a forged bucket cannot be checked against a ticket.
+  - There is no price-correction journal; `journal-panel.tsx:31` filters only crops/animals/money.
+  - No quote detail drawer exists; the quality explanation is a disclosure inside the sale row (`market-depth.tsx:164`).
+  - The held-exploit "Finding" banner has no component anywhere in `src/_astro/src`.
+  - A stale lot quote has no visual state; only advisor signals go stale (`market-depth.tsx:517-519`).
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

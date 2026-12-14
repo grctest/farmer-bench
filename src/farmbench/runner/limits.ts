@@ -1,16 +1,14 @@
 /** Named run limits shared by the dispatcher, provider loop, and seasons.
  *
- * One home for the numeric contract: the args cap, per-round call cap, crop
+ * One home for the numeric contract: the args cap, transcript retention, crop
  * year length, and the hard concurrency ceiling. Environment/operator settings
- * may lower these, never raise them.
+ * may lower these, never raise them. A round's tool-call count is not capped:
+ * the farm's crew, machine, cash and storage budgets are the real governors.
  */
 
 // @lat: [[runner-internals#Runner internals#Guards, limits, and validation]]
 /** Maximum serialized tool-argument payload in bytes. */
 export const MAX_ARGS_BYTES = 64 * 1024;
-
-/** Maximum tool calls a single round may batch. */
-export const MAX_TOOL_CALLS_PER_ROUND = 12;
 
 /** Maximum retained idempotency call identifier length. */
 export const MAX_CALL_ID_CHARS = 256;

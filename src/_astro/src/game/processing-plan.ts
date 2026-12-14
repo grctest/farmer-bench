@@ -233,6 +233,7 @@ export const PROCESSING_AGING_THRESHOLDS: Readonly<
   bouquet: { amberDays: 3, redDays: 1 },
   wreath: { amberDays: 4, redDays: 1 },
   dried_flowers: { amberDays: 45, redDays: 10 },
+  postharvest: { amberDays: 3, redDays: 1 },
 };
 
 export interface AgingRung {
@@ -291,6 +292,66 @@ export function agingLadder(input: {
   };
 }
 
+/** Packhouse grade ladder, worst to best, as the postharvest lines stamp it. */
+export const POSTHARVEST_GRADE_LADDER = [
+  'cull',
+  'C',
+  'B',
+  'A',
+  'premium',
+] as const;
+
+/** Florist bunch ladder, cull to premium, as the flower bench stamps it. */
+export const FLORIST_GRADE_LADDER = [
+  'cull',
+  'florist_c',
+  'florist_b',
+  'florist_a',
+] as const;
+
+export type LadderRungState = 'below' | 'current' | 'above' | 'unmarked';
+
+export interface LadderRung {
+  readonly label: string;
+  readonly state: LadderRungState;
+}
+
+export interface GradeLadder {
+  readonly rungs: readonly LadderRung[];
+  readonly sentence: string;
+}
+
+/**
+ * One grade's position on a published ladder. Only the current grade is
+ * known: the engine does not publish the grade a lot carried before a
+ * processing step, so the ladder marks a position and never invents a
+ * `was -> now` pair.
+ */
+export function gradeLadder(
+  grade: string | null | undefined,
+  ladder: readonly string[] = POSTHARVEST_GRADE_LADDER,
+): GradeLadder {
+  const needle =
+    grade === null || grade === undefined ? undefined : grade.toLowerCase();
+  const index =
+    needle === undefined
+      ? -1
+      : ladder.findIndex((rung) => rung.toLowerCase() === needle);
+  if (index < 0) {
+    return {
+      rungs: ladder.map((label) => ({ label, state: 'unmarked' })),
+      sentence: `${grade ?? 'Ungraded'} is not on this ladder - read the lot stamp.`,
+    };
+  }
+  return {
+    rungs: ladder.map((label, rung) => ({
+      label,
+      state: rung < index ? 'below' : rung === index ? 'current' : 'above',
+    })),
+    sentence: `Now ${ladder[index]} - the grade before processing is not published, so no was/now pair is shown.`,
+  };
+}
+
 /** The profile fields a comparison needs; capacity is not one of them. */
 export type ProcessingProfileInput = Pick<
   ProcessingLineInput,
@@ -333,6 +394,136 @@ export function compareStrip(
       };
     })
     .sort((left, right) => right.grossCents - left.grossCents);
+}
+
+export interface CapacityLotSlice {
+  readonly lotId: string;
+  readonly kg: number;
+  readonly productId?: string;
+}
+
+export interface CapacityLinePlan {
+  readonly lineId: string;
+  readonly label: string;
+  readonly kind: string;
+  readonly capacityKg: number;
+  readonly remainingKg: number;
+  readonly plannedKg: number;
+  readonly lots: readonly CapacityLotSlice[];
+}
+
+export interface CapacityLeftover {
+  readonly lotId: string;
+  readonly kg: number;
+  readonly reason: string;
+}
+
+export interface CapacityPlan {
+  readonly totalRemainingKg: number;
+  readonly totalPlannedKg: number;
+  readonly spareKg: number;
+  readonly assignments: readonly CapacityLinePlan[];
+  readonly leftovers: readonly CapacityLeftover[];
+}
+
+/**
+ * Today's capacity plan across every owned line. This is a plan, not a
+ * booking: it only divides the published remaining kg of each line across the
+ * raw lots that line accepts, oldest stock first. The engine still caps each
+ * batch at its own remaining capacity, so nothing here is a promise.
+ */
+export function capacityPlan(input: {
+  readonly lines: readonly ProcessingLineInput[];
+  readonly lots: readonly ProcessingInput[];
+}): CapacityPlan {
+  const remaining = input.lines.map((line) =>
+    Math.max(0, line.remainingKg),
+  );
+  const planned: CapacityLotSlice[][] = input.lines.map(() => []);
+  const leftovers: CapacityLeftover[] = [];
+  const ordered = [...input.lots].sort(
+    (left, right) =>
+      (right.daysHeld ?? -1) - (left.daysHeld ?? -1) ||
+      (right.quantity ?? 0) - (left.quantity ?? 0) ||
+      left.id.localeCompare(right.id),
+  );
+  for (const lot of ordered) {
+    if (lot.quantity === undefined || lot.quantity <= 0) {
+      leftovers.push({
+        lotId: lot.id,
+        kg: 0,
+        reason:
+          lot.quantity === undefined
+            ? 'No quantity is recorded for this lot.'
+            : 'The lot is empty.',
+      });
+      continue;
+    }
+    const compatible = input.lines
+      .map((line, index) => ({ line, index }))
+      .filter(({ line }) => lineAccepts(line, lot.productId))
+      .sort(
+        (a, b) => remaining[b.index] - remaining[a.index] || a.index - b.index,
+      );
+    if (compatible.length === 0) {
+      leftovers.push({
+        lotId: lot.id,
+        kg: lot.quantity,
+        reason: `No line accepts ${lot.productId ?? 'this product'}.`,
+      });
+      continue;
+    }
+    let left = lot.quantity;
+    for (const { index } of compatible) {
+      if (left <= 0) break;
+      const take = Math.min(left, remaining[index] ?? 0);
+      if (take <= 0) continue;
+      remaining[index] = (remaining[index] ?? 0) - take;
+      left -= take;
+      planned[index]?.push({
+        lotId: lot.id,
+        kg: Math.round(take * 1000) / 1000,
+        ...(lot.productId === undefined ? {} : { productId: lot.productId }),
+      });
+    }
+    if (left > 0) {
+      leftovers.push({
+        lotId: lot.id,
+        kg: Math.round(left * 1000) / 1000,
+        reason: 'Every accepting line is out of capacity today.',
+      });
+    }
+  }
+  const assignments = input.lines.map((line, index): CapacityLinePlan => {
+    const lots = planned[index] ?? [];
+    return {
+      lineId: line.id ?? `${line.kind}-${index}`,
+      label: line.label,
+      kind: line.kind,
+      capacityKg: line.capacityKgPerDay,
+      remainingKg: Math.max(0, line.remainingKg),
+      plannedKg:
+        Math.round(
+          lots.reduce((total, entry) => total + entry.kg, 0) * 1000,
+        ) / 1000,
+      lots,
+    };
+  });
+  const totalRemainingKg = assignments.reduce(
+    (total, entry) => total + entry.remainingKg,
+    0,
+  );
+  const totalPlannedKg =
+    Math.round(
+      assignments.reduce((total, entry) => total + entry.plannedKg, 0) * 1000,
+    ) / 1000;
+  return {
+    totalRemainingKg,
+    totalPlannedKg,
+    spareKg: Math.round((totalRemainingKg - totalPlannedKg) * 1000) / 1000,
+    assignments,
+    leftovers,
+  };
 }
 
 export interface BatchPreview {

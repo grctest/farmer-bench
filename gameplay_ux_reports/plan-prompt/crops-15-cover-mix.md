@@ -124,3 +124,19 @@ Legend: yes = the surface supports the requirement end to end; partial = some pr
 - Grazing needs herd interaction; a no-herd persona cannot use it.
 - Residue decay and the per-field-year service-credit watermark are engine-side bookkeeping the UI can only display.
 - Whether a cover may be baled and sold at all is an engine policy question the UI cannot settle.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-06-crops-pests-and-perennials.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: field risk chips, crop-protection drawer, handling profile, planting preview, perennial hub fixes, weed screen, rotation timeline.
+- **Still open** (this report's own Gaps):
+  - The cover story is one line: biomass, a dollar figure and a day range in `CoverMixRow`; the N-credit potential (`coverMixGddFraction` × 38 lb/ac, `phenology.ts:523-541`) is never shown even though the tool view computes it (`observability.ts:1140-1150`). - still open
+  - The termination window is duplicated as literals `startDay: 60, endDay: 151` in two projections (`observe-views.ts:2854-2857`, `observability.ts:1151-1154`) instead of coming from the catalog season; students cannot know what those day numbers mean. - still open
+  - The service credit is presented as if it were a pending bons: the row shows `$X service credit` before termination, while the actual cash posts only at termination and only once per field-year; the receipt fantasy has no receipt. - still open
+  - The engine can bale a cover stand as hay and sell it: `COVER_FORAGE_STANDS` includes `cover_mix` (`forage.ts:104-109`) and baling mints a `hay` lot (`forage.ts:1048`). This directly contradicts the prompt's "no sale path"; the UI neither prevents it nor explains it. - still open
+  - `graze_cover_crop` is invisible in Guided Farm; without an entry point the herd requirement can never be discovered. - still open
+  - Weed suppression is a silent multiplier (`weedSeedbank * 0.85`, `crop-operations.ts:1505-1511`); the next crop card shows no inherited chip, so the gift is invisible. - still open
+  - No early-versus-late termination preview; the rye heading risk that delays the next planting is only an engine consequence. - still open
+  - `suggestions.ts:282-320` never proposes terminating before rye heads or checking biomass, and the tutorial's five objectives (`tutorial.ts:77-110`) do not include a cover. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

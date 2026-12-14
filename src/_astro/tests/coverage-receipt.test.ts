@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import type { TurnContext } from '../src/api/types.ts';
 import {
   CoverageReceipt,
+  coverageMapState,
   coverageReceiptRows,
 } from '../src/components/game/coverage-receipt.tsx';
 
@@ -66,5 +67,69 @@ describe('coverage receipt', () => {
     expect(html).toContain('Z-1 70% worked');
     expect(html).toContain('Z-2 10% worked');
     expect(html).toContain('not published');
+  });
+
+  test('keeps the exact percentage, names the caps and shows the engine fallback', () => {
+    const html = renderToStaticMarkup(
+      createElement(CoverageReceipt, {
+        context: {
+          workOrders: [
+            order({ coverageRuns: 40, coverageInvariants: 'pass' }),
+          ],
+          spatial: {
+            coverageCaps: { runCap: 512, cellCap: 100_000, maxCols: 316 },
+            fields: [],
+          },
+          notices: [
+            {
+              id: 'N-1',
+              code: 'WORK_ORDER_MASK_FALLBACK',
+              message:
+                '[work-orders] mask cap exceeded; falling back to permille bands: WO-1 (600 runs over cap)',
+              day: 3,
+              yearIndex: 0,
+              phase: 'afternoon',
+            },
+          ],
+        } as unknown as TurnContext,
+      }),
+    );
+    expect(html).toContain('40% worked · exact');
+    expect(html).toContain('512 runs');
+    expect(html).toContain('100,000 cells');
+    expect(html).toContain('resolution) is not a fallback cause');
+    expect(html).toContain('Map simplified');
+    expect(html).toContain('600 runs over cap');
+    expect(html).toContain('40 coverage run(s) published');
+  });
+
+  test('a mask the projection does not carry is an honest unavailable state', () => {
+    const row = coverageReceiptRows([order()] as never)[0];
+    if (row === undefined) throw new Error('expected one coverage row');
+    expect(coverageMapState(row)).toBe(
+      'Map: unavailable - no mask runs are published for this order.',
+    );
+    const html = renderToStaticMarkup(
+      createElement(CoverageReceipt, { context: context([order()]) }),
+    );
+    expect(html).toContain('Map: unavailable');
+  });
+
+  test('an invariant failure is a visible banner, never a silent blank', () => {
+    const html = renderToStaticMarkup(
+      createElement(CoverageReceipt, {
+        context: context([
+          order({
+            coverageInvariants: 'fail',
+            coverageInvariantsError:
+              'coverage doneAcres must be within [0, orderAcres]',
+          }),
+        ]),
+      }),
+    );
+    expect(html).toContain('be drawn safely for WO-1');
+    expect(html).toContain('Progress is unchanged - report this.');
+    expect(html).toContain('coverage doneAcres must be within');
+    expect(html).toContain('Map withheld');
   });
 });

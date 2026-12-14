@@ -136,3 +136,19 @@ Legend: yes = a dedicated working surface; partial = a generic or read-only surf
 - Grain moisture, lot values and storage capacity come from the grain/storage systems.
 - Fuel prices are catalog values (`fuel-pricing.ts`).
 - Power comes from the power system.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-09-automation-infrastructure-energy.md`):
+  - nightly log
+- **Still open** (this report's own Gaps):
+  - The dryer section is a read-only definition list and explicitly admits it ("Batch queue is not persisted yet, so only the asset is shown", `equipment-desk.tsx:1482-1484`); there is no lot queue, no planned batch and no history. - still open
+  - `dry-grain` is one generic catalog action (`action-catalog.ts:579-586`); its inputs are raw `lot_id` and `target_moisture` fields with no lot picker, no moisture context and no 15% default hint (`action-dialog.tsx:447-535`). - still open
+  - No moisture gauge, wet band or target line exists; the storage desk prints `moisturePct` in a risk table (`storage-desk.tsx:419-423`) and the safe-moisture constant 15.5 is local to that file (`storage-desk.tsx:23`). - still open
+  - The per-call bushel cap and heat limit are published engine values (`drying.ts:375-376,1159-1189`) but never shown; a rejected batch explains nothing before confirmation. - still open
+  - There is no cost preview: fuel gallons and delivery cost are computed in the engine (`automation-effects.ts:677-679`, `storage.ts:556-560`) and only appear after the fact. - still open
+  - The wet-grain alert is a generic storage hint and a bin-heating suggestion (`suggestions.ts:195-220`); no alert names a lot's moisture or links to drying, and no spoilage clock is surfaced. - still open
+  - `WorkforcePanel` has no automation labour line (`workforce-panel.tsx`). - still open
+  - `PlanTray` has no place for a dryer batch; the planner has no home beyond the generic action dialog (`plan-tray.tsx:35-121`). - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

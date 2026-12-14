@@ -133,3 +133,20 @@ Legend: yes = the surface exists and is named; partial = the capability exists o
 - Basis formation, freight rates, queue throughput and competitor behavior are engine calibration and simulation.
 - Which buyers exist and their receiving capacity are catalog truth.
 - Standing effects on offers belong to the reputation system; the UI only displays the applied multiplier.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: in-progress.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`.
+- **Delivered since the report:** market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - The honest ranking is invisible in the farm UI. `get_elevator_matrix` computes `rankedBuyerId`, `rankingBypassed` and per-destination net (`logistics.ts:865-941`), but the Guided Farm market desk shows only the queue card and a flat buyer list.
+  - The one comparison table that exists is dead code in practice: `buyerComparison` needs `lot.buyerStandingMultiplier` (`lot-quality.ts:325-326`), and the lot never reaches `BuyerBoard` from `market-desk.tsx:700-703`.
+  - Headline, basis, freight and wait are never shown together. Basis lives in Neighbours (`neighbours-desk.tsx:557`), freight and queue cost in the elevator card (`market-depth.tsx:359-374`), and the net quote on the lot table (`market-depth.tsx:132-134`).
+  - There is no rank action that keeps the ranked list on screen; `rank-buyers` in the catalog (`action-catalog.ts:762-767`) just opens `get_elevator_matrix` as a form.
+  - No destination confirmation carries the quoted net and day stamp, so the player books a slot without a promise to compare against.
+  - The settlement receipt compares ticket net with posted cash (`settlement-desk.tsx:518-569`) but not with the net quoted when the destination was ranked, so the queue and grade differences are unattributed. - likely addressed - verify (matches delivered: settlement receipt)
+  - No competitor ticker and no changed-row marking; the board cannot go stale because there is no board.
+  - Basis is engine-priced (`logistics.ts:507-518`) but no field is presented as read-only with the reason.
+  - The AI cockpit shows tool names and errors (`decision-trace-panel.tsx:107-158`) but not the ranked alternatives or whether the model followed them.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

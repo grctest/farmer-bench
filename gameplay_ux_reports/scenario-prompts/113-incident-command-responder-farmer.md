@@ -154,3 +154,25 @@ Legend: yes = a dedicated, complete surface exists; partial = the capability exi
 - Hands, hours, fatigue and containment gain per step are not modelled for incidents today; the engine must publish them before the crew strip or a gain estimate is honest.
 - Containment and per-day losses are engine models; the UI separates charged amounts from estimates.
 - Night settlement, the ledger and repairs are engine authority; the UI shows posted values.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-03-observability-operations-spatial.md`): Night desk.
+- **Still open:**
+  - No playbook drawer: the card lists ids only, while `INCIDENT_PLAYBOOKS` already carries each step's label and cost (`emergency-response.ts:40-155`); no projection publishes them, so the player cannot see what `sandbag` costs before committing.
+  - No per-action control: the remaining-step chips are plain spans (`security-desk.tsx:158-169`), and the Security desk's quick-action filter (`:15,219-230`) does not match `respond_to_incident`, so the only route is More tools (`GameScreen.tsx:1074-1082`) with a free-text action field.
+  - No containment gauge: the slice has no containment field (`protocol.ts:949-957`), and the read tool's `containmentPct` is the share of incidents already contained (`emergency-response.ts:762-770`), not the per-incident loss containment used at Night (`:176-185,684-686`).
+  - No overdue panel: `lossPosted`, `lastLossDay` and `lossCount` exist on state (`emergency-response.ts:313-316`) but are not projected; the posted charge is `lossPerDayCents x (1 - containment x 0.75) x compoundFactor` (`:684-686`) while the card prints the nominal rate (`security-desk.tsx:150-152`).
+  - Deadline disagreement: the respond result returns `clock.day + deadlineDays` (`emergency-response.ts:550`), while the card, the alert and the Night charge use `openedDay + deadlineDays` (`observe-views.ts:1743`, `emergency-response.ts:643-647,757`); the card's number can differ from the one that costs money.
+  - Year rollover: days left is `deadlineDay - today` (`security-desk.tsx:127`) with no year index in the slice, while the engine deliberately works in absolute days (`emergency-response.ts:643`).
+  - Response percent is not the grade: the card shows done/total (`observe-views.ts:1745-1747`), while the advisory grade is computed per call with `responseBasis: 'ADVISORY_ONLY'` when no event is linked (`registry/emergency-response.ts:84-93`); the label `response N%` never says which it is (`security-desk.tsx:153-157`).
+  - No severity: `IncidentState.severity` (`emergency-response.ts:319`) is dropped by the projection, and the alert is always high (`:754`).
+  - No report, damage list or repair link: nothing records which asset an incident damaged, and the card has no verb.
+  - No crew contention: hands, hours and fatigue are not engine fields for incidents at all, so "1 of 2 hands available" cannot be shown honestly yet.
+  - Empty state offers nothing: `No open incidents...` (`security-desk.tsx:119-123`) with no drill button behind it.
+  - Contained incidents remain listed while the empty state speaks of "open incidents" (`security-desk.tsx:121`), and the hazard count filters them out (`observe-views.ts:1714`).
+  - No season comparison of incident losses; the ledger lines `Unmitigated incident loss: ...` and `Incident response: ...` (`emergency-response.ts:505,691`) have no surface outside replay (`protocol.ts:212`).
+  - Glossary has no `playbook`, `containment` or `overdue` entry, so the card's key words are undefined for a new player.
+  - The card's test fixture uses `diesel_spill` and `responding` (`security-desk.test.ts:122-123`), neither of which the engine can emit (`emergency-response.ts:41-154,311`), so the tests do not prove real payloads render.
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

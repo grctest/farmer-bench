@@ -135,3 +135,19 @@ Legend: yes = the mode supports it today; partial = a raw readout or one leg exi
 - Whether an oil-crusher channel and an ornamental sunflower product exist is catalog wiring; the UI shows only real outlets.
 - Grade tables per product are engine/catalog truth.
 - Lot unit persistence and sale-precision rules are engine rules.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: in-progress.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`.
+- **Delivered since the report:** market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - Units are real but quiet. Oilseed quotes are per pound and ornamental quotes per bunch (`markets.ts:305-315`), yet the price board and inventory print raw ids with a unit only in one column (`market-desk.tsx:604-664`).
+  - The sale flow is grain-branded. `GrainSaleWizard` is used for flower and oilseed lots alike, with `Sell grain` as the title (`grain-sale-wizard.tsx:57`) and no unit in the dialog header.
+  - The two products have no identity. `sunflower` and `sunflower_flowers` are distinct crop ids (`schemas.ts:68`) with different seed populations (`seed-populations.ts:84,173`), but the UI never presents them as two businesses.
+  - Outlet mismatch is only a code. The engine refuses a bunch lot on a mass path with `FLOWER_BUNCH_ONLY` and an enabling tool (`flower-enterprise.ts:47-84`), but the refusal is a generic banner with no side-by-side `lot is pounds / buyer takes bunches` card.
+  - No comparison exists. The buyer net table is never rendered (`market-desk.tsx:700-703`), so a per-pound and a per-bunch quote cannot be put side by side even by accident.
+  - No best-outlet hint, no unit chip in the lot table beyond the plain column, and no icon language for the two products.
+  - Storage labels flowers as `cut flowers` (`storage-desk.tsx:147`) but says nothing about sunflower flowers being ornamental bunches.
+  - The glossary has no `bunch`, `oilseed` or `test weight in plain words` entry specific to the split.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

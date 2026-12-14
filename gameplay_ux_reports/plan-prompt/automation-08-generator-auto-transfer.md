@@ -140,3 +140,20 @@ Legend: yes = a dedicated working surface; partial = a generic or read-only surf
 - Grid outage events come from the environmental/storm system.
 - Load calculations come from the automation asset loads (`automation-profiles.ts:181-190`).
 - Fuel prices are catalog values (`fuel-pricing.ts`).
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-09-automation-infrastructure-energy.md`):
+  - power & backup card
+  - automation asset cards
+- **Still open** (this report's own Gaps):
+  - The Power panel is buried in Office > Equipment (`office-dialog.tsx:91-96`, `equipment-desk.tsx:1438`) and is not in the Hud, so the state a storm depends on is two dialogs deep (`farm-summary.tsx:25-93`). - _likely addressed - verify_ (wave: "power & backup card")
+  - Grid state is not shown: `PowerPanel` derives `outage risk` from fuel percent and alert severity (`power-plan.ts:318-333`), while the actual `gridUp`, cause and days remaining live in `extendedSystems.power` and are only returned by `get_power_status` (`operations.ts:901-930`). - still open
+  - The reserve line is a tank-percent heuristic (`LOW_FUEL_PCT = 25`, `power-plan.ts:23`), not the two-night planning line the engine uses (`power-system.ts:99,829-833`). The nights-left estimate exists only in the separate Power summary (`equipment-desk.tsx:1526-1566`). - still open
+  - There is no dependent-machine list and no "running on backup" badge: `backupBadges` returns opaque ids (`power-plan.ts:264-270`), and `pausedAutomationAssetsForState` (`automation-assets.ts:316-330`) is never projected to the UI. - still open
+  - The transfer switch and the generator are not distinguished; the same `backup` badge covers both (`power-panel.tsx:191-207`), and nothing states that the switch is notice-only (`automation-assets.ts:744-746`). - still open
+  - No storm drill exists, and no phase-aware outage banner ties `report_grid_outage` to the day. - still open
+  - `refuel_generator` and `report_grid_outage` are only reachable as specialist actions with raw schema forms (`action-catalog.ts:1250-1265`); there is no refuel control on the Power panel and no preview of litres or delivered cost. - _likely addressed - verify_ (wave: "power & backup card")
+  - `WorkforcePanel` shows neither the chores that fell back to manual nor the 0.1 h/day residual (`workforce-panel.tsx`). - still open
+- **Verification:** 2026-12-13 wave audit; spot-checked in source: the Power panel now reads the power seam with Grid up/DOWN, cause, outage days, engine fuel, capacity, reserve hours, transfer-switch state, nights-of-backup gauge against the 2-night target, paused automation and Refuel/Report outage buttons (`power-panel.tsx:123-260`), and the HUD shows grid state (`farm-summary.tsx:266-272`); it is still inside the Equipment desk (`equipment-desk.tsx:2480`), the `LOW_FUEL_PCT` heuristic still exists (`power-plan.ts:23,431`), and no storm drill was found.

@@ -133,3 +133,21 @@ Legend: yes = a dedicated surface exists today; partial = reachable through a ge
 - Buyer gate codes, grades and processor capacity are engine and catalog truth.
 - Waste duty, fine caps and inspection outcomes are engine rules; the card shows the posted amounts.
 - The herd aggregate versus individual animal model is engine detail; the UI follows the configured level.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-01-consequence-chains.md`.
+- **Delivered since the report** (wave run, per the area plan): work-window strip with wrap-around, alert ranking/dedupe/critical floor, HUD deadline pin, herd care-due card.
+- **Still open:**
+  - The herd header has no barrier strip. Quarantine is persisted on the herd (`livestock-disease.ts:182-184,328`) and started by `quarantine_herd` (`tools/livestock/livestock.ts:155-163`), but the header renders only the id and species badge (`animals-desk.tsx:634-650`) and the Health tab shows withdrawal clocks and alert lines (`711-720`), not quarantine, standstill or control-zone days.
+  - The sale-block logic reads withdrawal fields only (`herd-plan.ts:622-661`), so a herd in quarantine without a withdrawal keeps its Sell buttons enabled (`animals-desk.tsx:195-200`) and the player learns about the block from a post-submit refusal.
+  - There is no outlet matrix: the Market desk lists saleable lots and the grain wizard shows an estimated ticket (`market-depth.tsx:52-209`; `grain-sale-wizard.tsx:72-82`), while refusals appear after the fact in `OutcomeBanner`. The player cannot see that auction, processor, direct, honey, donation and collateral read the same code set before choosing.
+  - `HELD_CODES` (`outcome-banner.tsx:20-28`) covers withdrawal and lien but not quarantine, standstill, traceability-incomplete or dead-stock codes, so those refusals render as plain failures rather than expected guards.
+  - Test result and hold are not separate states. The UI walks any withdrawal-ish field into one flat clock list (`herd-plan.ts:281-315`), so "test negative, hold continues" cannot be expressed, and a positive result has no dedicated card.
+  - Movement, certificate state and the evasion fine have no surface at all; the engine persists them (`livestock-movements.ts:29,82-87`) and the player never sees the record.
+  - Dead stock has no card: the disposal deadline and duty exist in the engine, while the only waste surface is the Manure desk's deadline/alert list (`manure-desk.tsx:209,268,420-440`).
+  - Honey is shown as generic apiary scalars on the wrong desk (`neighbours-desk.tsx:285-290,630-660`); there is no honey lot card with hold, withdrawal or bottling state, so a held honey sale is a mystery.
+  - The treatment preview is generic: it does not name the product, withdrawal length, earliest legal sale date or the outlets that will refuse (`action-dialog.tsx:130-200`).
+  - Quarantine, withdrawal, holds and residue results do carry over in engine state, but the year-boundary UI is a flattened Finance carryover (`carryover-plan.ts:162-213`), not a biosecurity summary that says what stays in force.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

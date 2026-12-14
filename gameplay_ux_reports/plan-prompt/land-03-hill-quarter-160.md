@@ -132,3 +132,21 @@ Legend: yes = the mode exposes the task end to end; partial = something exists b
 - The C-soil rent multiplier and auction reserve are engine rules.
 - Whether stone, compaction and slope can all be improved, and by how much, is engine design.
 - A stone-picking work order and crop rotation credits are engine agronomy.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-11-finance-programs-land-and-competitors.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: certification/program matching, capacity ownership split, lien release card, typed readouts, position book, lender/tax cards.
+- **Still open** (this report's own Gaps):
+  - The C-soil identity is dropped before the UI: the catalog has `soil_class: "C"` and the $3,400/ac price (`parcels.json:36-45`), but `ParcelRow` keeps only acres, tenure, rent, owner and expiry (`land-plan.ts:8-15`), so no card can say `C soil` or explain the lower rent band. - still open
+  - No soil-limits panel: the crop desk shows pH and N/P/K (`crop-desk.tsx:360-420`) but not organic matter, compaction, stone depth or infiltration with a consequence sentence, and the field hints deliberately stop at moisture, nutrients and pests (`field-desk.tsx:80-96`). - still open
+  - Stone is invisible until it hurts: the engine carries `stoneLoad` into harvest damage and dockage (`crop-completion-harvest.ts:268-311, 690-709`) and the observation exposes it (`observability.ts:642`), but no screen warns before the planter or the combine meets it. - still open
+  - No improvement planner: lime and amendment are flat buttons in a long action list (`action-catalog.ts:172-186`), with no cost, expected effect, lag or ranking by limiting factor. - still open
+  - No erosion surface: the engine raises an erosion alert and names `get_erosion_status` (`observe-alerts.ts:1167-1186`), but the Alerts tab is a text list (`journal-panel.tsx:346-362`) and no card shows slope, ground cover, expected soil loss or a repair action. - still open
+  - History has no cover or amendment note (`crop-desk.tsx:987-1041`), so the long improvement arc has no memory. - still open
+  - No payback view: the season recap has money rows (`season-recap.tsx:86-120`) but never lines up improvement spend against yield and value change. - still open
+  - Auction and purchase surfaces do not explain why weaker soil is cheaper (`land-desk.tsx:563-624`; `action-catalog.ts:829-841`). - still open
+  - Refusals are generic: the lime work order needs a spreader with a lime kit (`field-work.ts:612`) and `language.ts` has no sentence for a missing machine or rocky ground (`language.ts:3-38`). - still open
+  - No stone-picking work order is registered, so the prompt's rocky-planter recovery has no action to offer. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

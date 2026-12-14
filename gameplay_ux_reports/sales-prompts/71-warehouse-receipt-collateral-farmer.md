@@ -135,3 +135,20 @@ Legend: yes = the flow exists end to end; partial = the data or a control exists
 - Warehouse receipt issuance and lien state are engine/state rules.
 - Whether the lien is hard-blocking or memo-only is a core enforcement decision; the player-facing requirement is that a pledged lot cannot settle.
 - The operating-line due day and review package are lender rules.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: in-progress.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`.
+- **Delivered since the report:** market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - `desks.lender` is forwarded from the engine (`observation.ts:625-639`) and declared in `DeskViews` (`protocol.ts:952`) but typed `unknown` and rendered nowhere; no `LenderDesk` component exists.
+  - The lot passport shows quality, moisture, temperature and holds (`storage-desk.tsx:82-141,152-250`) but no receipt id, pledge state or lien; `STORAGE_KIND` matches receipt records (`storage-desk.tsx:20`) without joining them to lots.
+  - The sale wizard lists lots by quality and net quote only (`grain-sale-wizard.tsx:11,31-53`); the haul wizard likewise (`haul-settle-wizard.tsx:29-77`). Neither can mark a pledged lot, so the block arrives after commitment.
+  - The engine blocks sales at the outlet (`lender.ts:840-961`, `market-system.ts:1567`), but `language.ts` has no plain explanation for the code beyond `errors.ts:98`, and the dialog does not offer the release path.
+  - Pledge is a generic catalog action with a schema form; no screen shows collateral value, advance amount, interest or the exact lots being locked before commitment.
+  - `pay_off_lien` and `release_lien` exist as tools (`finance-credit.ts:895-1090`) but nothing in the UI sequences payoff -> release -> sell; the borrowing-base panel only shows a lien status badge (`finance-desk.tsx:649-670`).
+  - The collateral table shows value, lien and ratio per asset (`finance-desk.tsx:1171-1246`, `finance-plan.ts:238-263`) but not per lot, not eligibility, and not the receipt that supports it.
+  - No journal/timeline moment for pledge, borrow, payoff or release beyond the generic turn envelope; the NAV effect of a pledge is never stated.
+  - No empty state distinguishes "no stored grain" from "no eligible receipt".
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

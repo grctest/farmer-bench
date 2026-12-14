@@ -80,3 +80,15 @@ export const recentToolsStore = persistentAtom<string[]>(
   [],
   stringArrayCodec(),
 );
+
+export const soundStore = persistentAtom<boolean>(
+  'farmbench:sound',
+  false,
+  booleanCodec(false),
+);
+
+export const reduceMotionStore = persistentAtom<boolean>(
+  'farmbench:reduce-motion',
+  false,
+  booleanCodec(false),
+);

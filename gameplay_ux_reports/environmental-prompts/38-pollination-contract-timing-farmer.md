@@ -126,3 +126,19 @@ Legend: yes = dedicated player-facing surface; partial = reachable through a gen
 - Offer generation, contract tracking, flowering stage at settlement and the booking-fee share are engine-owned (`registry-apiary-contracts.ts:65-204`, `bees.ts:1552-1840`, `apiary-booking-fee.ts:4`).
 - The growing-degree bloom projection comes from the phenology model; the UI displays the range and never computes its own (`phenology.ts`, `registry-apiary-contracts.ts:96-115`).
 - Free hive relocation on acceptance is engine behaviour; the UI can only surface it (`registry-apiary-contracts.ts:496-516`).
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
+- **Delivered since the report:** regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - **No offer surface.** The only apiary UI is the Neighbours contract list (`neighbours-desk.tsx:644-672`), and it is fed by an untyped `desks.apiary` (`protocol.ts:936`) filtered for scalar keys, so offer objects never appear.
+  - **No two-timeline card.** The GDD window is computed at `registry-apiary-contracts.ts:96-115` but only as start and end days; the overlap that decides settlement is accumulated invisibly at `bees.ts:1552-1570`.
+  - **The alignment badge is a risk label.** `settlementRisk` is one string ("crop in bloom", "projected bloom from flowering", fallbacks) priced by a factor table (`bees.ts:475-490`); it is not shown as likely-overlap / uncertain / likely-miss.
+  - **The booking fee is not visible before acceptance.** The 25% deposit is only discovered as `feeDepositCents` at `registry-apiary-contracts.ts:462-476` and in the ledger posting (`:517-536`).
+  - **No hive assignment meter.** Assignment is automatic (`registry-apiary-contracts.ts:430-446`), and a shortfall is stored (`:483-489`) but never shown as "3 of 5 hives".
+  - **No settlement ticket.** The settlement note (`bees.ts:1797-1836`) and the fee factor (`:1742-1750`) are engine strings in the turn result; the player sees only the cash change.
+  - **No season ledger.** The recap folds apiary into herd value (`season-recap.ts:146-150`).
+  - **AI cockpit groups apiary calls under `other`.** `domainOfTool` has no `manage_bees` mapping (`decision-trace.ts:24-93`), and the transcript lists tool names only (`RunDetail.tsx:607-620`).
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

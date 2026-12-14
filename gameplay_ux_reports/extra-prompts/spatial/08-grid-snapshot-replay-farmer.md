@@ -122,3 +122,18 @@ Legend: yes = the mode can do this today; partial = a fragment exists but not th
 - Snapshot storage, the SQLite commit and replay are engine and persistence concerns (`persistence/grid-snapshots.ts`).
 - The checksum and delta encoding are engine-owned (`grid-tick.ts` `encodeRecordFieldDelta`).
 - If a persisted replay is unavailable, the UI shows the in-memory verification only, clearly labelled.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-03-observability-operations-spatial.md`.
+- **Delivered since the report** (wave run, per the area plan): notices/domains/capacity/cash-flow/spatial projections, Farm Desk shell, Zone Board with quality, Work Orders desk with coverage receipt, Grid telemetry drawer, Day Clock/sleep dialog, Night desk, spatial evidence card.
+- **Still open:**
+  - `src/_astro/src/islands/GameScreen.tsx` has no checkpoint entry anywhere; its dialogs are Office, Shop, Records, More tools, Handbook, Day recap and Season recap (plus onboarding). A student cannot take, inspect or replay a checkpoint.
+  - `src/_astro/src/islands/RunDetail.tsx:160` collapses all grid snapshot data to a count; snapshot ids, layers, checksums and sizes that `gridSnapshotStatus` already computes (`grid-snapshots.ts:133`) are never rendered.
+  - `src/_elysia/app/src/routes/runs.ts:384` exposes replay frames and `:461` exposes a replay state view built from `buildObservation`, but no route restores grid snapshots or compares restored and resumed checksums. The CLI (`replay.ts:370`) does this and the dashboard cannot.
+  - The replay tab (`RunDetail.tsx:284`) shows tick, day, phase and `stateHash`, and can diff two frames, but it never labels the verification level and has no grid checksum comparison.
+  - There is no branch model: snapshots are pruned by retention (`manager.ts:1220` `snapshotMode: 'phase'`, `:1221` retention 2920) and replay is inspection only, so "the original run stays saved" is true only because nothing can replace it.
+  - `src/_astro/src/game/glossary.ts` has no "Checkpoint" entry, so the first-use explanation has no home.
+  - `src/_astro/src/components/game/journal-panel.tsx` has no checkpoint or replay category, so a replay receipt could not be filed where results live.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

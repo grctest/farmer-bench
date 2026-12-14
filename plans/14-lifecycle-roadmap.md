@@ -117,7 +117,7 @@ Full candidate list, sizing, dependencies and promotion criteria live in [16-har
 | # | Question | Default if unresolved |
 |---|---|---|
 | 1 | Starter herd: 60 layers included? | Yes — teaches the per-tick feed clock early |
-| 2 | Rounds/phase: 6 confirmed? | Proposed 5/4/4 + 3 reflection (16/day max), adaptive sleep/wake and quiet-pass (03 §2, §5); revisit after first 3-model pilot using observed p95 rounds per phase on non-quiet days and measured tokens per layer (03 §6.4) |
+| 2 | Rounds/phase: 6 confirmed? | 10/10/10 + 10 reflection (40/day max, FoodTruck parity), adaptive sleep/wake and quiet-pass (03 §2, §5); revisit after first 3-model pilot using observed p95 rounds per phase on non-quiet days and measured tokens per layer (03 §6.4) |
 | 3 | Winter wheat (harvests next year): include as an option-value lesson? | Include and carry the standing crop through Day 365; value it conservatively at initial scoring and preserve it in the save state |
 | 4 | Hiring wage-bid mechanic | Include (small) |
 | 5 | Lease terms: fixed multi-year vs annual | Annual auto-renew |

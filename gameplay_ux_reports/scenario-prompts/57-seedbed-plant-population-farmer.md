@@ -139,3 +139,19 @@ Legend: yes = a named dashboard surface covers it; partial = a raw record, gener
 - Seed-rate catalogs, population factors and establishment factors are engine/catalog truth.
 - Work-order scheduling, seed debit and stand creation are engine rules.
 - Stand valuation and NAV treatment are engine authority.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): flower stand/lot detail; field-card primitive; workspace tabs; ~75 code sentences.
+- **Still open:**
+  - The field card is not a card: trafficability appears as one hint row inside the selected-record details (`field-desk.tsx:172-182`), and the Crop desk shows it as a chip only when blocked (`crop-plan.ts:99-109`). WFPS, texture and field capacity are published (`observe-views.ts:2926`, `:3044-3046`) and read by no component. - likely addressed - verify
+  - Population is presented as a gauge of `seedRate x acres` (`crop-desk.tsx:279-307`, `:469-504`), which is a farm aggregate, not a per-field target band; the real guide is `get_seed_population_guide` (`w3-read-tools.ts:351-407`), a specialist read tool.
+  - Planter settings are unreachable as controls: `deriveInputs` renders only required args plus `machine_id`/`operator` (`action-catalog.ts:1157-1186`), so depth, downforce, plate, meter, cleanout and tyre pressure live only in the raw JSON editor (`action-dialog.tsx:200-210`).
+  - The planting response computes `seedbedWetnessFactor`, `downforceWetnessFactor`, `rankedVarieties` and `settlementRisk` (`registry-work-order-planting.ts:1683-1700`), but `OutcomeBanner` renders none of the details (`outcome-banner.tsx:196-260`).
+  - The Emergence monitor is a single snapshot: `field-stand-card.tsx:161-266` shows emerged plants, crust loss, a replant badge and a forecast line, with no target band, no day series and no estimate-versus-actual split.
+  - Replant advice exists (`get_replant_advice`, `observability.ts:2744-2780`) but the card's Replant button opens `plant` with only `field_id` (`field-stand-card.tsx:241-257`); no verdict, remaining GDD or terminate path is shown.
+  - There is no planting queue: `context.workOrders` (`protocol.ts:1201`) is read only by the equipment desk (`equipment-desk.tsx:450`), so a queued pass cannot be distinguished from a planted stand on the field card. - likely addressed - verify
+  - `hints.ts:3-32` covers plant/till but not population, depth, downforce, cleanout or replant; `suggestions.ts:127-140` only suggests planting an empty field; `tutorial.ts:70-107` has no planting-depth or emergence objective.
+  - The glossary defines Seedbed, Stand, Emergence and GDD (`glossary.ts:18-48`) but not downforce, WFPS, plants per acre or crusting.
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

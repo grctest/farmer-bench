@@ -130,3 +130,20 @@ Legend: yes = the surface covers it; partial = some data or step exists but the 
 - Stand, stress, shatter and mycotoxin models are engine calibration.
 - Settlement and straw byproduct accounting are engine settlement; the UI reconciles the tickets.
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-01-consequence-chains.md`.
+- **Delivered since the report** (wave run, per the area plan): work-window strip with wrap-around, alert ranking/dedupe/critical floor, HUD deadline pin, herd care-due card.
+- **Still open:**
+  - The test-weight gauge is calibrated for a 60 lb/bu crop: `inspectionGauges` renders test weight with `max: 60` and a warning below 54 (`src/_astro/src/game/lot-quality.ts:282-291`). Oats' catalog weight is 32 lb/bu (`src/farmbench/catalog/data/grain-handling.json`), so the gauge reads a permanent warning and teaches the wrong scale.
+  - Seed is quoted per acre but bought in bushels: the crop card shows `2.5 bu/ac` (`crop-desk.tsx:230-237`) and the plant preview never states the bushels debited or the 32 lb/bu conversion.
+  - The nurse crop exists only in the engine: `oats_nurse` (`intercropping.ts:64-70`) and `plant_intercrop` (`registry.ts:160`) have no action in `action-catalog.ts`, and no UI explains that terminating a companion yields no grain or straw.
+  - Straw has no UI object: the catalog flags `straw_yielding` (`src/farmbench/catalog/data/crops/oats.json`), storage has a forage class with an 18% bale band (`lot-quality.ts:757-796`), but no oats screen shows bales or a straw estimate.
+  - High-airflow storage is not a decision: the bin shows `ventilationOn` as a fact (`lot-quality.ts:421-423`) with no action, cost or effect over time.
+  - Mould grade and feed/milling outlets are absent from the sale path: `GrainSaleWizard` offers the same channels to every crop (`src/_astro/src/components/game/grain-sale-wizard.tsx:35-38`, `:126-149`).
+  - The 4.4 °C base is engine data (`observe-views.ts:2755`) with no label in the UI, so a student cannot connect the frost gate to the crop's own base.
+  - `TurnContext.fields` and `.crops` are `readonly unknown[]` (`protocol.ts:1191-1219`), so `crop-desk.tsx:78-98` guesses keys and cannot read the base temperature, stand or harvest window.
+  - The journal has no oats vocabulary for "Harvest at 15.8% - feed grade" (`language.ts:3-38`).
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

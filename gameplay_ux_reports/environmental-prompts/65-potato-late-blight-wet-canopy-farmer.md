@@ -126,3 +126,19 @@ Legend: yes = dedicated player-facing surface; partial = reachable through a gen
 - Whether a spray or variety mutates persisted pressure is engine behaviour; where it does not, the UI must say so instead of animating a fake drop.
 - Pest settlement economics and the market price ladder are engine authority.
 - Where the engine publishes no counterfactual run, the recap shows only the actual season and labels any comparison a summary.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
+- **Delivered since the report:** regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - There is no Blight card: `blightPressure` and the whole `cureForecast` block are projected into observations that no component reads, so a potato stand's central disease number is invisible in Guided Farm.
+  - The only Guided Farm signal is the protectant-window alert (`observability.ts:870-889`) plus the generic spray-window alert (`observe-alerts.ts:1306-1328`); neither shows the pressure band, the source of the rise or the cost of missing the window.
+  - Wet-canopy evidence is missing: the stand publishes `leafWetnessHours` and `infectionPressure`, but no screen shows consecutive wet days, canopy hours or the mild-temperature band, and the pressure formula itself reads precipitation rather than the persisted wetness.
+  - Rotation memory is a generic history line of crop ids; it does not show which prior potato seasons carried which pressure or grade, and the pressure's rotation addend is never explained.
+  - The spray dialog is a schema form. It does not state the window position, the mode of action, the resistance state against blight, or whether the pass can lower the stored pressure - a spray that leaves the number unchanged will read as a broken game.
+  - The harvest summary does not name the blight contribution: the timing grade and value factor settle inside the lot, and the cure forecast is never shown before lifting.
+  - The planting preview contains the rotation fact but the dialog's preview renderer only surfaces codes and settlement lines (`action-dialog.tsx:248-300`), so the reason is effectively hidden.
+  - The pressure is a 0..1 engine number with no band, no icon and no estimate label wherever it leaks through generic record fields.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

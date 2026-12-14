@@ -141,3 +141,23 @@ Legend: yes = the flow exists and is legible end to end; partial = a generic or 
 - Calf and cull grading and buyer prices are catalog/engine truth.
 - Pasture growth, THI weather and predation come from environmental systems.
 - Genetics/EPD effects on offspring are engine rules; the UI only visualizes their direction.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-05-livestock-and-wildlife.md`):
+  - complete herd projection
+  - shop species cards
+  - herd standstill/withdrawal
+- **Still open** (this report's own Gaps):
+  - The calving countdown ignores the year index: `reproTimeline` computes `daysLeft: dueDay - currentDay` (`herd-plan.ts:260-266`) although `calvingDue.dueYearIndex` is observed (`observe.ts:1270-1273`). The dairy desk already guards this (`dairy-desk.tsx:97-103`), so the cow-calf page can show a negative or inflated countdown across a year boundary. - still open
+  - No calving watch or assist UI: the due alert exists in the engine (`observe-alerts.ts:1772-1780`) and `manage_livestock` documents `parturition (assist)` (`livestock.ts:92`), but the herd page shows only a timeline row (`animals-desk.tsx:722-729`). - still open
+  - No colostrum surface: the `give_colostrum` tool (`foundation.ts:181`) and the window alert (`observe-alerts.ts:2943-2951`) have no calf card or countdown. - still open
+  - No per-cow breeding rows or sire choice: `HerdObservation` is aggregate and `genetics` is three counts (`observe-alerts.ts:3654-3659`); the EPD mating tool is only in More tools (`advanced-systems.ts:2692`). - still open
+  - No grazing tab: pasture is a field-scoped action (`action-catalog.ts:199-206`) and the herd's `thi`/`heatDanger` (`observe.ts:1276-1278`) never appears. - still open
+  - No cull recommendation or quote card: `cullClassForHerd` marks an open cow (`livestock-cohorts.ts:1698`) and `get_cull_quote` exists (`quotes.ts:427`), but the Sell tab only lists linked records (`animals-desk.tsx:730-744`). - still open
+  - Calf and cull sales are one generic form; `get_calf_quote`'s state-derived grade and price are not shown before confirm. - still open
+  - Genetics has no visible payoff: no trait trend, no generation view. - still open
+  - The vet contractor is not callable from the herd page; the crew panel has no chore coverage (`workforce-panel.tsx:36-147`). - still open
+  - AI animal reasoning is a domain bucket (`decision-trace.ts:25-41`), not a per-decision summary. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

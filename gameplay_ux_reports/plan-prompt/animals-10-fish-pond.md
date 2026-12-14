@@ -135,3 +135,18 @@ Legend: yes = a dedicated surface exists today; partial = reachable through a ge
 - Fish prices and grade multipliers are catalog/engine truth.
 - Water rights, well capacity and drought come from the water and weather systems.
 - Harvest work-order resource binding is a scheduler/worker system detail.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-05-livestock-and-wildlife.md`):
+  - pond/wildlife/beneficial cards
+- **Still open** (this report's own Gaps):
+  - The pond projection exists in two places - `desks.ponds` (`protocol.ts:951`) and the observation's `ponds` with grade (`observe.ts:3813-3821`) - and neither is read by any component; the enterprise has no face. - _likely addressed - verify_ (wave: "pond/wildlife/beneficial cards")
+  - The projection itself drops the season window, water delivered/required, oxygen, disease, ration, survival and condition that `fishPondStatus` already computes (`animal-enterprises.ts:375-420` vs `observe-views.ts:4719-4734`), so even a first card could not show the water gauge or season band. - still open
+  - All six pond verbs are specialist tools (`crop-animal-expansion.ts:473-790`); in Guided Farm they are reachable only through More tools with raw tool names. - _likely addressed - verify_ (wave: "pond/wildlife/beneficial cards")
+  - The Work orders card does not group or link a fish harvest order to its pond (`PlayScreen.tsx:558-562`), so "harvest needs a work order" is invisible until the tool refuses. - _likely addressed - verify_ (wave: "pond/wildlife/beneficial cards")
+  - Fish lots in inventory carry no grade, multiplier or as-of price; the sale is a specialist tool. - still open
+  - `suggestions.ts:97-341` has no "pond harvest ready" or "season ending" nudge; `tutorial.ts:70-107` has no aquaculture objective. - _likely addressed - verify_ (wave: "pond/wildlife/beneficial cards")
+  - No autonomy label on AI-chosen stocking or harvest timing. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

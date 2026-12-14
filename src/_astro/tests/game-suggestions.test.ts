@@ -305,3 +305,77 @@ describe('bounds and priority', () => {
     }
   });
 });
+
+describe('sprayer and seed suggestions', () => {
+  const baseDesks = {
+    sprayerHygiene: {
+      machines: [{ machineId: 'M-1', residueProductId: 'herbicide-grass' }],
+      notices: [
+        {
+          id: 'POLL-1',
+          fieldId: 'F-001',
+          apiaryId: 'A-1',
+          issuedYearIndex: 0,
+          issuedDay: 1,
+          ageDays: 40,
+          daysRemaining: 0,
+          expired: true,
+        },
+      ],
+    },
+    seed: {
+      lots: [
+        {
+          lotId: 'LOT-SEED-1',
+          productId: 'seed-corn',
+          savedSeed: true,
+          isolationMet: false,
+          isolationMeasuredM: 180,
+          isolationRequiredM: 200,
+        },
+      ],
+    },
+  };
+
+  test('cleans a dirty sprayer and renotifies an expired notice', () => {
+    const suggestions = buildSuggestions(
+      context({
+        tools: tools('manage_sprayer'),
+        desks: desks(baseDesks),
+      }),
+      20,
+    );
+    const residue = suggestions.find((entry) => entry.id === 'sprayer-residue');
+    expect(residue?.title).toBe('Clean the sprayer');
+    expect(residue?.detail).toContain('M-1');
+    expect(residue?.actionId).toBe('tool:manage_sprayer');
+    expect(
+      suggestions.find((entry) => entry.id === 'pollinator-notice-expired')
+        ?.title,
+    ).toBe('Renotify the apiary');
+  });
+
+  test('surfaces a saved-seed hold and a short isolation', () => {
+    const suggestions = buildSuggestions(
+      context({
+        tools: tools('relicense_seed', 'record_isolation'),
+        desks: desks(baseDesks),
+      }),
+      20,
+    );
+    expect(
+      suggestions.find((entry) => entry.id === 'saved-seed')?.actionId,
+    ).toBe('tool:relicense_seed');
+    const isolation = suggestions.find(
+      (entry) => entry.id === 'seed-isolation-short',
+    );
+    expect(isolation?.detail).toContain('180 m of 200 m');
+  });
+
+  test('does not offer a sprayer fix when the tool is unavailable', () => {
+    const suggestions = buildSuggestions(context({ desks: desks(baseDesks) }));
+    expect(suggestions.map((entry) => entry.id)).not.toContain(
+      'sprayer-residue',
+    );
+  });
+});

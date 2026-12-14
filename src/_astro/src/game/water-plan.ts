@@ -617,6 +617,32 @@ export function rightRenewal(
   return [...rows.values()];
 }
 
+export interface RightExpiryNotice {
+  readonly label: string;
+  readonly tone: 'expired' | 'due' | 'future';
+}
+
+/**
+ * Expiry wording for one right from its published expiry year and the session
+ * year. The engine keeps a right valid through its expiry year and stops it
+ * the year after, so the wording never claims a day count it does not have.
+ */
+export function rightExpiryNotice(
+  expiryYear: number | undefined,
+  yearIndex: number,
+): RightExpiryNotice | undefined {
+  if (expiryYear === undefined) return undefined;
+  if (expiryYear < yearIndex) return { label: 'expired', tone: 'expired' };
+  if (expiryYear === yearIndex) {
+    return { label: 'expires this year', tone: 'due' };
+  }
+  const years = expiryYear - yearIndex;
+  return {
+    label: `${years} year${years === 1 ? '' : 's'} left`,
+    tone: 'future',
+  };
+}
+
 export interface WinterisationChecklistRow {
   readonly id: string;
   readonly item: string;
@@ -979,7 +1005,9 @@ export function waterServiceView(
       ...(typeof service['nextRejectionReason'] === 'string'
         ? { nextRejectionReason: service['nextRejectionReason'] }
         : {}),
-      ...(pivotUniformity === undefined ? {} : { pivotUniformityPct: pivotUniformity }),
+      ...(pivotUniformity === undefined
+        ? {}
+        : { pivotUniformityPct: pivotUniformity }),
       ...(service['pivotClogged'] === true ? { pivotClogged: true } : {}),
       ...(droughtSeverity === undefined ? {} : { droughtSeverity }),
       ...(expiresYearIndex === undefined ? {} : { expiresYearIndex }),
@@ -1127,7 +1155,9 @@ export function irrigationPlanner(
       ...(service?.pivotUniformityPct === undefined
         ? {}
         : { pivotUniformityPct: service.pivotUniformityPct }),
-      ...(service?.sourceId === undefined ? {} : { sourceId: service.sourceId }),
+      ...(service?.sourceId === undefined
+        ? {}
+        : { sourceId: service.sourceId }),
       ...(service?.kind === undefined ? {} : { sourceKind: service.kind }),
       ...(service?.tariffCentsPerUnit === undefined
         ? {}
@@ -1281,9 +1311,7 @@ export function energySiteRows(
       fields['decommissionLiabilityCents'],
     );
     const conditionPct = numeric(structure?.['condition']);
-    const lastSettledKwhGenerated = numeric(
-      fields['lastSettledKwhGenerated'],
-    );
+    const lastSettledKwhGenerated = numeric(fields['lastSettledKwhGenerated']);
     return [
       {
         id: record.id,

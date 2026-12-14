@@ -145,3 +145,20 @@ Legend: yes = the mode exposes the task end to end; partial = something exists b
 - Legacy and live deadline dates have differed; the UI displays the live policy dates only (`insurance-engine.ts:271-282`).
 - Adjuster standing and fraud-fine handling are engine fairness rules; the UI can only report the outcome.
 - Dry-run support for insurance tools is a core capability gap (`registry.ts:218-230`).
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-11-finance-programs-land-and-competitors.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: certification/program matching, capacity ownership split, lien release card, typed readouts, position book, lender/tax cards.
+- **Still open** (this report's own Gaps):
+  - There is no policy card: the Policies table plus a drawer (`finance-desk.tsx:1314-1420`) does not give each crop a status, countdown and next action at a glance. - still open
+  - The three deadlines are not presented as a per-policy rail with three rows; the global deadline list mixes insurance with leases and filings (`evidence-lists.tsx:272-340`), and the sales-closing row has no enabling tool while the acreage row points at the FSA `file_acreage_report` tool (`observe-alerts.ts:626-641`), not at an insurance report. - still open
+  - The claim wizard's numbers are not engine numbers. Insurance is absent from `DRY_RUN_DOMAINS` (`registry.ts:218-230`), so the preview cannot run `report_crop_loss`; the wizard assembles an estimate from record fields (`insurance-plan.ts:154-232`) and then opens the raw form. - still open
+  - No exclusions view exists, so "what is covered, what is not" is unanswerable before a claim is denied. - still open
+  - The indemnity is a single estimate line (`finance-desk.tsx:444-451`); the formula's inputs are not shown. - still open
+  - Prevented planting is a generic action with a 55% factor hidden in the engine (`calibrated-finance.ts:146-208`); nothing explains the difference from a normal loss. - still open
+  - There is no adjuster timeline, no fraud-notice surface and no appeal panel; the appeal is a raw tool (`insurance.ts:948`). - still open
+  - Premium paid/unpaid state is not shown; only the due amount on the deadline row (`observe-alerts.ts:670-675`). - still open
+  - The flower crops have no RMA bushel policy (`insurance-engine.ts:44-49`), a scope fact the enroll form should state rather than refuse silently. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

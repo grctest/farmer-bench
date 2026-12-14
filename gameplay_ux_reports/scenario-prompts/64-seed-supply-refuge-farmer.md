@@ -137,3 +137,21 @@ Legend: yes = the requirement is fully available in that surface; partial = a na
 - Refuge percentage, stewardship audit and trait-license gates are engine authority.
 - Seed inventory consumption at work-order binding and NAV treatment are engine truth.
 - The UI cannot invent a future quote or a strike end date; if the engine does not publish them, the surface says so.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): flower stand/lot detail; workspace tabs; ~75 code sentences.
+- **Still open:**
+  - There is no Supply desk. `DeskViews` has no inputs slice (`protocol.ts:929-963`), so the seed economy is scattered across Crop, Market, Storage and generic action dialogs.
+  - No supply header: cash committed to deposits, bags incoming and days to planting are never shown together. `inputOrdersInTransitCents` and `scheduledInputOrders` exist (`input-market.ts:1560-1585`) but no component reads them.
+  - The market board is a flat product-price list (`market-desk.tsx:560-602`) with no macro component, supplier tier, stock band, shock badge with remaining days or ETA.
+  - The seed shelf merges lots by product id (`input-plan.ts:459-489`), summing quantities and keeping only the earliest expiry, so variety, lot identity, germ test date and trait license cannot be shown.
+  - No order basket: pending orders with ordered versus delivered, deposit and cancel are invisible until an order arrives or a record is opened.
+  - No refuge tracker, so the 20% requirement and the `REFUGE_REQUIRED` / `REFUGE_SHORTFALL` codes only appear as a raw order rejection.
+  - No stewardship card: saved seed, trait license state, germ tests and the relicense quote are buried in order-form options.
+  - No shock board with remaining days and an alternate path; a supplier strike is a generic market event.
+  - Deposits are never surfaced in the cash plan, so the 10% seed deposit (`input-market.ts:311-325`) is a surprise.
+  - No partial-fill labelling on an order row even though the engine fills partially.
+  - Glossary has no entries for refuge, stewardship, germ test, rationing or trait license.
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

@@ -130,3 +130,18 @@ Legend: yes = the requirement is met on that surface; partial = some evidence is
 - The canonical tick systems are the only authority that changes head counts (`advanced-reproduction.ts:455-470` resolves real parturitions).
 - State invariants that reject projected head counts are engine checks.
 - Any value the engine does not publish shows an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-16-testing-probes.md`.
+- **Delivered since the report:** proof receipt; envelope witness; call-id replay/conflict ledger; integrity "Try it" drawer with findings; provenance seal; honesty formatters. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - No projection surface exists: `projectHerdStructure` (`livestock-genetics.ts:390`) is only reachable indirectly through `replacementPressureView` (`livestock-genetics.ts:648-694`), and `replacementPressure` is published in the observation root (`observe-views.ts:846-849`) but read by no component.
+  - `matingRecommendations` (`registry-livestock-depth.ts:1005-1030`) is returned by `get_genetics` and `manage_livestock action:mating_plan` (`registry-livestock-depth.ts:243-263`) with no board that lets a player choose a sire and dam.
+  - The Breeding tab (`animals-desk.tsx:722-729`) shows `ReproTimeline` and `LifecycleRows` from herd fields; scheduled parturition records, embryo transfers and their outcomes are not listed.
+  - `HerdChoice` (`entity-choices.ts:83-95`) and the herd card carry no value fields, so "inventory" is a head count only.
+  - The `advisoryProjection` label (`observe.ts:817-821`) and the `genetics` record counts (`observe.ts:1305-1310`) are never displayed.
+  - No estimate-versus-settled visual language exists on the herd surfaces; `PreviewPanel` has an estimate chip (`game-flows.tsx:37-67`) but the herd page does not use it.
+  - There is no evidence badge component, so "source-verified" and "runtime-probed" cannot be shown.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

@@ -1,10 +1,12 @@
 import { describe, expect, test } from 'bun:test';
 import {
   dairyHerdRows,
+  dumpThresholdText,
   milkSaleGate,
   milkSummary,
   tankBand,
   tankBandLabel,
+  tankMarkText,
   withdrawalActive,
 } from '../src/game/dairy-plan.ts';
 
@@ -25,6 +27,47 @@ describe('tank band', () => {
     expect(tankBandLabel('cool')).toBe('Cool');
     expect(tankBandLabel('warm')).toBe('Warm');
     expect(tankBandLabel('critical')).toBe('Critical');
+  });
+});
+
+describe('engine tank marks', () => {
+  test('reads the target, safe max and full dump from the observation', () => {
+    const [row] = dairyHerdRows([
+      {
+        id: 'H-1',
+        speciesId: 'dairy_cow',
+        tankTempC: 5,
+        tankTargetC: 3,
+        tankSafeMaxC: 4,
+        tankFullDumpC: 9,
+      },
+    ]);
+    expect(row?.tankTargetC).toBe(3);
+    expect(row?.tankSafeMaxC).toBe(4);
+    expect(row?.tankFullDumpC).toBe(9);
+    expect(tankMarkText(row!)).toBe(
+      'Engine tank marks: target 3 °C · safe max 4 °C · full dump 9 °C.',
+    );
+    expect(dumpThresholdText(row!)).toBe(
+      'Dump starts above 4 °C; full dump at 9 °C.',
+    );
+  });
+
+  test('unpublished marks stay undefined and produce no text', () => {
+    const [row] = dairyHerdRows([{ id: 'H-2', speciesId: 'dairy_cow' }]);
+    expect(row?.tankTargetC).toBeUndefined();
+    expect(row?.tankSafeMaxC).toBeUndefined();
+    expect(row?.tankFullDumpC).toBeUndefined();
+    expect(tankMarkText(row!)).toBeUndefined();
+    expect(dumpThresholdText(row!)).toBeUndefined();
+  });
+
+  test('a partial mark line names only what the engine published', () => {
+    const [row] = dairyHerdRows([
+      { id: 'H-3', speciesId: 'dairy_cow', tankSafeMaxC: 4 },
+    ]);
+    expect(tankMarkText(row!)).toBe('Engine tank marks: safe max 4 °C.');
+    expect(dumpThresholdText(row!)).toBe('Dump starts above 4 °C.');
   });
 });
 
@@ -196,19 +239,21 @@ describe('milk summary', () => {
 });
 
 describe('parlour crew join', () => {
-  test('reads SCC, qualified crew and the next step by herd id', () => {
+  test('reads SCC, mastitis cases, qualified crew and the next step by herd id', () => {
     const rows = dairyHerdRows(
       [{ id: 'H-1', speciesId: 'dairy_cow' }],
       [
         {
           herdId: 'H-1',
           scc: 240_000,
+          mastitisCases: 3,
           qualifiedCrew: 2,
           enablingTool: 'sell_direct',
         },
       ],
     );
     expect(rows[0]?.scc).toBe(240_000);
+    expect(rows[0]?.mastitisCases).toBe(3);
     expect(rows[0]?.qualifiedCrew).toBe(2);
     expect(rows[0]?.nextStep).toBe('sell_direct');
   });
@@ -225,6 +270,78 @@ describe('parlour crew join', () => {
     const rows = dairyHerdRows([{ id: 'H-2', speciesId: 'dairy_cow' }], []);
     expect(rows[0]?.scc).toBeUndefined();
     expect(rows[0]?.nextStep).toBeUndefined();
+  });
+});
+
+describe('milk components and hold', () => {
+  test('reads fat, protein and the test day from the herd observation', () => {
+    const [row] = dairyHerdRows([
+      {
+        id: 'H-1',
+        speciesId: 'dairy_cow',
+        milk: {
+          fatPct: 3.9,
+          proteinPct: 3.2,
+          testedDay: 120,
+          testedYearIndex: 1,
+        },
+      },
+    ]);
+    expect(row?.milk).toEqual({
+      fatPct: 3.9,
+      proteinPct: 3.2,
+      testedYearIndex: 1,
+      testedDay: 120,
+    });
+  });
+
+  test('an untested herd has no milk readout, never zeroes', () => {
+    const [row] = dairyHerdRows([{ id: 'H-2', speciesId: 'dairy_cow' }]);
+    expect(row?.milk).toBeUndefined();
+  });
+
+  test('a clear hold is present and inactive, an absent hold is undefined', () => {
+    const [clear] = dairyHerdRows([
+      {
+        id: 'H-3',
+        speciesId: 'dairy_cow',
+        milkHold: {
+          active: false,
+          untilTick: null,
+          remainingTicks: 0,
+          daysRemaining: 0,
+        },
+      },
+    ]);
+    expect(clear?.milkHold).toEqual({
+      active: false,
+      untilTick: null,
+      remainingTicks: 0,
+      daysRemaining: 0,
+    });
+    const [absent] = dairyHerdRows([{ id: 'H-4', speciesId: 'dairy_cow' }]);
+    expect(absent?.milkHold).toBeUndefined();
+  });
+
+  test('an active hold blocks the milk sale gate with its days left', () => {
+    const [row] = dairyHerdRows([
+      {
+        id: 'H-5',
+        speciesId: 'dairy_cow',
+        milkHold: {
+          active: true,
+          untilTick: 480,
+          remainingTicks: 96,
+          daysRemaining: 4,
+        },
+      },
+    ]);
+    const hold = milkSaleGate(row!).blocks.find(
+      (block) => block.id === 'milk-hold',
+    );
+    expect(hold?.status).toBe('blocked');
+    expect(hold?.detail).toContain('4 day(s) left');
+    expect(hold?.daysRemaining).toBe(4);
   });
 });
 

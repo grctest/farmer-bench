@@ -138,3 +138,22 @@ Legend: yes = the mode has a working surface today; partial = reachable but miss
 - One authoritative call id per year is engine state; a shadow pay-now path would need to be removed in core.
 - Deferral must be a real engine action with a persisted count, or the UI can only show that it is unavailable.
 - Year-boundary settlement behaviour is engine-owned; the UI can only warn.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-11-finance-programs-land-and-competitors.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: certification/program matching, capacity ownership split, lien release card, typed readouts, position book, lender/tax cards.
+- **Still open** (this report's own Gaps):
+  - The `Capital call` figure in the Money desk is cumulative calls *paid* (`coop-system.ts:449`, `finance.ts:2241`), not the outstanding call, and the `Due day` field is usually `not reported` because the outstanding call is a scheduled item, not a record (`records.ts:20-33`). The panel can therefore look calm while a call is due. - still open
+  - No call card, no `Pay` or `Defer` buttons, and no explanation that the call is 10% of equity (`coop.ts:32`, `coop-system.ts:91-110`). - still open
+  - No three-way comparison: cash after pay, new due day after defer, equity/standing/debt after default are nowhere on screen, though the engine applies all three (`coop-system.ts:195-280`). - still open
+  - No deferral count or cap in the UI; the count only exists as `coop_call_deferrals:` funds keys (`coop.ts:44`, `coop.ts:209-215`). - still open
+  - Default exposure is computed (`coopDefaultExposure`, `coop-system.ts:311-330`) and returned by `get_upcoming_obligations` (`registry/finance.ts:1050-1063`) but never surfaced in Guided Farm. - still open
+  - The engine auto-defers a call when cash is short and emits a notice with raw cents (`coop-system.ts:355-390`); the notice text is not player-facing language and has no money formatting. - still open
+  - No year-boundary warning; a deferred call near day 365 moves silently (`coop-system.ts:360-370`). - still open
+  - The `capital call` calendar marker is a colour dot with no text (`game-ui.tsx:505-558`). - still open
+  - `explainCode` has no copy for `DEFERRAL_CAP_REACHED`, `COOP_CALL_DEFAULT`, `NO_OUTSTANDING_CALL`, `NO_DEFAULT` or `COOP_REJOIN_COOLDOWN` (`language.ts:47-57`). - still open
+  - The glossary explains `Patronage` (`glossary.ts:340-345`) but not `equity`, `write-down`, `deferral` or `standing band`. - still open
+  - Guided Farm quick actions cannot reach co-op tools: the catalog carries only `Deliver to the co-op` (`action-catalog.ts:783-788`), and `More tools` lists catalog actions only (`GameScreen.tsx:1066-1068`). - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

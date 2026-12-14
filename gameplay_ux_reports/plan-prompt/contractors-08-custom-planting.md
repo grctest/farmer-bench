@@ -126,3 +126,19 @@ Legend: yes = a dedicated, reachable surface; partial = only through a generic f
 - Stand establishment, emergence, population and depth quality are engine-owned; the UX shows their outcome and does not redesign them.
 - Whether a cold-soil planting is allowed with a yield penalty or fully blocked is a core rule; the UI adapts to either.
 - Seed genetics and variety catalogs are separate content systems; the picker reads what exists.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-10-people-and-contractors.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: crew readiness + worker cards, counterparty standing, contractor shelf/peak marker, consult reply card, delegation board.
+- **Still open** (this report's own Gaps):
+  - `contractor-booking-wizard.tsx:16-21`: no Planting service, so the guided path cannot reserve planting capacity at all. - still open
+  - `observation.ts:572-575`: the `plant` quote and its `nextAvailableWeek` are silently dropped even though the engine computes them. - still open
+  - `crop-desk.tsx:186-251`: the Plant button opens the form with a crop prefill but no booking link, no seed lot choice and no soil-temperature gate. - still open
+  - `action-catalog.ts:44-52`: `contractor_booking_id` is accepted by `plant_field` (`input-schema-fallbacks.ts:1391-1410`) but is not a visible input - it survives only in the Expert JSON editor (`action-dialog.tsx:200-210`). - still open
+  - `field-stand-card.tsx:156-266`: the stand card reports emergence after the fact; there is no immediate population-vs-target or seed-used report from the planting turn. - still open
+  - `plan-tray.tsx:35-118`: "book crew" and "plant field" are unrelated entries; no checklist shows seed on hand, soil temperature, plant field. - still open
+  - `suggestions.ts:97-341`: the only planting suggestion is "Plant a crop" for an empty field (`:127-140`); nothing mentions the crew, the window or the soil gate. - still open
+  - `glossary.ts:27-41`: `Stand` and `Emergence` exist, but the seed-unit and booking-versus-planting split is never taught. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

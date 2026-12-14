@@ -133,3 +133,24 @@ Legend: yes = the mode exposes the task end to end; partial = an action exists b
 - Wear, fuel, service and breakdown are engine mechanics.
 - Auction settlement and lien rules are server-side.
 - The catalog speed governing only switch travel (not field work) is a core detail the UI can only label honestly.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-08-equipment-fleet.md`):
+  - dealer browser/compare
+  - machine identity page
+  - calibration state
+- **Still open** (this report's own Gaps):
+  - The "step up" is already in the shed: the starting fleet includes a `row_crop_tractor_150` at 55% condition and 5,800 h (`equipment.json:1009-1014`; `scenario.ts:590`). The Shop never frames the choice as "replace the tired one" versus "add a second", so an upgrade pitch would misrepresent the farm. - still open
+  - No upgrade compare. The 75 vs 150 differences - 75/150 hp, 70/250 L tank, 7/14 L/h burn, $28,000/$70,000 new, 0/7-day lead - exist only in the catalog (`equipment.json:4-58`) and in `get_machinery_status` (`machinery.ts:655-840`). - _likely addressed - verify_ (wave: "dealer browser/compare")
+  - The seven-day lead is invisible before purchase because the dealer catalog is not in the client. It becomes visible only after an order, as `availableDay`/`daysLeft` in the dossier (`equipment-desk.tsx:492-505`). - _likely addressed - verify_ (wave: "dealer browser/compare")
+  - Order-time season warnings are server-side only: `latePlantingWindowVerdict` (`machinery.ts:519-560,911-926`) and `LEAD_TIME_EXCEEDS_HORIZON` (`machinery.ts:986-995`) refuse or explain after the player has filled a form, not in a planner before it. - still open
+  - The Guided `buy_machine` dialog has no fields: `equipmentId` is optional in the generated schema and optional inputs are hidden (`action-catalog.ts:1188-1266`), so the player cannot name a machine at all. - still open
+  - `MachineView` carries no `powerHp`, `tier` or catalog name (`protocol.ts:1015-1060`); the fleet reads `row_crop_tractor_150` (`observation.ts:890`) and the implement ceiling cannot be explained. - still open
+  - `implement_id` is free text and `attachmentId` has no entity options (`entity-options.ts:46-72`), so pairing a T2 implement is a catalog-id exercise. - still open
+  - There is no job preview in the work-order flow: fuel range, hours, wear multiplier and expected outcome are not presented before committing (`equipment-desk.tsx:866-899` is desk-only). - still open
+  - Breakdown has no readiness countdown, no primary repair action and no contractor fallback in the panel, despite `book_contractor` being available elsewhere. - still open
+  - Calibration is a table of ages without an overdue state or a consequence sentence (`equipment-desk.tsx:979-1039`). - _likely addressed - verify_ (wave: "calibration state")
+  - No hint, suggestion, achievement or tutorial covers machinery (`hints.ts:4-30`; `suggestions.ts:97-330`; `achievements.ts:45-100`; `tutorial.ts:82-120`). - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

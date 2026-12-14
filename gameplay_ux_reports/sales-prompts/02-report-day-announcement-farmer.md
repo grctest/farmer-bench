@@ -127,3 +127,18 @@ Legend: **yes** = the mode shows or can do it today; **partial** = reachable but
 - Whether rhythm is on by default in a raw run; the UI must reflect the real state rather than assume it.
 - The finance path that turns the changed close into cash or receivables when the player sells.
 - Catalog data for report days, affected products and volatility bands.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: in-progress.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`.
+- **Delivered since the report:** market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - The report day exists in the engine but not on the dashboard: `marketRhythmStatus` computes `nextReport.daysUntil` (`market-rhythm.ts:158`), yet `TurnContext` exposes only `marketReport.enabled` and `appliedReports`, and `MarketDesk` never reads them (`market-desk.tsx`).
+  - `InfoDesk` tries to build a report-day strip from `marketReport` numeric day keys (`info-desk.tsx:169`), but the projection has no day keys, so the calendar is empty unless some record happens to carry a report day.
+  - The step is invisible in the price chip: `advanceMarketRhythmNight` moves both `pricesCents` and `basePricesCents` (`market-rhythm.ts:221`), and the chip is `price - base` (`observation.ts:1069`), so the report cancels out of the day-over-day delta.
+  - There is no pre-report exposure join, no scenario math, no result card and no history table.
+  - `marketRhythmAlerts` are text-only and land in the Alerts tab (`journal-panel.tsx:346`); `buildSuggestions` has no report-aware suggestion, only a generic deadline nudge (`suggestions.ts:307`).
+  - `market-reports` opens the generic `ActionDialog` form; enable is one field among many, not one visible button.
+  - Nothing surfaces `nextReport` in Guided; the Manual `get_input_market` readout is the only place it appears (`tools/registry/markets.ts:2045`).
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

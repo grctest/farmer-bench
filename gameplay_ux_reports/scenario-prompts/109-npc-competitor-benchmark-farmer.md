@@ -140,3 +140,20 @@ Legend: yes = a dedicated, complete surface exists; partial = the capability exi
 - Elevator and contractor capacity rules are engine and catalog authority; the UI shows the same totals the booking gate uses.
 - Relative NAV and the official score are separate scoring outputs; the UI never merges them.
 - Whether NPC capacity contention actually binds is an engine behavior; the UI reports what the engine does and marks the rest advisory.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): unified sale-gate banner across livestock/milk/flower/grain; ~75 code sentences.
+- **Still open:**
+  - `DeskViews` has no competitor slice (`protocol.ts:931-962`), so the arena is invisible to every desk even though `get_competitors` returns competitors, `sharedCapacity`, `sharedMarketClearing`, `relativeNavRows` and per-service `contractorCapacity` (`advanced-systems.ts:2827-2915`).
+  - No rank card: relative NAV rows carry `deltaCents` and `ratio` (`competitor-plan.ts:110-114`) but no ordinal, no "of N", no basis date.
+  - No "scripted" badge or explainer: `CompetitorRow` carries kind, label, NAV, standing and band only (`competitor-plan.ts:40-47`), and `neighbours-desk.tsx:437-467` repeats them without provenance.
+  - No contention chip: the contractor wizard lists week capacity (`contractor-booking-wizard.tsx:197-236`) but never names who holds the rest, and the delivery form (`action-catalog.ts:466-480`) has no arena context at all.
+  - No route-around: tight-week tips (`neighbours-desk.tsx:595-613`) are prose; there is no outlet/day/contractor alternative list with cost and wait.
+  - The elevator queue (`market-depth.tsx:337-354`) and delivery queue (`settlement-desk.tsx:362-400`) show booked units and status but no holder, so a taken slot cannot be attributed.
+  - No competitor cards on the farmstead map; `farm-board.tsx:157-181` draws fields only.
+  - No arena warnings or suggestion cards; `suggestions.ts` has no competitor branch and `hints.ts` has no competitor hint.
+  - Arena empty-state copy does not explain that the arena starts with the season and shares capacity. - likely addressed - verify
+  - `npcContractorCapacityPct` is dead data in the UI (`protocol.ts:923`, `observation.ts:603-604`).
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

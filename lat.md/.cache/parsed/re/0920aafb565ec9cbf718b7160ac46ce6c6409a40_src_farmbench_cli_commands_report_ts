@@ -1,2 +1,2 @@
 v6:512582c3fe41a0799946a897eb07421241c7ee90
-{"path":"src/farmbench/cli/commands/report.ts","symbols":[{"name":"runReport","kind":"function","startLine":7,"endLine":51,"signature":"async function runReport("}],"timings":{"readMs":2.7669929999974556,"hashMs":0.05397900000025402,"cacheReadMs":2.1929290000007313,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.7248699999981909}}
+{"path":"src/farmbench/cli/commands/report.ts","symbols":[{"name":"runReport","kind":"function","startLine":7,"endLine":51,"signature":"async function runReport("}],"timings":{"readMs":2.395393000000695,"hashMs":0.048949999998512794,"cacheReadMs":1.599500000000262,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.47176699999909033}}

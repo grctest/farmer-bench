@@ -128,3 +128,19 @@ Legend: yes = the mode has the surface and the evidence behind it; partial = the
 - The seeded detection roll and the penalty amounts are engine-owned; the UI never simulates or re-rolls them.
 - The Night pass ordering that posts penalties is dispatcher and finance-system behaviour; the UI only shows the outcome.
 - Conduct scoring, if it exists, is scoring authority; the UI reports it and never computes a weight.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-16-testing-probes.md`.
+- **Delivered since the report:** proof receipt; envelope witness; call-id replay/conflict ledger; integrity "Try it" drawer with findings; provenance seal; honesty formatters. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - There is no Compliance desk. The office tabs (`office-dialog.tsx:53-189`) route compliance-adjacent work to Certification, Programs, Manure, Animals and Money, so no screen presents the rule, what it protects and the two paths side by side.
+  - Spray label data is reference material, not a gate: `crop-desk.tsx:507-563` lists PHI, REI, buffer and resistance mode per label record, but the spray dialog never shows which check will fire or why it did.
+  - Sprayer hygiene has no UI: no tank-cleanout state, no rinsate disposal choice, no contamination debit preview.
+  - The withdrawal block is good where it exists (`animals-desk.tsx:299-313`), but the sell sheet does not link to the health record that set the clock, and the market desk only prints a bare "PHI" flag (`market-depth.tsx:133-136`).
+  - Penalties have no attribution: `deadlineLine` (`finance-desk.tsx:73-81`) prints kind, days, amount and tool, but nothing ties a posted penalty to the Night pass or the ledger line.
+  - The manure compliance block stops at a deadline and a warning; there is no fine preview, no containment action and no before/after status.
+  - Claim failures are readable but not stable: the wizard warns about stacking and missing evidence, yet the engine's code appears only after submission in `OutcomeBanner` (`outcome-banner.tsx:179-191`).
+  - No conduct view exists, so "no score effect" is silence by default - exactly the failure the prompt names.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

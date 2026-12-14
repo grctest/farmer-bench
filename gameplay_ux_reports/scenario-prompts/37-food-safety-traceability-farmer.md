@@ -127,3 +127,19 @@ Legend: yes = directly supported by a player-facing surface; partial = the data 
 - Traceability matching, lot lineage and finished-good gates are engine authority.
 - Livestock sale gates, processor queues, inspection downgrades and settlement are engine/Night truth.
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): unified sale-gate banner across livestock/milk/flower/grain; herd-work slice; workspace tabs; ~75 code sentences.
+- **Still open:**
+  - No safety board: the herd list carries hints and a sale block (`animals-desk.tsx:773-810`) but no single view of countdowns, holds, quarantines, missing lineage and next enabling action across herds and lots. - likely addressed - verify
+  - The Health tab shows raw clock rows (`animals-desk.tsx:716-726`) without naming the treatment, product or day that caused each clock, so a student cannot connect cause to countdown.
+  - The treatment form is the generic action dialog; it has no vet-script field, no scope explanation (head versus herd) and no overdose-extension warning, though the engine models them.
+  - No lot passport for livestock or finished goods: `storageLotPassport` covers storage lots only (`lot-quality.ts:346-460`), and the saleable-lot quality list shows a provenance id without a lineage tree or inherited withdrawal.
+  - No ordered sale-gate panel. The Animals desk disables sale actions from `saleBlock` (`animals-desk.tsx:804`), but withdrawal, quarantine, standstill, movement certificate, traceability and buyer test are not shown in execution order with remedies. - likely addressed - verify
+  - Movement certificates and standstills have no surface at all, though `issueMovementCertificate` and `movementReport` exist (`livestock-movements.ts:253`, `:793`).
+  - No evidence drawer with a source chip (you or the machine); chain audits are a generic action and audit records are buried in records.
+  - The read-only status versus the buyer test is not explained, so "passes inspection" can be read as "will pass the buyer".
+  - No season reconciliation of rejected sales, fines, inventory removal and NAV.
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

@@ -132,3 +132,18 @@ Legend: yes = fully supported for that mode; partial = some support with a named
 - Whether a flower pollination seam exists beyond generic crop pollination is engine/catalog truth; the UI shows the nearest owner and an honest gap note.
 - Cooler capital, shelf life and NAV buckets for flower assets are catalog/engine truth.
 - If the engine cannot publish a per-night energy estimate, the dialog shows "cost posts at night" instead of a guess.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): flower stand/lot detail; workspace tabs; ~75 code sentences.
+- **Still open:**
+  - No Flower desk and no Structure card: protected acres, regime, indoor/outdoor temperature, humidity band, frost buffer and energy today are scattered across a generic field detail and a Manual tool.
+  - The climate dialog does not exist; a player cannot see `heat 18C, vents closed - 46 kWh` before setting it, and no running energy spend is shown.
+  - Transplant batches have no card: cells used, capacity, expiry and establishment bonus are engine data (`src/farmbench/engine/transplants.ts:69-193`) with no UI.
+  - Irrigation and fertigation show no "what this changes" factor delta; the charge appears only in the result or ledger.
+  - There is no pollination card; hive placement and the pollination band (`src/farmbench/engine/observe.ts:1132-1135`) are invisible, and the bloom-spray hive warning lives only in pest triage (`src/_astro/src/components/game/pest-triage-wizard.tsx:27,194-199`).
+  - Contract terms, delivery countdown and receivables have no flower-specific panel; the generic contract row does not state grade spec or readiness.
+  - No payback drawer exists, so the prompt's central honesty rule ("never claim payback without evidence") has nothing to render.
+  - No glossary entries for fertigation, pollination factor, standing or payback, and no flower codes in `language.ts` (`src/_astro/src/game/language.ts:3-40`).
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

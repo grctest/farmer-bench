@@ -142,3 +142,24 @@ Legend: yes = fully served; partial = some published data or a generic surface e
 - Standing computation, advice weighting and the hidden truth are engine-owned; the UI displays the band and weight and never derives either.
 - The reputation and price effects attached to standing are engine settlement; the UI shows them only where published.
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-04-information-integrity-interaction-validity.md`.
+- **Delivered since the report** (wave run, per the area plan): evidence drawer, release panel + `GET /release`, integrity and run-verify tabs (Boundaries/Records/Money), info workbench, scheduler fairness.
+- **Still open:**
+  - There is no advisor entity to shelve: an advisor is a source id, not a record, and the Information desk matches records by `/advice|consult|information/` (`info-desk.tsx:21-22`) while rendering raw source ids such as `neighbour_coffee` (`info-desk.tsx:677`, `info-network.ts:54-64`).
+  - `StandingChip` is inbox-only and sits behind a tab that defaults to "turns" (`journal-panel.tsx:48`) and lists at most ten entries (`journal-panel.tsx:324`); the turns tab shows the same details only as a raw definition list (`journal-panel.tsx:203-224`).
+  - The chip conflates three different standings: the farm's credit band (`advisories.ts:38-51`), a counterparty reputation band passed through as `standingBand` (`info-advice.ts:791-793`, `reputation.ts:99-106`), and an advisor track record that does not exist. Because `reputationBand` returns `good` and `watch` (`reputation.ts:101-104`), those pass the chip whitelist (`journal-panel.tsx:285-291`) and read as "standing good" with no indication of whose standing it is.
+  - The weight points the wrong way for a trust reading: `good` is 1, `watch` is 1.25 and `poor` is 1.5 (`advisories.ts:53-57`), so a chip can read "standing poor · weight ×1.5" - a worse band producing a stronger multiplier, because it is a caution weight, not a reliability weight (`advisories.ts:85-91`).
+  - The Information desk advice row is a read-only list item: it has source, topic, confidence, age, value, expiry and a conflict warning (`info-desk.tsx:675-713`), but no band, weight, advisor name or action.
+  - `adviceSummaries` keeps only id, source, topic, value, error band, expiry, age, confidence label and conflict (`info-desk.tsx:124-157`); `standingBand` and `appliedWeighting` are discarded even when present in the tool result.
+  - `AdviceSignalView` (`protocol.ts:754-766`) has no `standingBand`, `appliedWeighting`, `publishedFields` or `withheldFields`, so no component can show them from the typed contract.
+  - The Information desk projection does not publish standing either: its `projectedFields` list omits it (`observe.ts:3445-3456`) and the per-read mapping stops at confidence (`observe.ts:3490-3509`).
+  - No compare view, no decision trail and no advisor citation on a work order: the action dialog is generic (`action-catalog.ts:608-614`) and the trace keeps no results (`decision-trace-panel.tsx:158-161`).
+  - `outcomeToDate` exists per read (`observe.ts:3508`) but nothing consumes it, and there is no confirmed/contradicted control or band history to move.
+  - No withheld marker exists anywhere; the only honesty signal is the advisory basis label (`observe.ts:801-804`), which the player never sees.
+  - The glossary has no "standing" or "advisor" entry (none in `glossary.ts`), the closest shown concept is market reputation (`counterparty-panel.tsx:82-116`, `buyer-standing.ts`), and `hints.ts` has no advice hint.
+  - `get_standing` exists in the tool registry (`observe.ts:1413-1436`) but is not in the UI action catalog, so Manual cannot run it; only `get_market_standing` is listed (`action-catalog.ts:763-764`).
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

@@ -138,3 +138,20 @@ Legend: **yes** = a player-facing surface exists with the requirement's content;
 - Processor capacity, auction fees and lien rules are engine systems.
 - Settlement, NAV and ticket idempotency are engine postings; the UI displays and reconciles them.
 - The forced-liquidation valuation basis is engine scoring truth; the UI only labels it.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-01-consequence-chains.md`.
+- **Delivered since the report** (wave run, per the area plan): work-window strip with wrap-around, alert ranking/dedupe/critical floor, HUD deadline pin, herd care-due card.
+- **Still open:**
+  - No outlet matrix exists anywhere. `market-depth.tsx:252` `BuyerBoard` can render a per-buyer net comparison, but `market-desk.tsx:700` passes no `lot`, so `buyerComparison` (`lot-quality.ts:321`) never runs on the Market desk.
+  - Refusals are post-hoc. `language.ts:3` holds about thirty codes and `explainCode` (`language.ts:32`) falls back to de-underscored words for everything else; the elevator, haul and livestock gates publish many more codes than the map covers.
+  - `GrainSaleWizard` previews with `estimateSale` (`grain-sale-wizard.tsx:39`) and then hands off to the generic action form (`grain-sale-wizard.tsx:51`); the wizard never shows the per-line settlement that `SettlementTicketBoard` (`market-depth.tsx:397`) or `settlementPreview` (`settlement-preview.ts`) can render from real details.
+  - Stale quotes are not a state on lots: the quote day is a muted line inside "Quality detail" (`lot-quality.ts:228`) and confirm is never disabled because a quote aged.
+  - The distressed basis is invisible. `forcedLiquidationNav` and `navBasis` exist in the engine (`facade.ts:400`), but `FinanceView` (`protocol.ts:629`) carries only `navCents`, and the HUD prints "NAV $X" with no basis line (`view-model.ts:288`).
+  - There is no distressed dialog, no closing-window copy, no normal-versus-offered value, and no lien card tied to the blocked sale; the auction check in the Equipment desk lists dependent orders but not pledged assets.
+  - `desks.sales.auctions`, `culls` and `credentials` are `unknown` slices (`protocol.ts:808`), rendered as generic `EngineSlice` key/value lists (`market-depth.tsx:724`).
+  - Standing has no history: `buyerStanding` is a snapshot (`protocol.ts:724`) and `defaultMarkers`/`blacklistedBuyers` are plain strings (`market-depth.tsx:552`), with no ticket or event ids.
+  - The `settlementDetails` prop of `MarketingSignals` (`market-depth.tsx:470`) is never passed by `MarketDesk`, so the ticket board is dead code on that desk.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

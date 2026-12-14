@@ -42,7 +42,12 @@ import {
 import { buildStartingState } from '../../src/farmbench/engine/scenario.ts';
 import { guardianWalkReduction } from '../../src/farmbench/engine/species-husbandry.ts';
 import type { FarmState } from '../../src/farmbench/engine/state/types.ts';
-import { transplantWeatherFactor } from '../../src/farmbench/engine/transplants.ts';
+import {
+  TRANSPLANT_WINDOW_FORECAST_DAYS,
+  transplantEstablishmentPreview,
+  transplantNightForecast,
+  transplantWeatherFactor,
+} from '../../src/farmbench/engine/transplants.ts';
 import { complianceToolEntries } from '../../src/farmbench/tools/registry/compliance.ts';
 import { cropAnimalExpansionToolEntries } from '../../src/farmbench/tools/registry/crop-animal-expansion.ts';
 
@@ -294,6 +299,28 @@ describe('v6 weather-derived effects', () => {
     const factor = transplantWeatherFactor('v6-domain-night', 200);
     expect(factor).toBeGreaterThanOrEqual(0.9);
     expect(factor).toBeLessThanOrEqual(1);
+  });
+
+  test('the transplant window forecast reads one authority across a year boundary', () => {
+    const batch = { healthPct: 80 };
+    const nights = transplantNightForecast(batch, 'v6-domain-night', 0, 360, 6);
+    expect(nights).toHaveLength(7);
+    expect(nights[0]).toMatchObject({ dayOffset: 0, yearIndex: 0, day: 360 });
+    expect(nights[6]).toMatchObject({ dayOffset: 6, yearIndex: 1, day: 1 });
+    for (const night of nights) {
+      const direct = transplantEstablishmentPreview(
+        batch,
+        'v6-domain-night',
+        night.day,
+        night.yearIndex,
+      );
+      expect(night.nightMinC).toBe(direct.nightMinC);
+      expect(night.weatherFactor).toBe(direct.weatherFactor);
+      expect(night.effectiveFactor).toBeCloseTo(0.8 * direct.weatherFactor, 10);
+    }
+    expect(
+      transplantNightForecast(batch, 'v6-domain-night', 0, 10, 99),
+    ).toHaveLength(TRANSPLANT_WINDOW_FORECAST_DAYS + 1);
   });
 
   test('manure haul revenue is net of freight in one published readout', () => {

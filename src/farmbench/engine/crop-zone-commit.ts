@@ -1200,6 +1200,11 @@ export function applyZoneDECommit(
               ...(lot.storageQuality === undefined
                 ? {}
                 : { storageQuality: lot.storageQuality }),
+              fieldId: lot.fieldId,
+              zoneId: lot.zoneId,
+              ...(lot.cutNumber === undefined
+                ? {}
+                : { cutNumber: lot.cutNumber }),
               ...(lot.sproutDamagePct === undefined
                 ? {}
                 : { sproutDamagePct: lot.sproutDamagePct }),

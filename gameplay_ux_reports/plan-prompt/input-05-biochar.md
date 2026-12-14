@@ -141,3 +141,22 @@ Legend: yes = the mode exposes the task end to end; partial = something exists b
 - Whether biochar is a catalog SKU or an engine profile is a catalog decision (`soil_amendment.json:32-40`).
 - Lease compensation for soil improvements is not modelled; the UI only states that improvements attach to the field.
 - Persistence across the year boundary and the 730-day invariant are engine state (`soil-amendments.ts:173-209`).
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-07-inputs-water-and-sensors.md`):
+  - amendment profile drawer/picker
+- **Still open** (this report's own Gaps):
+  - The guided apply form is effectively empty: `apply_soil_amendment` has no required-argument group (`registry.ts:446-569`), so `amendmentId` never reaches `action.inputs`; it can only be typed into the Expert JSON editor (`action-dialog.tsx:200-210`) or Manual's full schema form. - _likely addressed - verify_ (wave: "amendment profile drawer/picker")
+  - When amendment records exist, the `amendmentId` select is fed from amendment record ids by `buildEntityOptions` (`entity-options.ts:70-97`) instead of the four catalog profiles - a student would see `AM-0-120-1` as a product name. - _likely addressed - verify_ (wave: "amendment profile drawer/picker")
+  - The shop has no amendment section, no per-acre price and no quantity field: `Order` prefills only `productId` (`shop-dialog.tsx:170-181`) and `order_input` is not given a quantity input by the guided form either. - _likely addressed - verify_ (wave: "amendment profile drawer/picker")
+  - `untilDay` is a day-of-year stamp capped at 730 (`soil-amendments.ts:301-307`), so the crop desk can print `until day 730` for a biochar applied on day 100 - impossible in a 365-day calendar - while the true end (`durationDays` + `untilYearIndex`) is ignored (`crop-desk.tsx:431-433`). - _likely addressed - verify_ (wave: "amendment profile drawer/picker")
+  - There is no two-season strip, no year-boundary marker, no remaining-days countdown, and no active-investment chip anywhere for amendments. - _likely addressed - verify_ (wave: "amendment profile drawer/picker")
+  - `amendmentSlots` aggregates amendment records across the whole farm, not per field (`input-plan.ts:354-404`), and no cap is projected, so the "N of 6 slots" meter can be wrong and is usually `not reported` (`crop-desk.tsx:404-410`). - _likely addressed - verify_ (wave: "amendment profile drawer/picker")
+  - The uptake factor and 1.20 cap are engine-only; the over-application penalty is charged silently. - still open
+  - The 30-day expiry alert is generic and offers the apply tool, not a `Renew` action with the product and field already chosen; `Lapse` does not exist. - still open
+  - Lease tenure never reaches the field decision: fields carry `parcelId` (`field-state.ts:33`) and leases carry `parcelId` (`land-state.ts:18`), but only the Land desk joins them. - still open
+  - No suggestion targets a long-term soil investment; the only amendment-adjacent suggestion comes from the expiry alert (`suggestions.ts:291-305`). - _likely addressed - verify_ (wave: "amendment profile drawer/picker")
+  - The AI cockpit shows tool names, not the amendment chosen, the slots expected or any multi-season reasoning. - _likely addressed - verify_ (wave: "amendment profile drawer/picker")
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

@@ -135,3 +135,22 @@ Legend: yes = the dashboard does this today; partial = some of it exists; no = n
 - Drying is an engine procedure with provisional capacity (`drying.ts:368-384`); there is no dryer machine id, and the prompt does not invent one.
 - Wet-holding clocks, heating, spoilage, grade decay, structure failure and settlement are engine models (`storage-logistics.ts:809-1311`); the UI displays them.
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-01-consequence-chains.md`.
+- **Delivered since the report** (wave run, per the area plan): work-window strip with wrap-around, alert ranking/dedupe/critical floor, HUD deadline pin, herd care-due card.
+- **Still open:**
+  - The dryer is an asset card, not a desk: `equipment-desk.tsx:1440-1486` shows throughput, fuel rate, condition and fuel available, and says the batch queue is not persisted, while `drying.ts` already has `startDryingBatch`/`progressDryingBatch`/`finishDryingBatch` (`:210-306`) and a `DryingBatchQueue` (`:67-106`).
+  - No preview of a drying batch: bushels in/out, shrink, fuel, fee and heat-damage risk are computed by `planDryerBatch` (`drying.ts:1097`) but never shown before commitment.
+  - Air temperature is projected (`DryerAssetView.airTemperatureC`, `protocol.ts:1005`) and never displayed; a student cannot see the 60 °C ceiling before a batch is heat-damaged.
+  - No aeration control: `manage_storage action=aerate` exists (`storage.ts:2340-2390`) with `AERATION_MAX_AIRFLOW_HOURS_PER_CALL` (`drying.ts:593`), but the Storage desk only lists it as a generic quick action.
+  - No bin-entry card: the tool and the safety gate exist (`operations.ts:633`, `drying.ts:1865`), but the desk shows no crust, oxygen, temperature or "entry not allowed" state.
+  - Structure cards omit projected fields: `prepFreshDaysRemaining`, `stormDamagePct`, `floodProtected` and `enablingTool` are in `StorageStructureView` (`protocol.ts:819-836`) but not rendered.
+  - No inspection calendar: day-160/day-210 due dates and overdue days have no home; the Equipment service queue (`equipment-desk.tsx:1568-1627`) is machine-shaped.
+  - Co-storage is invisible per lot: `StorageLotView` has no neighbour list, so the spread of spoilage from one lot to another cannot be seen before it happens.
+  - The risk table (`storage-desk.tsx:376-447`) is a flat list of every risky lot; there is no ordering by severity, no per-lot action, and no grouping by structure.
+  - Alerts are text only (`storage-desk.tsx:367-375`); the `enablingTool` on `StorageAlertView` (`protocol.ts:860-865`) is not offered as a button.
+  - The empty state covers only the lot passport ("No grain lots are in storage", `storage-desk.tsx:89`); there is no first-run guidance for building storage or buying a dryer.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

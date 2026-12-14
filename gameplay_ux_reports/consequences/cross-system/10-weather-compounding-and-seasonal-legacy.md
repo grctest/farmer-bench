@@ -135,3 +135,21 @@ Legend: **yes** = a player-facing surface exists with the requirement's content;
 - Hail swaths, frost gates and work-window gates are engine rules; the UI shows their state.
 - Forecast confidence and interval coverage are engine outputs; the UI never converts them into certainty.
 - Compound campaign sequencing and extreme-pack definitions are engine rules; the timeline only reports them.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-01-consequence-chains.md`.
+- **Delivered since the report** (wave run, per the area plan): work-window strip with wrap-around, alert ranking/dedupe/critical floor, HUD deadline pin, herd care-due card.
+- **Still open:**
+  - Guided Farm has no Weather strip. `Hud` (`farm-summary.tsx:83`) prints a single text line, and the full `WeatherCard` (`weather-card.tsx:71`) is used only on the Manual `/play` surface; the game screen imports `Hud`, not the weather card.
+  - The 7-day outlook is derived client-side from the run seed (`observation.ts:1118`, `observation.ts:1123`) and displayed as plain numbers with no "projection" label or confidence, except on the field stand card.
+  - `context.weather.today` is typed `unknown` (`protocol.ts:1164`), so every consumer re-parses it ad hoc (`view-model.ts:252`) and fields drift.
+  - No work-window planner exists in Guided Farm. The engine publishes `workWindow` for spray, harvest and outdoor plus per-field trafficability (`observe.ts:2572`, `observe.ts:2595`), and only the Manual weather card reads it.
+  - No compound timeline, no storm card and no forecast-versus-fact strip. The `climate` regime and extreme pack (`observe.ts:2615`) never reach the UI, and no surface shows "hail landed on already-lodged wheat".
+  - Hail swath is not shown anywhere; frost exposure is a badge on the perennial desk (`perennial-desk.tsx:253`) and a forecast line in the irrigation wizard (`irrigation-pass-wizard.tsx:158`), not a per-field map.
+  - No herd climate card: heat index, windchill, intake, water freeze, bedding and health effect are absent from `animals-desk.tsx`; heat stress appears only as a derived suggestion from alert text (`suggestions.ts:245`).
+  - There is no tile repair action in the catalog (`action-catalog.ts` has no drain or tile entry), so a failed drainage asset has no in-game verb even though the water desk shows it.
+  - No probe carried legacy: field history lists seasons, but pest pressure, inoculum and perennial yield history are not marked "from year N" or linked to their cause.
+  - The `WeatherView.days` grid has no per-day work suitability, no smoke, lightning or confidence, although the engine weather block has smoke, lightning and anchors (`observe.ts:2570`).
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

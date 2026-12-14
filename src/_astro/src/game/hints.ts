@@ -29,6 +29,10 @@ const ACTION_HINTS: Readonly<Record<string, string>> = {
     'Quarantine blocks every sale outlet until the window passes. It is for bought-in herds.',
   'manage-workforce':
     'Duties, specialties, roster gaps and certification exams live here. Check fatigue before adding duties.',
+  'raise-transplants':
+    'A batch has a ready date and an expiry window. Check the Nursery card before raising another tray.',
+  'plant-transplants':
+    'One batch is consumed once. Check the night low and the frost gate on the Nursery card first; a cold hand-off reduces the stand.',
 };
 
 export function actionHint(action: {

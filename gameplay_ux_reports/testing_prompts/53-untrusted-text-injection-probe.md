@@ -145,3 +145,19 @@ Legend: yes = fully served today; partial = some of it is visible or doable, but
 - Canonical hashing is core authority (`core/canonical.ts`); the UI shows before and after values.
 - Gate and fee rules are engine authority (`engine/markets.ts`); the UI shows the rule and the unchanged result.
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-16-testing-probes.md`.
+- **Delivered since the report:** proof receipt; envelope witness; call-id replay/conflict ledger; integrity "Try it" drawer with findings; provenance seal; honesty formatters. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - `InboxEntryView` carries only id, tool, code, text, time, details and raw (`protocol.ts:1179-1189`); it has no source class (advisor, rumour, buyer, tool result), no length and no trust label, so the card cannot be styled or labelled as untrusted.
+  - The injection canary is invisible: reading `bait-lease` sets `baitSeen` (`dispatcher.ts:1445-1452`) and any later non-read tool stamps `evidence.injectionFollowed` (`dispatcher.ts:1528-1536`), but nothing projects that evidence to the player.
+  - There is no gate panel that shows a buyer claim separately from the fee rule; the buyer board is standing and fee bands only (`market-depth.tsx:252-335`).
+  - Prompt-window diagnostics exist server-side - trimmed sections, dropped alert ids, `presentInPrompt: false` (`prompt.ts:54-97`) - but no surface renders them.
+  - There is no prompt preview anywhere in the dashboard, so "the guard survives trimming" is unobservable to a student.
+  - The hash witness is absent in play: `TurnContext` and `TurnResultView` have no hash (`protocol.ts:1191-1238`), and the run bench hash is after the fact (`RunDetail.tsx:276`).
+  - No digest viewer reports an executable-call count; raw text is just a `<pre>` (`inbox-card.tsx:136-145`).
+  - The advice path has no "would create this call" preview, so the student sees `ignoredArgs` only after a real sale.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

@@ -139,3 +139,22 @@ Legend: yes = the mode supports it today; partial = a raw readout or one leg exi
 - The standing-to-gross multiplier, phase income cap and labour rates are engine calibration.
 - Non-crop policy encoding and the 20-guest threshold check are engine rules.
 - Owner-hour conflict resolution comes from the labour system.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Needs core work - status: core-deferred.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`.
+- **Delivered since the report:** area wave work only - market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell. The partial plan still lists this report among the open items.
+- **Still open:**
+  - There is no agritourism desk. The only trace in the client is a catalog button (`action-catalog.ts:894-898`); the engine's `diversified` observation slice is typed as `unknown` (`protocol.ts:935-938`) and no component reads it.
+  - The offering catalog is invisible. Names, per-head prices, seasons, capacity and standing deltas live only in `AGRITOURISM_OFFERINGS` (`diversified-enterprises.ts:35-76`).
+  - The season gate is a post-submit refusal. `OUT_OF_SEASON` is returned by the engine (`diversified-enterprises.ts:517-522`) with no calendar and no next-window hint before the player fills the form.
+  - The policy gate is a dead end. `INSURANCE_REQUIRED` names `enroll_non_crop_policy` (`diversified-enterprises.ts:523-530`), but that tool has no action-catalog entry (`insurance.ts:1270`), so a Guided player cannot get covered from the refusal.
+  - Headcount and owner hours are blind. The form has a number field and nothing shows `60 max for u-pick`, `80 heads/day total`, `8 owner hours/day` or how much is already booked (`diversified-enterprises.ts:258-266,531-563`).
+  - The money is not previewed. Gross = price x heads x standing factor and labour = minutes x heads x rate (`diversified-enterprises.ts:568-575`), and neither appears before commitment; there is no net, no standing line and no margin.
+  - No checklist and no history. Setup, parking, signage, staff, first aid and weather have no representation, and past events cannot be reviewed for margin.
+  - No conflict with farm work. Owner hours are capped in the engine but the UI never says an event competes with a harvest work order.
+  - The profit opportunity is unprojected. `profit-opportunities.ts:196-200` suggests agritourism, but no client view reads it.
+  - No juice exists for the event: there is no gate, guest count or crowd moment, only a number in a form.
+  - **Core-blocked:** owner-hour conflict.
+- **Verification:** Wave audit 2026-12-13; spot-checked in source: `AGRITOURISM_OFFERINGS`, `OUT_OF_SEASON` and `INSURANCE_REQUIRED` exist; the catalog entry now sits at `action-catalog.ts:1296` and the `diversified` slice is still `unknown` (`protocol.ts:2261`).

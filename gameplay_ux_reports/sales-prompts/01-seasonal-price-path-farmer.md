@@ -132,3 +132,21 @@ Legend: **yes** = the mode shows or can do it today; **partial** = reachable but
 - Storage cost, shrink and spoilage models that feed the projector (`farmbench/engine/storage-logistics.ts`).
 - Catalog base prices and volatility; the board shows provenance (`priceProvenance`) instead of hard-coded numbers.
 - If the engine exposes no daily close for a commodity, the board must show "no price yet" rather than invent one.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: in-progress.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`.
+- **Delivered since the report:** market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - The card titled "Season position" contains no seasonal data: it is a day-over-day comparison plus a close-trend sentence (`market-desk.tsx:269`, `market-teach.ts:88`). Rename or fill it - the current label teaches the wrong model.
+  - The season ribbon, seasonal average line and pre-harvest/harvest shading do not exist, although realized closes already reach the client (`observation.ts:696`). With a seasonal factor on the wire, the ribbon and chart are pure frontend work.
+  - `StoreOrSellCard` never takes a lot, a quantity or N days, so it cannot answer "what if I store this lot?"; it answers "what does the futures curve imply?". `NOT_INCLUDED` is honest but leaves the player with no net dollars.
+  - `SaleableLots` hides days held and heating risk one disclosure down (`market-depth.tsx:101`), and no row carries a "best window" derived from a band.
+  - `estimateSale` collapses grade, moisture and standing into one haircut line (`sale-estimate.ts:19`), so the guided ticket cannot separate basis from fees from moisture.
+  - The guided wizard sells the whole lot (`grain-sale-wizard.tsx:50`); partial sales exist only if the underlying form exposes a quantity field, with no remainder preview.
+  - Alerts are read-only (`journal-panel.tsx:346`) and the catalog has no price-alert chore; `market-reports` (`action-catalog.ts:542`) is the only market-rhythm entry.
+  - The coach card has no data source; the seasonal factor is engine-only (`farmbench/engine/markets.ts:547`).
+  - Post-sale attribution stops at a cash delta (`feedback.ts:69`); nothing says which part was seasonal discount, basis or fees.
+  - The Input prices card reads the commodity close table, not the input market (`market-desk.tsx:119`), so it always renders "No fuel, seed, or fertilizer prices reported" even when input quotes exist.
+- **Verification:** Wave audit 2026-12-13; spot-checked in source: the Market desk position card and `market-teach.ts` exist; no seasonal band or ribbon surface was found in the desk.

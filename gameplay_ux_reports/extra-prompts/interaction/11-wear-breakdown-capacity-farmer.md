@@ -128,3 +128,20 @@ Partially supported - the Equipment desk already shows a Fleet list with conditi
 - Capacity counting of the serviceable fleet is engine-owned (`scheduler/capacity.ts`); the UI never recomputes slots.
 - Ledger posting for maintenance is the engine's authority; receipts mirror it.
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-04-information-integrity-interaction-validity.md`.
+- **Delivered since the report** (wave run, per the area plan): evidence drawer, release panel + `GET /release`, integrity and run-verify tabs (Boundaries/Records/Money), info workbench, scheduler fairness.
+- **Still open:**
+  - The Capacity card is missing entirely, so the player cannot see how many dispatch slots the fleet currently provides or why a grounded machine lowered the count.
+  - `machineryConditionRepairProjection` already computes per-machine condition, laid-up state, grounded state, downtime days and repair cash from the ledger (`machinery-system.ts:2825-2905`), but it is not exposed to the dashboard.
+  - Lay-up is invisible: no badge on a laid-up machine, no seasonal notice, no cost line, and no "does not apply this season" state.
+  - The repair quote is not tied to a ledger line or a posting, so the player cannot check that the quoted cost is what was charged.
+  - The repair card does not list the orders that will pause before the repair is confirmed; the resume list appears only after selecting the machine.
+  - Condition has no word label and no "what this means for work" sentence, so a 39% machine (grounded threshold) reads as just another gauge.
+  - The Fleet row omits engine hours and service state, which live only in the dossier after selection.
+  - Booking board calendar (`equipment-desk.tsx:1146-1192`; `machine-dossier.ts:847-900`) shows due days per machine, not the farm's slot ledger.
+  - Preventive service is taught by the repair bill, not by a pre-breakdown trigger chip.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

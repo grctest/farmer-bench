@@ -124,3 +124,19 @@ Legend: yes = the surface supports the requirement end to end; partial = some pr
 - The nurse-crop interaction model.
 - The small-grain disease and frost model.
 - Feed and food market pricing.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-06-crops-pests-and-perennials.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: field risk chips, crop-protection drawer, handling profile, planting preview, perennial hub fixes, weed screen, rotation timeline.
+- **Still open** (this report's own Gaps):
+  - The unit chain stops at one multiplication: the form suggests `seed_units` but never shows pounds, seeds or bags, and the 32 lb/bu seed weight is never named (`action-catalog.ts:1317-1365`). - still open
+  - Test weight is settled in the field explain block (`observe.ts:852-854`) yet appears in no lot, grade or price surface - the glossary defines it (`glossary.ts` `test-weight`) but the UI never uses it. - still open
+  - Frost exposure is missing at planting and as a field chip; only the generic sub-10 °C soil-temperature warning exists (`season-plan.ts:85-93`). - still open
+  - The nurse-crop card has no control behind it: the engine observation can carry a companion (`observe-views.ts:2841`), but the planting form cannot. - still open
+  - Bin mould risk is reduced to boolean badges in the crop desk (`crop-plan.ts:391-425`) even though the storage desk has richer holding data; there is no airflow action to act on the advice. - still open
+  - Harvest readiness is one generic 15% gate, so oats' 16% severe gate and test-weight shrink are invisible. - still open
+  - No feed/food channel comparison with grade requirements, and no rejection-with-fallback card. - still open
+  - No crop-specific empty state or teaching moment. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

@@ -142,3 +142,19 @@ Primary flow: Integrity → Fairness card → read the count → filter to unpin
 - The `FairnessModelEvidence` record shape and the set of knobs it pins are validity/engine authority (`gates.ts:44-64`).
 - Observation construction decides which knobs affect what a model sees; the UI displays that mapping rather than inferring it.
 - Fail-closed enforcement of a missing evidence section happens in the publication gate (`publish-gate.ts:47-127`); the UI displays the verdict and its reasons.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-04-information-integrity-interaction-validity.md`.
+- **Delivered since the report** (wave run, per the area plan): evidence drawer, release panel + `GET /release`, integrity and run-verify tabs (Boundaries/Records/Money), info workbench, scheduler fairness.
+- **Still open:**
+  - No fairness surface at all. The Integrity desk audits record links, NAV residual, duplicates, collateral, insurance and futures (`integrity-desk.tsx:190-273`); it has no fairness card, and "fairness" has zero matches in `src/_astro/src`.
+  - V1 never reaches the run report. `buildValiditySummary` emits five rows - manifest, archive, ranking, outcome, provenance (`validity-summary.ts:138-153`) - so the fairness gate's pass state and its evidence string (`gates.ts:739-742`) are invisible.
+  - Four knobs are visible but unlabelled as pinned: difficulty, observability level and perturbation profile in the manifest card (`RunDetail.tsx:261-270`), plus ruleset. Stance and inspection probability are missing there even though provenance knows them (`redact.ts:21-40`).
+  - Provenance values are flat key/values with no unit, no knob id, no observation field and no pinned/unpinned state (`evidence-card.tsx:100-109`).
+  - No coverage summary exists; nothing lists unpinned ids, so the "section exists so fairness is proven" misconception stands.
+  - No knob inventory mapping: the app cannot say which knob feeds which observation field because that mapping is engine-side.
+  - No probe, no denial banner, no advisory label, no evidence record viewer, no side-by-side record compare.
+  - The config screen exposes global stance, perturbation and observability (`redact.ts:42-63`), which can look like per-run pinning but is not.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

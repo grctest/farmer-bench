@@ -130,3 +130,20 @@ Legend: yes = the mode has the surface and the evidence behind it; partial = the
 - Night settlement ordering and once-only posting are dispatcher and finance-system behaviour; the UI shows the ticket.
 - Liquidation priority and debt discharge are FSA/engine settlement; the UI explains the outcome in plain words.
 - Any number the engine does not publish stays an honest unavailable state, never a UI guess.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-16-testing-probes.md`.
+- **Delivered since the report:** proof receipt; envelope witness; call-id replay/conflict ledger; integrity "Try it" drawer with findings; provenance seal; honesty formatters. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - No shortfall projection. The Money desk lists obligations by days (`finance-desk.tsx:220-224`) but never subtracts them from cash, so the wall is a list, not a wall.
+  - The lender desk exists in the projection and nowhere in the UI: `DeskViews.lender` (`protocol.ts:952`) is filled (`observation.ts:633`) and no component reads it.
+  - Credit actions are missing from the curated catalog: `action-catalog.ts` has Pledge collateral (`:931-937`) but no request-credit, draw, repay, emergency micro or release-lien entry, so Guided Farm cannot teach the lender loop at all.
+  - Covenant table is a ledger without a remedy: status and days left are shown, but not the trigger line in words, the remedy or the cost of breach.
+  - The lien is a badge, not a story: no row says which loan the lien secures or what release requires.
+  - Interest is not itemized: one debt total, no overdraft versus emergency split and no accrued-to-date running cost.
+  - Settlement shows a recap, not a Night ticket: no pass id, no ordered postings, no once-only evidence, no reconcile check.
+  - The terminal reason has no single home: the score gate says Outcome, the settlement tab implies insolvency, and the dispatcher refusal is a code; they are never compared.
+  - NAV has no basis label, so a forced-liquidation NAV could be read as a holding NAV - the classic trust failure this prompt names.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

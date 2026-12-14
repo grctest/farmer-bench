@@ -430,3 +430,25 @@ Notes: The bulletin is a generic advice read; lag, deadline and recommendation-v
   1. A dedicated service screen/card (quote strip, task hand-off, consult/procedure or contract inspector) instead of a generic `ActionDialog` form.
   2. A settlement/reconciliation view that compares crew or professional cost with the delivered outcome (grain, application, quality, indemnity).
   3. Standing-change (+2/-3) and capacity-multiplier explanation, including a cancellation consequence preview beyond the 25% penalty.
+
+## Progress (2026-12-13)
+
+- **Ledger:** no `LEDGER.json` entry for this path (walkthroughs are not in the ledger).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-10-people-and-contractors.md`): crew readiness + worker cards; counterparty standing; contractor shelf/peak marker; consult reply card; delegation board.
+- **Still open:**
+  - all 26 sub-reports remain open (26 in-progress); the walkthrough's own tables count 86 met, 164 partial and 11 unmet criteria.
+  - Reports verified: 26.
+  - Supported: 0. Every report has at least one unmet or partial UI criterion.
+  - Criterion results: 86 met, 164 partial, 11 unmet (261 criteria total).
+  - Most common missing surfaces:
+  - A dedicated service screen/card (quote strip, task hand-off, consult/procedure or contract inspector) instead of a generic `ActionDialog` form.
+  - A settlement/reconciliation view that compares crew or professional cost with the delivered outcome (grain, application, quality, indemnity).
+  - Standing-change (+2/-3) and capacity-multiplier explanation, including a cancellation consequence preview beyond the 25% penalty.
+  - Desk, wizard and preview/confirm loop are real; the quote curve, maturity display, settlement reconciliation and standing math are missing.
+  - Spraying is one of the four wizard services; the booking/application distinction and gate previews are not surfaced.
+  - The recorded-only engine contract is solid; the UI actively implies grain movement and has no reconciliation.
+  - Tiling has strong engine coverage but no quote/wizard surface; the waterlogging entry point and post-cancel standing are missing.
+  - Engine seams (recorded-only, penalty, capacity) are tested; the baling-specific quality and hand-off surfaces are not built.
+  - Delivery is complete; the crew-vs-delivery distinction and cost linkage are not surfaced.
+  - ...and 20 more per-report Notes lines in the walkthrough above.
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

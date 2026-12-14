@@ -134,3 +134,20 @@ Legend: yes = a dedicated, labeled player-facing surface; partial = the value is
 - Daily solar radiation and temperature come from the weather engine; the UI cannot manufacture a radiation value when the record lacks one.
 - Whether a light-sensitive crop can mature in-year, and whether a light-driven counterfactual exists, are engine and calibration questions; the UI reports what happened, not what might have.
 
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
+- **Delivered since the report:** regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - **No light card.** The Crop desk is a long scroll of catalog, guide, rotation, field conditions, pass planner, stand, performance, inputs, bins and records (`src/_astro/src/components/game/crop-desk.tsx:735-1343`); nothing groups day length, radiation, GDD and base temperature together.
+  - **Solar radiation is silently dropped.** `solarMj` is in the protocol type and in the field observation, but no rendered component reads it (`view-model.ts:252-280`; `weather-card.tsx:71-158`).
+  - **No gate reason.** A waiting stage is not explained anywhere, even though `photoperiodFactor` and `vernalizationFraction` are already in the observation (`observe-views.ts:2759-2767`).
+  - **No stage ladder.** The only stage sighting is a chip; there is no reached/current/projected/locked model, no bracketed projected date and no anthesis marker to share with the flowering report.
+  - **No planting preview.** The wizard lists soil temp, soil water and GDD only (`season-plan.ts:30-88`), so a sowing date cannot be explored before it is committed.
+  - **Vernalization is engine-rich and UI-poor.** `vernalizationReadout` is projected but unread (`observe-views.ts:3316-3319`), and the winter-wheat requirement is fixed engine data (`agronomy.ts:274-276`).
+  - **No crop compare.** Crop cards carry no base temperature, upper cutoff, photoperiod type or chilling requirement (`crop-desk.tsx:211-250`).
+  - **No recap pairing.** The recap never connects a planting window to its settled outcome (`season-recap.ts:295-303`).
+  - **No glossary support** for photoperiod, base temperature or upper cutoff; GDD and Vernalization exist (`src/_astro/src/game/glossary.ts:43,51`).
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

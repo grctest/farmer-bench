@@ -196,6 +196,9 @@ export function grainStorageView(state: FarmState): StorageObservation {
         ? {}
         : { grainTemperatureC: lot.grainTemperatureC }),
       ...(lot.grade === undefined ? {} : { grade: lot.grade }),
+      ...(lot.fieldId === undefined ? {} : { fieldId: lot.fieldId }),
+      ...(lot.zoneId === undefined ? {} : { zoneId: lot.zoneId }),
+      ...(lot.cutNumber === undefined ? {} : { cutNumber: lot.cutNumber }),
       ...(quality === undefined || !rootLot
         ? {}
         : {
@@ -252,8 +255,11 @@ export function grainStorageView(state: FarmState): StorageObservation {
         ? {
             flowerGrade: flower?.grade ?? lot.grade ?? null,
             vaseLifeDaysRemaining: flower?.remainingVaseLifeDays ?? null,
+            initialVaseLifeDays: flower?.initialVaseLifeDays ?? null,
             turgorPct: flower?.turgorPct ?? null,
             damagePct: flower?.damagePct ?? null,
+            stemLengthCm: flower?.stemLengthCm ?? null,
+            bloomCount: flower?.bloomCount ?? null,
             flowerUnit: FLOWER_SALE_UNIT,
             enablingTool:
               quality === undefined

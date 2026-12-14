@@ -288,4 +288,37 @@ describe('zone board rows', () => {
     } as unknown as TurnContext);
     expect(rows[0]?.weightSharePct).toBeUndefined();
   });
+
+  test('carries strip rows, cells and burn-adjusted nutrient quality', () => {
+    const rows = zoneRows({
+      fields: [
+        { id: 'F-001', acres: 100, zones: [{ id: 'Z-1', acres: 60 }] },
+      ],
+      spatial: {
+        fields: [
+          {
+            fieldId: 'F-001',
+            strips: [
+              {
+                zoneId: 'Z-1',
+                acres: 60,
+                sharePct: 60,
+                rows: 6,
+                cells: 60,
+                strips: [{ startRow: 0, startCol: 0, rows: 6, cols: 10 }],
+                neutral: false,
+              },
+            ],
+            nutrientQByZone: { 'Z-1': 0.72 },
+          },
+        ],
+      },
+    } as unknown as TurnContext);
+    expect(rows[0]).toMatchObject({
+      id: 'Z-1',
+      stripRows: 6,
+      stripCells: 60,
+      nutrientQuality: 0.72,
+    });
+  });
 });

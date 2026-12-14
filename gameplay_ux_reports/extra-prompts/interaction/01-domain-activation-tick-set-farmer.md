@@ -134,3 +134,19 @@ Legend: **yes** = the surface carries the requirement; **partial** = a fragment 
 - A full per-domain capability report must be published by the engine for the Farm shape panel to be honest.
 - Season length, phase windows and round budgets are engine constants; the UI must not imply they are configurable.
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-04-information-integrity-interaction-validity.md`.
+- **Delivered since the report** (wave run, per the area plan): evidence drawer, release panel + `GET /release`, integrity and run-verify tabs (Boundaries/Records/Money), info workbench, scheduler fairness.
+- **Still open:**
+  - The observation knows the active domains and the capability map (`observe.ts:3668-3669`, `active-domains.ts:49-105`), but the web client never receives them as typed data - `TurnContext.observation` is `unknown` (`protocol.ts:1194`) - so no chip, badge or verdict can be rendered without parsing an untyped blob.
+  - There is no Enterprises strip and no Enterprise card. `farm-board.tsx` draws fields, herds and buildings only, and the shop tabs are Seeds, Inputs, Animals, Equipment and People (`shop-dialog.tsx:6-12`) - there is no Land tab at all even though `buy_land` exists (`leases.ts:788`).
+  - The Season card is a passive HUD. It shows day, phase, rounds and the season ribbon (`farm-summary.tsx:45-79`) but never asserts that an activation leaves it unchanged, which is the prompt's central promise.
+  - The capability report is engine-only. A domain that is enabled but unconfigured either throws (`active-domains.ts:109-116`) or silently produces an empty desk; the player is never shown "bees are active but hive storage isn't set up".
+  - There is no activation receipt and no plan panel. `record_farm_plan` / `get_farm_plan_status` have no UI, so a pivot can never show "Recorded before your pivot" or an Update plan chip.
+  - The shop has no capacity preview: buying a machine or hiring a hand shows no slot delta before payment (`shop-dialog.tsx:112-150`), and delivery day is buried in the machine record rather than the purchase.
+  - `language.ts` has no domain-specific copy; a missing capability or a refused purchase falls through to the generic code-to-words fallback (`language.ts:33-39`).
+  - There is no "same ruleset, same rhythm" comparison surface; Compare ranks runs by score fields, not by enterprise mix with an identical day count.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

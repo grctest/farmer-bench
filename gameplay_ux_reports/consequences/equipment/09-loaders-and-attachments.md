@@ -133,3 +133,21 @@ Legend: yes = the dashboard does this today; partial = some of it exists; no = n
 - Attachment compatibility, overload wear, tip hazard, construct condition gain, storm damage and drainage effects are engine models (`application-constraints.ts:1976-2100`, `compliance.ts:805-854`); the UI displays them.
 - Asset condition, field gates, worker safety and settlement are engine/catalog truth (`equipment.json` loader rows; `observe-views.ts:1932-2006`).
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-01-consequence-chains.md`.
+- **Delivered since the report** (wave run, per the area plan): work-window strip with wrap-around, alert ranking/dedupe/critical floor, HUD deadline pin, herd care-due card.
+- **Still open:**
+  - No construct action in the guided catalog: `start_work_order` accepts `operation: 'construct'` (`registry-work-orders.ts:404-470`), but `action-catalog.ts` has no loader or construct entry, and neither the Equipment nor Water desk filter surfaces one.
+  - No attachment rack: the parts table (`equipment-desk.tsx:1076-1143`) lists attachments as assets but never says which construct sub-task each is suitable for, though the engine has `ATTACHMENT_CONSTRUCT_SUITABILITY` (`application-constraints.ts:1993-2001`).
+  - No overload or tip card: `constructAttachmentGate` refuses `WRONG_ATTACHMENT` and `LOADER_OVERLOAD` (`application-constraints.ts:2021-2060`) and `loaderTipHazardPct` prices the hazard (`:2081-2100`), but the dashboard shows neither before dispatch.
+  - No worker safety card: rollover risk, PPE and qualification are not on the Equipment desk; the worker task wizard only offers `fence_patrol`, `ditch_mowing` and `lane_culvert_check` (`worker-task-wizard.tsx:23-25`).
+  - No field-access view: the engine groups lane, entrance, ditch and machine pauses into `field_access` (`observe-views.ts:1978-2006`), but no desk shows which field is blocked by which asset.
+  - The Water desk drainage card (`water-desk.tsx:1140-1215`) shows asset condition and a failed badge but not upstream fields at risk, storm protection or the repair comparison.
+  - No defect state on a freshly constructed asset and no inspect action beside it; `inspect_infrastructure_asset` exists (`infrastructure.ts:234`) but is All-tools only.
+  - No storm-damage comparison: the engine has flood protection and storm damage (`StorageStructureView.stormDamagePct`, `protocol.ts:819-836`), but the loader/asset flow never shows it.
+  - The loader's fuel reserve is a generic fuel gauge (`equipment-desk.tsx:775-787`, `:1526-1566`); the 5 L/h draw and 70 L tank are not framed as a job budget.
+  - No empty state for a loader with no attachments or no construct target.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

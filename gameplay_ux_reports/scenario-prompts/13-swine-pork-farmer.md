@@ -140,3 +140,19 @@ Legend: yes = surfaced and usable; partial = exists but incomplete, buried or re
 - Pork, live pig, weaner and processor prices, grades and slots are catalog/engine truth.
 - The sale gate, standstills and movement certificates are engine rules; the UI surfaces the reason and the next valid action.
 - If the engine cannot produce a finished-good yield, the curing card shows an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): welfare breakdown; unified sale-gate banner across livestock/milk/flower/grain; herd-work slice; workspace tabs; ~75 code sentences.
+- **Still open:**
+  - `animals-desk.tsx` is species-agnostic: no pen grid, sow card, litter card, growth curve or processor slot exists for pigs.
+  - `entity-choices.ts:83-95` and `herd-plan.ts:35-45` keep only a fraction of `HerdObservation`, which already carries `avgWeightKg`, `nutrition`, `welfare`, `withdrawal`, `standstill`, `heatDanger`, `beddingDry`, `genetics` and `processorPickupRisk` (`observe.ts:1260-1350`).
+  - The ration dialog is the generic schema form; there is no four-component builder, no adequacy check, no bunk or heat readout and no expected-gain preview.
+  - `action-catalog.ts` has no weigh, farrow, colostrum, report-disease, standstill-status, processor-queue or welfare-band verb; `get_processor_queue` is a specialist row.
+  - `send_to_processing` is labelled "Send animals to processing" and books a weight-graded carcass receivable (`markets.ts:1390-1405`), while curing runs through `process_value_added_batch` (`value-added-processing.ts:111-116`); the dashboard does not teach the difference.
+  - The welfare action opens a raw tool form rather than a welfare report with factors, crowding and heat.
+  - No processor-slot card, even though the queue tool and slot capacity gates exist (`markets.ts:2058`, `registry-livestock-depth.ts:103-120`).
+  - No arrival-standstill card: a bought pen can look saleable when it is not.
+  - `suggestions.ts:97-341` has no swine source and `tutorial.ts` has no swine step.
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

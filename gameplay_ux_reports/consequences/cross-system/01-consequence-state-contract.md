@@ -135,3 +135,21 @@ Legend: yes = a dedicated surface exists today; partial = reachable through a ge
 - Settlement, NAV and idempotency keys are engine truth; the UI reconciles but never recomputes.
 - Grades, holds, withdrawal windows and buyer refusal codes come from the engine and catalog.
 - Evidence classes and run identity are audit metadata; the player UI shows basis (settled, estimate, not published) instead.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-01-consequence-chains.md`.
+- **Delivered since the report** (wave run, per the area plan): work-window strip with wrap-around, alert ranking/dedupe/critical floor, HUD deadline pin, herd care-due card.
+- **Still open:**
+  - `EntityRecordView` carries only `kind`, `id`, `label`, `detail`, `fields` and `links` (`protocol.ts:636-644`). There is no cause, severity, clock, basis, residual or settlement id, so the "one record" page cannot be assembled from the contract the player sees.
+  - Records are a lossy walk of farm state, not an event log: at most 800 records, 14 scalar fields and one record per `kind:id` (`sessions/records.ts:12-15,125,149-165,199-216`), with `ledger`, `events`, `notices`, `scheduled`, `memory` and `evidence` skipped (`17-30`). A consequence that lives in the ledger or an event cannot be opened from here.
+  - Basis is absent from every record field. The UI shows raw numbers with no chip saying settled, estimate or not published; only the season recap and settlement preview label estimates (`season-recap.tsx:12-40`; `settlement-preview.ts:14,177`).
+  - Alerts and deadlines are `unknown[]` (`protocol.ts:1197-1198`) and the Journal renders them as one line of text (`journal-panel.tsx:346-390`). Severity, `expectedWindow`, `nextOpenDay`, `enablingTool` and any advisory basis are dropped before the player sees them.
+  - Retry safety is engine-side: the code `ALREADY_SETTLED` exists (`tools/registry/finance.ts:934`; `advanced-systems.ts:625,1164,2152`) but the banner falls back to `explainCode`, and there is no way to open the original receipt or its record id.
+  - Recovery is a settlement-side aggregate (`settlement-plan.ts:301-323`) and a herd withdrawal clock (`herd-plan.ts:281-315`), but nothing ties a paid recovery to the record it healed, its once-only stamp or the residual damage it left.
+  - The AI cockpit is a log stream: timeline entries are keyword-filtered log lines (`AIScreen.tsx:182-192`), not structured calls with entity ids and rejected codes. The decision trace that does group calls by round exists only on `RunDetail` (`decision-trace-panel.tsx:163`; `RunDetail.tsx:553`).
+  - Cross-desk consistency is not guaranteed by construction: each desk re-reads the same truncated `records` array with its own regexes (`perennial-desk.tsx:107-109`; `neighbours-desk.tsx:27-29`), and the same entity can show different subsets on two desks.
+  - The carryover view is a bounded flattening of an untyped record into 40 rows (`carryover-plan.ts:162-213`) inside the Finance desk, not a year-boundary card that says what carried, what expired and what was re-issued.
+  - There is no honest unavailable state outside the season recap's `not reported` rows (`season-recap.ts:41-49`); a missing field simply disappears from the record table.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

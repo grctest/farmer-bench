@@ -1,25 +1,34 @@
 import { useState } from 'react';
 import { api } from '@/api/client';
 import type {
+  PromptBudgetTurnView,
+  PromptBudgetView,
+  RunIntegrityView,
   SessionDetail,
   TimelineView,
   TranscriptView,
+  TurnContext,
 } from '@/api/types.ts';
 import { ErrorState } from '@/components/common/states';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { complaintBreakPlan, complaintChainHops } from '@/game/chain-plan';
 import { type Resource, useResource } from '@/hooks/use-resource';
-import { shortTime } from '@/lib/format';
+import { money, shortTime } from '@/lib/format';
 import type { DeskProps } from './desk-types.ts';
 
-type HistoryTab = 'transcript' | 'timeline' | 'inbox';
+type HistoryTab =
+  'transcript' | 'prompt-budget' | 'timeline' | 'chains' | 'inbox' | 'rollback';
 
 const TABS: readonly { id: HistoryTab; label: string }[] = [
   { id: 'transcript', label: 'Transcript' },
+  { id: 'prompt-budget', label: 'Advisor view' },
   { id: 'timeline', label: 'Timeline' },
+  { id: 'chains', label: 'Chains' },
   { id: 'inbox', label: 'Inbox' },
+  { id: 'rollback', label: 'Rollback' },
 ];
 
 const PAGE_SIZE = 50;
@@ -225,6 +234,561 @@ function InboxPanel({ detail }: { detail: SessionDetail | undefined }) {
   );
 }
 
+/** Readable prompt size in thousands of characters. */
+function formatChars(value: number): string {
+  return value >= 1_000 ? `${(value / 1_000).toFixed(1)}k` : String(value);
+}
+
+/** Plain-language budget source from the recorded context source. */
+function budgetSourceLabel(budget: PromptBudgetView): string {
+  if (budget.source === 'explicit') return 'explicit budget';
+  if (budget.source.startsWith('model-context:')) return 'model-derived';
+  if (budget.source === 'default') return 'default window';
+  if (budget.source.startsWith('fallback:')) {
+    return `fallback window (${budget.source.slice('fallback:'.length)})`;
+  }
+  return budget.source;
+}
+
+function PromptBudgetRow({ turn }: { turn: PromptBudgetTurnView }) {
+  return (
+    <li className="border-b pb-2 text-sm last:border-b-0">
+      <div className="flex flex-wrap items-center gap-1.5">
+        <Badge variant="outline">
+          day {turn.day} · {turn.phase}
+        </Badge>
+        <Badge variant="outline">round {turn.round}</Badge>
+        <span className="text-xs tabular-nums text-muted-foreground">
+          {formatChars(turn.promptChars)}
+          {turn.maxPromptChars === undefined
+            ? ''
+            : ` of ${formatChars(turn.maxPromptChars)}`}{' '}
+          chars
+        </span>
+        {turn.truncated === true ? (
+          <Badge variant="destructive">cut to floor</Badge>
+        ) : null}
+      </div>
+      {turn.trimmedSections === undefined ? null : (
+        <p className="mt-1 text-xs text-muted-foreground">
+          Trimmed in order: {turn.trimmedSections.join(' → ')}
+        </p>
+      )}
+      <div className="mt-1 flex flex-wrap gap-1">
+        {turn.alertsDropped === undefined ? null : (
+          <Badge variant="outline">{turn.alertsDropped} alerts dropped</Badge>
+        )}
+        {turn.criticalAlertsDropped === undefined ? null : (
+          <Badge variant="outline">
+            {turn.criticalAlertsDropped} critical dropped
+          </Badge>
+        )}
+        {turn.collapsedRounds === undefined ? null : (
+          <Badge variant="outline">
+            {turn.collapsedRounds} rounds collapsed
+          </Badge>
+        )}
+        {(turn.droppedCriticalAlertIds ?? []).map((id) => (
+          <Badge key={`alert-${id}`} variant="outline">
+            alert {id}
+          </Badge>
+        ))}
+        {(turn.droppedDeadlineAlertIds ?? []).map((id) => (
+          <Badge key={`deadline-${id}`} variant="outline">
+            deadline {id}
+          </Badge>
+        ))}
+        {(turn.droppedCriticalEnablingTools ?? []).map((tool) => (
+          <Badge key={`tool-${tool}`} variant="outline">
+            tool {tool}
+          </Badge>
+        ))}
+      </div>
+    </li>
+  );
+}
+
+/**
+ * Delegate-the-Day budget review: what the advisor's window was, which trim
+ * steps ran, and what they dropped. Reads only recorded turn evidence.
+ */
+function PromptBudgetPanel({
+  budget,
+}: {
+  budget: PromptBudgetView | undefined;
+}) {
+  if (budget === undefined) {
+    return (
+      <Card size="sm">
+        <CardContent>
+          <p className="text-sm text-muted-foreground">
+            No provider turns recorded yet, so there is no advisor view to
+            review.
+          </p>
+        </CardContent>
+      </Card>
+    );
+  }
+  return (
+    <Card size="sm">
+      <CardContent className="space-y-3">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Badge variant="outline">budget: {budgetSourceLabel(budget)}</Badge>
+          {budget.budgetChars === undefined ? null : (
+            <Badge variant="outline">
+              {formatChars(budget.budgetChars)} chars usable
+            </Badge>
+          )}
+          {budget.contextTokens === null ? null : (
+            <Badge variant="outline">
+              {budget.contextTokens} context tokens
+            </Badge>
+          )}
+          <Badge variant={budget.degraded ? 'destructive' : 'secondary'}>
+            {budget.degraded
+              ? 'Fallback window - the advisor saw less than usual'
+              : 'Discovered window'}
+          </Badge>
+        </div>
+        <p className="text-xs text-muted-foreground">
+          Largest prompt {formatChars(budget.largestPromptChars)} chars over{' '}
+          {budget.totalTurns} recorded turns.
+        </p>
+        {budget.turns.length === 0 ? (
+          <p className="text-sm text-muted-foreground">
+            No prompt trimming recorded - every turn fit its window.
+          </p>
+        ) : (
+          <ul className="space-y-2">
+            {budget.turns.map((turn) => (
+              <PromptBudgetRow
+                key={`${turn.day}-${turn.phase}-${turn.round}`}
+                turn={turn}
+              />
+            ))}
+          </ul>
+        )}
+        {budget.truncatedTurns === 0 ? null : (
+          <p className="text-xs text-destructive">
+            {budget.truncatedTurns} turn(s) hit the usable floor and were cut
+            with an explicit marker.
+          </p>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+/** The seams a batch rollback would have to restore; none is published today. */
+export const ROLLBACK_SEAMS = [
+  'Identity',
+  'Round counter',
+  'Reflection counter',
+  'Failure counts',
+  'Locked calls',
+  'Idempotency envelopes',
+  'Transcript length',
+  'Grid',
+  'Store checkpoint',
+] as const;
+
+type RollbackSeam = (typeof ROLLBACK_SEAMS)[number];
+
+/**
+ * Evidence for one seam from the session and run views. A `current` value is
+ * live; no seam publishes a before and after pair, so no restore outcome is
+ * claimed.
+ */
+function seamEvidence(
+  seam: RollbackSeam,
+  evidence: {
+    readonly session: SessionDetail['session'] | undefined;
+    readonly snapshots: RunIntegrityView | undefined;
+    readonly guards: TurnContext['guards'];
+    readonly transcriptTotal: number | undefined;
+  },
+): string {
+  const locks = evidence.guards?.locks ?? [];
+  switch (seam) {
+    case 'Identity':
+      return evidence.session === undefined
+        ? 'not published'
+        : 'current run ref';
+    case 'Round counter':
+      return evidence.session === undefined
+        ? 'not published'
+        : `${evidence.session.roundsLeft} rounds left (current)`;
+    case 'Failure counts':
+      return evidence.guards === undefined
+        ? 'not published'
+        : `${locks.reduce((sum, lock) => sum + lock.failures, 0)} live`;
+    case 'Locked calls':
+      return evidence.guards === undefined
+        ? 'not published'
+        : `${locks.filter((lock) => lock.locked).length} live`;
+    case 'Transcript length':
+      return evidence.transcriptTotal === undefined
+        ? 'not published'
+        : `${evidence.transcriptTotal} entries (current)`;
+    case 'Store checkpoint':
+      return evidence.snapshots === undefined
+        ? 'not published'
+        : `snapshot ${evidence.snapshots.saveCursor.snapshotId} (current)`;
+    default:
+      return 'not published';
+  }
+}
+
+/** Committed snapshots newest first, with the latest marked and the branch source named. */
+function SnapshotDrawer({
+  snapshots,
+  practice,
+}: {
+  snapshots: Resource<RunIntegrityView> | undefined;
+  practice: boolean;
+}) {
+  const rows = snapshots?.data?.commitRows ?? [];
+  return (
+    <section aria-label="Committed snapshots" className="space-y-1">
+      <h4 className="text-xs font-medium">Snapshots</h4>
+      <ErrorState error={snapshots?.error} />
+      {snapshots === undefined ? (
+        <p className="text-xs text-muted-foreground">
+          Snapshot evidence is not loaded in this view.
+        </p>
+      ) : snapshots.loading ? (
+        <p className="text-xs text-muted-foreground">Loading snapshots…</p>
+      ) : snapshots.data === undefined ? (
+        <p className="text-xs text-muted-foreground">
+          No committed snapshots are published for this run yet.
+        </p>
+      ) : (
+        <>
+          {rows.length === 0 ? (
+            <p className="text-xs text-muted-foreground">
+              No committed snapshots yet.
+            </p>
+          ) : (
+            <ol className="space-y-1">
+              {rows.map((row, index) => (
+                <li
+                  key={`${row.seq}-${row.stateHash}`}
+                  className="flex flex-wrap items-baseline gap-1.5 rounded border px-2 py-1 text-xs"
+                >
+                  <Badge variant={index === 0 ? 'secondary' : 'outline'}>
+                    {index === 0 ? 'latest' : `#${row.seq}`}
+                  </Badge>
+                  <span className="tabular-nums">
+                    day {row.day} · {row.phase}
+                  </span>
+                  <span className="text-muted-foreground">tick {row.tick}</span>
+                  <span className="basis-full break-all font-mono text-[10px] text-muted-foreground">
+                    {row.stateHash}
+                  </span>
+                </li>
+              ))}
+            </ol>
+          )}
+          <p className="text-xs tabular-nums text-muted-foreground">
+            {snapshots.data.commitTotal > rows.length
+              ? `Newest ${rows.length} of ${snapshots.data.commitTotal} committed snapshots. `
+              : `${snapshots.data.commitTotal} committed snapshot(s). `}
+            Save cursor: snapshot {snapshots.data.saveCursor.snapshotId} ·
+            transcript {snapshots.data.saveCursor.transcriptId} · day log{' '}
+            {snapshots.data.saveCursor.dayLogId}.
+          </p>
+        </>
+      )}
+      <p className="text-xs text-muted-foreground">
+        {practice
+          ? 'Branch source: the latest committed snapshot. Branch current phase in the play header starts a new practice run from it.'
+          : 'Branching is a practice-run action; the play header offers Branch current phase only for practice runs.'}
+      </p>
+    </section>
+  );
+}
+
+/** Live failure counts and phase locks; a restore has no before and after pair here. */
+function GuardCounters({ guards }: { guards: TurnContext['guards'] }) {
+  const locks = guards?.locks ?? [];
+  if (locks.length === 0) {
+    return (
+      <p className="text-xs text-muted-foreground">
+        Strikes and locked calls: none recorded for this phase. The session view
+        publishes live counts only, so a restore cannot be checked for keeping
+        them.
+      </p>
+    );
+  }
+  const failures = locks.reduce((sum, lock) => sum + lock.failures, 0);
+  const locked = locks.filter((lock) => lock.locked).length;
+  return (
+    <div className="space-y-1">
+      <p className="text-xs tabular-nums text-muted-foreground">
+        {failures} identical failure(s) · {locked} locked call(s)
+      </p>
+      <ul className="space-y-1">
+        {locks.map((lock) => (
+          <li
+            key={lock.tool}
+            className="flex flex-wrap items-center gap-1.5 text-xs"
+          >
+            <span className="font-mono">{lock.tool}</span>
+            <Badge variant="outline">{lock.failures} failure(s)</Badge>
+            <Badge variant={lock.locked ? 'destructive' : 'outline'}>
+              {lock.locked ? 'locked' : 'open'}
+            </Badge>
+            <span className="text-muted-foreground">
+              clears in {lock.clearingPhase}
+            </span>
+          </li>
+        ))}
+      </ul>
+      <p className="text-xs text-muted-foreground">
+        Before and after across a restore: not published - the session view
+        carries the live counts only.
+      </p>
+    </div>
+  );
+}
+
+/**
+ * Rollback evidence for one session. It shows the snapshots and counters the
+ * run and session views publish, and marks every seam without a before and
+ * after value, never a restored badge for a seam that was not enumerated.
+ */
+export function RollbackPanel({
+  detail,
+  snapshots,
+  guards,
+  transcript,
+}: {
+  detail: SessionDetail | undefined;
+  snapshots?: Resource<RunIntegrityView>;
+  guards?: TurnContext['guards'];
+  transcript?: Resource<TranscriptView>;
+}) {
+  const session = detail?.session;
+  const transcriptTotal = transcript?.data?.total;
+  return (
+    <Card size="sm">
+      <CardContent className="space-y-3 text-sm">
+        <p className="text-xs text-muted-foreground">
+          What a failed batch would put back. Each human session is its own run
+          store, so two sessions are two farms rather than two writers on one
+          farm; a shared-farm batch rollback does not exist to show.
+        </p>
+        {session === undefined ? (
+          <p className="text-muted-foreground">Loading session…</p>
+        ) : (
+          <dl className="grid gap-x-4 gap-y-1 text-xs md:grid-cols-2">
+            <dt className="text-muted-foreground">Run</dt>
+            <dd className="break-all font-mono">{session.runRef}</dd>
+            <dt className="text-muted-foreground">Status</dt>
+            <dd>{session.status}</dd>
+            <dt className="text-muted-foreground">Day and phase</dt>
+            <dd>
+              {session.day} · {session.phase}
+            </dd>
+            <dt className="text-muted-foreground">Rounds left</dt>
+            <dd className="tabular-nums">{session.roundsLeft}</dd>
+            <dt className="text-muted-foreground">Cash</dt>
+            <dd className="tabular-nums">{money(session.cashCents)}</dd>
+            <dt className="text-muted-foreground">Debt</dt>
+            <dd className="tabular-nums">{money(session.debtCents)}</dd>
+            <dt className="text-muted-foreground">NAV</dt>
+            <dd className="tabular-nums">
+              {session.navCents === undefined
+                ? 'not published'
+                : money(session.navCents)}
+            </dd>
+            <dt className="text-muted-foreground">Practice</dt>
+            <dd>{session.practice ? 'yes' : 'no'}</dd>
+            <dt className="text-muted-foreground">Resumable</dt>
+            <dd>{session.resumable ? 'yes' : 'no'}</dd>
+            <dt className="text-muted-foreground">Ruleset</dt>
+            <dd>{session.rulesetId ?? 'not published'}</dd>
+            <dt className="text-muted-foreground">Catalog pin</dt>
+            <dd className="break-all font-mono">
+              {session.catalogHash ?? 'not published'}
+            </dd>
+          </dl>
+        )}
+        <SnapshotDrawer
+          snapshots={snapshots}
+          practice={session?.practice === true}
+        />
+        <section aria-label="Rollback seams" className="space-y-1">
+          <h4 className="text-xs font-medium">Seam checklist</h4>
+          <ul className="flex flex-wrap gap-1">
+            {ROLLBACK_SEAMS.map((seam) => (
+              <li key={seam}>
+                <Badge variant="outline">
+                  {seam}:{' '}
+                  {seamEvidence(seam, {
+                    session,
+                    snapshots: snapshots?.data,
+                    guards,
+                    transcriptTotal,
+                  })}
+                </Badge>
+              </li>
+            ))}
+          </ul>
+          <p className="text-xs text-muted-foreground">
+            Snapshots are written per phase, not per batch, and restore is used
+            only by resume and branch. Rows marked current are live values; no
+            seam publishes a before and after pair, so no seam outcome is
+            claimed.
+          </p>
+        </section>
+        <section aria-label="Monotonic counters" className="space-y-1">
+          <h4 className="text-xs font-medium">Monotonic counters</h4>
+          <GuardCounters guards={guards} />
+        </section>
+        <section aria-label="Rollback result" className="space-y-1">
+          <h4 className="text-xs font-medium">Rollback result and diff</h4>
+          <p className="text-xs text-muted-foreground">
+            {transcriptTotal === undefined
+              ? 'Current transcript length: not published.'
+              : `Current transcript length: ${transcriptTotal} entries.`}{' '}
+            A failed batch leaves no rollback finding, and the transcript limit
+            and a second transcript point are not published, so lost or
+            duplicated lines cannot be diffed.
+          </p>
+        </section>
+      </CardContent>
+    </Card>
+  );
+}
+
+function ChainRow({ label, value }: { label: string; value: string }) {
+  return (
+    <p className="flex flex-wrap items-baseline gap-1.5">
+      <span className="text-muted-foreground">{label}:</span>
+      <span className="break-all font-mono">{value}</span>
+    </p>
+  );
+}
+
+/**
+ * Chain map over the persisted community complaint chain. Hop rows come from
+ * the notice ids the engine recorded; the inspector and break card mark a
+ * value the slice does not publish instead of reconstructing it.
+ */
+function ChainMapPanel({ community }: { community: unknown }) {
+  const hops = complaintChainHops(community);
+  const [picked, setPicked] = useState<string | undefined>();
+  const hop = hops.find((entry) => entry.carrierId === picked);
+  const plan =
+    hop === undefined ? undefined : complaintBreakPlan(hops, hop.carrierId);
+  return (
+    <div className="space-y-3">
+      <Card size="sm">
+        <CardContent className="space-y-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <h3 className="text-sm font-semibold">Chain map</h3>
+            <Badge variant="outline">{hops.length} hop(s)</Badge>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            One row per persisted complaint notice. A hop is drawn only from an
+            id the engine recorded; two failures on the same day are never
+            merged into one arrow.
+          </p>
+          {hops.length === 0 ? (
+            <p className="rounded border p-3 text-sm text-muted-foreground">
+              No chain yet. It appears when a local failure reaches a second
+              entity.
+            </p>
+          ) : (
+            <ol className="space-y-1">
+              {hops.map((entry) => {
+                const selected = entry.carrierId === hop?.carrierId;
+                return (
+                  <li key={entry.carrierId}>
+                    <button
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() => setPicked(entry.carrierId)}
+                      className={`flex w-full flex-wrap items-baseline gap-1.5 rounded border px-2 py-1 text-left text-xs hover:bg-muted ${
+                        selected ? 'border-foreground bg-muted' : ''
+                      }`}
+                    >
+                      <span className="font-mono">
+                        {entry.from} → {entry.to}
+                      </span>
+                      <span className="text-muted-foreground">
+                        cause {entry.cause}
+                      </span>
+                      <span className="text-[10px] text-muted-foreground">
+                        day {entry.day} · year {entry.yearIndex}
+                      </span>
+                      <span className="basis-full break-all font-mono text-[10px] text-muted-foreground">
+                        {entry.carrierId}
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ol>
+          )}
+        </CardContent>
+      </Card>
+
+      {hop === undefined || plan === undefined ? (
+        <p className="text-[11px] text-muted-foreground">
+          Pick a hop to inspect its carrier, reader and break.
+        </p>
+      ) : (
+        <div className="grid gap-3 md:grid-cols-2">
+          <Card size="sm">
+            <CardContent className="space-y-1 text-xs">
+              <h3 className="text-xs font-semibold">Hop inspector</h3>
+              <ChainRow label="Carrier id" value={hop.carrierId} />
+              <ChainRow label="Carrier" value={hop.code} />
+              <ChainRow label="Reader" value={hop.to} />
+              <ChainRow label="Cause" value={hop.cause} />
+              <ChainRow
+                label="First day"
+                value={`day ${hop.day} · year ${hop.yearIndex}`}
+              />
+              <ChainRow
+                label="Standing delta"
+                value={String(hop.standingDelta)}
+              />
+              <p className="text-muted-foreground">
+                Severity: not reported for a complaint hop.
+              </p>
+            </CardContent>
+          </Card>
+
+          <Card size="sm">
+            <CardContent className="space-y-1 text-xs">
+              <h3 className="text-xs font-semibold">Break card</h3>
+              <p className="text-muted-foreground">
+                No paid break action or quote is published for a filed
+                complaint; the standing debit is already settled.
+              </p>
+              <ChainRow label="Stops" value={plan.stoppedHopIds.join(', ')} />
+              <ChainRow
+                label="Keeps running"
+                value={
+                  plan.continuingHopIds.length === 0
+                    ? 'no other hop published'
+                    : plan.continuingHopIds.join(', ')
+                }
+              />
+              <p className="text-muted-foreground">
+                Residual damage: not published.
+              </p>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function HistoryDesk({ context, detail }: DeskProps) {
   const runRef = context.session.runRef;
   const [tab, setTab] = useState<HistoryTab>('transcript');
@@ -236,6 +800,10 @@ export function HistoryDesk({ context, detail }: DeskProps) {
   );
   const timeline = useResource<TimelineView>(
     () => api.getTimeline(runRef),
+    [runRef],
+  );
+  const integrity = useResource<RunIntegrityView>(
+    () => api.getRunIntegrity(runRef),
     [runRef],
   );
   const summaryHref = `/runs?run=${encodeURIComponent(runRef)}&tab=summary`;
@@ -301,10 +869,21 @@ export function HistoryDesk({ context, detail }: DeskProps) {
             query={query}
             onQuery={setQuery}
           />
+        ) : tab === 'prompt-budget' ? (
+          <PromptBudgetPanel budget={transcript.data?.promptBudget} />
         ) : tab === 'timeline' ? (
           <TimelinePanel timeline={timeline} />
-        ) : (
+        ) : tab === 'chains' ? (
+          <ChainMapPanel community={context.desks?.community?.standing} />
+        ) : tab === 'inbox' ? (
           <InboxPanel detail={detail} />
+        ) : (
+          <RollbackPanel
+            detail={detail}
+            snapshots={integrity}
+            guards={context.guards}
+            transcript={transcript}
+          />
         )}
       </div>
     </section>

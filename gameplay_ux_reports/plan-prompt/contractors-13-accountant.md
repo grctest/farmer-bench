@@ -132,3 +132,20 @@ Primary flow: deadline card -> engage -> wait five days -> read the report -> co
 - The full tax code, depreciation rules, lender credit mechanics and how strongly the accountant's accuracy draw degrades a filing are engine-owned (`consultation.ts:527`); the UX translates the outcome, not the code.
 - Whether a projection is required versus optional for the lender package is a core credit rule (`finance-credit.ts:599`); the UI reflects it.
 - A named accounting firm identity and portrait would be catalog content, not gameplay logic.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-10-people-and-contractors.md`):
+  - consult reply card
+- **Still open** (this report's own Gaps):
+  - `Guided Farm`: no Finance -> Professionals entry and no tax desk. The accountant is a specialist line (`action-catalog.ts:1250`) whose records land in `InfoDesk`, while `FinanceDesk` filters only `FINANCE_KIND` (`finance-desk.tsx:41`), which does not match `consultation`, so the engagement is absent from the finance surface entirely. - _likely addressed - verify_ (wave: "consult reply card")
+  - No engagement tracker: the five-day lag is only visible as an arrival day in a generic record, with no "requested -> 1 of 5 -> ready" progress, no locked fee line and no reply-day calendar. - still open
+  - `set_tax_election` is a raw form over `assetClass`, `expensingLimitCents` and `assetCostCents` (`finance-tax.ts:106`), with no plain-language §179 / bonus / MACRS cards, no immediate-versus-future deduction comparison and no dollar tax effect. - still open
+  - `file_tax_return` (`finance-tax.ts:161`) is a form with no filing-window countdown, no "already filed" state and no summary of what will be filed. - still open
+  - `file_lender_package` (`finance-credit.ts:599`) demands a verified projection artifact id and rejects a name-only projection, but the UI offers no place to see, copy or attach that artifact; the record's `documentKey` is buried in flattened generic fields. - still open
+  - No projection document view: the cash-flow report generated at reply time (`consultation.ts:578`) cannot be inspected as a chart or table, stamped, or marked stale. - _likely addressed - verify_ (wave: "consult reply card")
+  - No lender package checklist row (pending / ready / attached / stale), so the player cannot see what the package still lacks. - still open
+  - Duplicate dedupe exists in the engine (`consultation.ts:356`) but the composer neither warns about a pending engagement nor passes a `requestKey`, so a student can re-submit and hit an unexplained `DUPLICATE_CONSULT`. - _likely addressed - verify_ (wave: "consult reply card")
+  - `AIScreen`: no decision line explaining the timing math (reply day versus day 30); the trace lists `manage_consultation` and `file_lender_package` as tool names. - _likely addressed - verify_ (wave: "consult reply card")
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

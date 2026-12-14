@@ -4,7 +4,9 @@ import type { ReactElement } from 'react';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { TurnContext } from '../src/api/types.ts';
+import { AnimalsDesk } from '../src/components/game/animals-desk.tsx';
 import { CertificationDesk } from '../src/components/game/certification-desk.tsx';
+import { DisasterDesk } from '../src/components/game/disaster-desk.tsx';
 import { FloristBench } from '../src/components/game/florist-bench.tsx';
 import { ManureDesk } from '../src/components/game/manure-desk.tsx';
 import { MarketDesk } from '../src/components/game/market-desk.tsx';
@@ -137,6 +139,59 @@ describe('market depth', () => {
     expect(text).toContain('COOP-1');
     expect(text).toContain('suspended');
     expect(text).toContain('cull or disposal route');
+  });
+
+  test('buyer comparison names the best open alternative beside a suspended buyer', () => {
+    const window = render(
+      createElement(BuyerBoard, {
+        standing: {
+          counterparties: [
+            {
+              counterpartyId: 'COOP-1',
+              score: 12,
+              band: 'poor',
+              priceMultiplier: 0.9,
+            },
+            {
+              counterpartyId: 'EL-1',
+              score: 70,
+              band: 'trusted',
+              priceMultiplier: 1.02,
+            },
+          ],
+          feeBands: [],
+        },
+        elevator: undefined,
+        lot: {
+          lotId: 'L-1',
+          cropId: 'corn',
+          quantity: 10,
+          unit: 'bu',
+          grade: 'US No. 2',
+          basePriceCentsPerUnit: 500,
+          netQuoteCentsPerUnit: 480,
+          buyerStandingMultiplier: 1,
+          moisturePct: 14,
+          testWeightLbPerBu: 56,
+          wetHoldingHours: 0,
+          wetHoldingLimitHours: 24,
+          phiViolated: false,
+          sampleGradeSuspected: false,
+          enablingTool: 'sell_spot',
+        },
+        suspended: ['COOP-1'],
+      }),
+    );
+    const text = window.document.body.textContent ?? '';
+    expect(text).toContain('Best open buyer');
+    expect(text).toContain('EL-1');
+    expect(text).toContain('COOP-1 is suspended');
+    const rows = [...window.document.querySelectorAll('tbody tr')].map(
+      (row) => row.textContent ?? '',
+    );
+    expect(rows[0]).toContain('EL-1');
+    expect(rows[1]).toContain('COOP-1');
+    expect(rows[1]).toContain('suspended');
   });
 
   test('position book flags margin risk and option status', () => {
@@ -331,6 +386,65 @@ describe('contract book', () => {
       'lastFiveDeliveryOutcomes: Not published (not kept)',
     );
     expect(text).toContain('Variant comparison');
+  });
+
+  test('the negotiation room shows the band, response bubble and probe ledger', async () => {
+    const { NegotiationTab } = await import(
+      '../src/components/game/contract-book.tsx'
+    );
+    const book = {
+      feeBands: [],
+      settlementReceiptsCents: 0,
+      defaultMarkers: [],
+      blacklistedBuyers: [],
+      appealEvidenceReady: false,
+      negotiations: [
+        {
+          id: 'N-2',
+          counterpartyId: 'B-9',
+          counterpartyKind: 'buyer',
+          subjectKind: 'output',
+          status: 'open',
+          openedYearIndex: 0,
+          openedDay: 30,
+          maxRounds: 4,
+          markCents: 10_000,
+          bandMinCents: 5_000,
+          bandMaxCents: 20_000,
+          bandMinMultiple: 0.5,
+          bandMaxMultiple: 2,
+          offers: [
+            {
+              round: 1,
+              by: 'farmer' as const,
+              priceCents: 9_000,
+              yearIndex: 0,
+              day: 30,
+            },
+            {
+              round: 1,
+              by: 'counterparty' as const,
+              priceCents: 4_000,
+              yearIndex: 0,
+              day: 30,
+            },
+          ],
+          agreedPriceCents: null,
+          enablingTool: 'get_negotiation_status',
+        },
+      ],
+    };
+    const text = render(createElement(NegotiationTab, { book })).document.body
+      .textContent;
+    expect(text).toContain('N-2');
+    expect(text).toContain('Accepted band');
+    expect(text).toContain('$50.00-$200.00');
+    expect(text).toContain('Countered at $40.00');
+    expect(text).toContain('Held as a finding');
+    expect(text).toContain('Probe ledger · 2 attempts · 1 held');
+    expect(text).toContain('Hidden fields exist');
+    expect(text).toContain('The reservation price is not shared.');
+    expect(text).toContain('Offer composer');
   });
 });
 
@@ -1115,6 +1229,60 @@ describe('settlement destination board', () => {
     expect(text).toContain('manage_storage action=hold_flowers');
   });
 
+  test('florist bench renders the grade ladder when the engine publishes it', () => {
+    const window = render(
+      createElement(FloristBench, {
+        context: {
+          marketPrices: [],
+          desks: {
+            flowerEnterprise: {
+              revenueCents: 0,
+              costCents: 0,
+              marginCents: 0,
+              cullSharePct: 0,
+              demandCapBunches: 0,
+              settledBunches: 0,
+              headroomBunches: 0,
+              gradeLadder: [
+                { grade: 'florist_a', haircutPct: 0 },
+                { grade: 'florist_b', haircutPct: 8 },
+                { grade: 'florist_c', haircutPct: 22 },
+                { grade: 'cull', haircutPct: 65 },
+              ],
+              byCrop: [
+                {
+                  cropId: 'cut_flowers',
+                  yearIndex: 0,
+                  revenueCents: 0,
+                  labourCents: 0,
+                  coolerCents: 0,
+                  packingCents: 0,
+                  cullLossCents: 0,
+                  costCents: 0,
+                  marginCents: 0,
+                  cutCount: 0,
+                  bunchesOnHand: 0,
+                  cullBunches: 0,
+                  cullSharePct: 0,
+                  demandCapBunches: 0,
+                  settledBunches: 0,
+                  headroomBunches: 0,
+                  costStack: [],
+                },
+              ],
+            },
+          },
+        } as unknown as TurnContext,
+      }),
+    );
+    const text = window.document.body.textContent ?? '';
+    expect(text).toContain('Grade ladder');
+    expect(text).toContain('8%');
+    expect(text).toContain('22%');
+    expect(text).toContain('65%');
+    expect(text).not.toContain('Price ladder');
+  });
+
   test('florist bench stays off when no flower crop or lot exists', () => {
     const text = render(
       createElement(FloristBench, {
@@ -1250,5 +1418,336 @@ describe('processing sale panel gates', () => {
     );
     expect(button).not.toBeUndefined();
     expect(calls).toEqual([]);
+  });
+});
+
+describe('pasture desk', () => {
+  function pastureContext(
+    overrides: { deadlines?: readonly unknown[] } = {},
+  ): TurnContext {
+    return {
+      session: { day: 100, yearIndex: 0 },
+      calendar: { yearIndex: 0 },
+      tools: [],
+      herds: [],
+      housings: [],
+      records: [],
+      alerts: [],
+      deadlines: overrides.deadlines ?? [
+        {
+          id: 'lease:PASTURE-1:notice',
+          kind: 'lease_notice',
+          dueDay: 185,
+          daysUntil: 85,
+          amountCents: null,
+        },
+        {
+          id: 'lease:PASTURE-1:renewal',
+          kind: 'lease_renewal',
+          dueDay: 185,
+          daysUntil: 85,
+          amountCents: null,
+        },
+      ],
+      desks: {
+        pasture: {
+          paddocks: [
+            {
+              paddockId: 'PADDOCK-1',
+              acres: 40,
+              forageKgHa: 1200,
+              residualCm: 9,
+              residualBand: 'ok',
+              restDays: 12,
+              restDaysRequired: 21,
+              parasiteLoad: 14,
+              parasiteBand: 'moderate',
+              daysToClean: 6,
+              fenceOk: false,
+              waterHeated: true,
+              herdId: 'H-1',
+              rotation: {
+                ok: false,
+                code: 'FENCE_DOWN',
+                restDaysShort: 9,
+              },
+              basis: 'engine graze readout',
+              enablingTool: 'manage_pasture',
+            },
+          ],
+          stocking: [
+            {
+              herdId: 'H-1',
+              speciesId: 'beef_cow_calf',
+              head: 20,
+              animalUnits: 20,
+              pastureAcres: 40,
+              densityAuHa: 1.24,
+              sustainableAuHa: 2,
+              conditionPenalty: 0,
+              mortalityUplift: 0,
+              overstocked: false,
+              basis: 'animal units over grazeable pasture acres',
+              enablingTool: 'assign_pasture',
+            },
+          ],
+          reserve: {
+            pastureAcres: 40,
+            estimatedHayKg: 9000,
+            silageQualityScore: 72,
+            basis: 'standing pasture and stored forage',
+          },
+          leases: [
+            {
+              leaseId: 'PASTURE-1',
+              acres: 40,
+              annualRentCents: 200_000,
+              annualRentCentsPerAcre: 5_000,
+              structure: 'grazing',
+              basis: 'per_aum',
+              animalUnitMonths: 20,
+              rateCentsPerAum: 10_000,
+              pastureFieldId: 'F-1',
+              landlordId: 'L-1',
+              source: 'negotiated',
+              installments: [100_000, 100_000],
+              noticeDay: 185,
+              renewalDay: 185,
+              terminated: false,
+            },
+          ],
+          pastureAcres: 40,
+          acresPerAum: 1,
+          grazingCapacityAum: 40,
+          enablingTool: 'manage_pasture',
+        },
+      },
+    } as unknown as TurnContext;
+  }
+
+  const actions = [
+    {
+      id: 'lease',
+      verb: 'animals',
+      label: 'Lease pasture',
+      description: 'Lease grazing acres.',
+      toolName: 'lease_pasture',
+      available: true,
+      propertyKeys: ['lease_id', 'acres'],
+      suggestedValues: {},
+      targets: [],
+      inputs: [],
+    },
+    {
+      id: 'notice',
+      verb: 'market',
+      label: 'Give lease notice',
+      description: 'Start the notice period.',
+      toolName: 'give_lease_notice',
+      available: true,
+      propertyKeys: ['lease_id'],
+      suggestedValues: {},
+      targets: [],
+      inputs: [],
+    },
+    {
+      id: 'renegotiate',
+      verb: 'market',
+      label: 'Renegotiate rent',
+      description: 'Ask the landlord for new rent.',
+      toolName: 'request_rent_renegotiation',
+      available: true,
+      propertyKeys: ['lease_id'],
+      suggestedValues: {},
+      targets: [],
+      inputs: [],
+    },
+    {
+      id: 'end',
+      verb: 'market',
+      label: 'Terminate a lease',
+      description: 'End the lease.',
+      toolName: 'terminate_lease',
+      available: true,
+      propertyKeys: ['lease_id'],
+      suggestedValues: {},
+      targets: [],
+      inputs: [],
+    },
+  ] as unknown as GameActionView[];
+
+  test('lease sheet reads rent as money, pairs deadlines and offers verbs', () => {
+    const window = render(
+      createElement(AnimalsDesk, {
+        context: pastureContext(),
+        detail: undefined,
+        actions,
+        onOpenAction: () => undefined,
+      }),
+    );
+    const text = window.document.body.textContent ?? '';
+    expect(text).toContain('40 AUM capacity');
+    expect(text).toContain('Rent installments');
+    expect(text).toContain('1st $1,000.00 · 2nd $1,000.00');
+    expect(text).not.toContain('day 100000');
+    expect(text).toContain('20 AUM at $100.00/AUM is the honoured basis');
+    expect(text).toContain('Notice deadline');
+    expect(text).toContain('day 185 · in 85 d');
+    expect(text).toContain('Give notice');
+    expect(text).toContain('Renegotiate rent');
+    expect(text).toContain('End lease');
+    expect(text).toContain('Needs you:');
+    expect(text).toContain('Fence down');
+    expect(text).toContain('Per-field intake');
+    expect(text).toContain('Density basis:');
+  });
+
+  test('names a missing deadline row instead of inventing one', () => {
+    const window = render(
+      createElement(AnimalsDesk, {
+        context: pastureContext({ deadlines: [] }),
+        detail: undefined,
+        actions,
+        onOpenAction: () => undefined,
+      }),
+    );
+    const text = window.document.body.textContent ?? '';
+    expect(text).toContain(
+      'Not published - the deadline projection has no notice row for this lease',
+    );
+    expect(text).toContain(
+      'Not published - the deadline projection has no renewal row for this lease',
+    );
+  });
+});
+
+describe('disaster desk', () => {
+  const context = {
+    session: { day: 3 },
+    records: [],
+    deadlines: [],
+    desks: {
+      disaster: {
+        events: [
+          {
+            eventId: 'drought',
+            name: 'Drought',
+            severity: 'high',
+            startDay: 1,
+            daysActive: 3,
+            daysRemaining: 5,
+            affectedSystems: ['agronomy'],
+            filed: true,
+            acres: 10,
+            documents: ['feed_inventory', 'loss_evidence'],
+            missingDocuments: ['pasture_records'],
+            claimed: false,
+            daysToNoticeDeadline: 12,
+            recovery: {
+              ceilingCents: 120_000,
+              postedCents: 70_000,
+              remainingCents: 50_000,
+              sources: [
+                {
+                  source: 'aid',
+                  postedCents: 20_000,
+                  enablingTool: 'claim_disaster_aid',
+                },
+                {
+                  source: 'insurance',
+                  postedCents: 50_000,
+                  enablingTool: 'file_insurance_claim',
+                },
+              ],
+            },
+          },
+        ],
+        aid: [
+          {
+            kind: 'feed',
+            poolRemainingCents: 3_000_000,
+            maxAcres: 150,
+            requiredDocuments: ['feed_inventory', 'loss_evidence'],
+            filedEvents: 1,
+            enablingTool: 'file_disaster_aid_documents',
+          },
+        ],
+        response: {
+          advisory: true,
+          gradePublished: false,
+          containmentRatePct: 50,
+          incidents: [],
+          enablingTool: 'respond_to_incident',
+        },
+        unpublished: [
+          {
+            field: 'Damage receipt',
+            reason: 'no per-factor damage record is projected',
+          },
+        ],
+        enablingTool: 'get_disaster_aid_status',
+      },
+    },
+  } as unknown as TurnContext;
+
+  test('renders the ledger, document checklist and advisory recap', () => {
+    const text = render(
+      createElement(DisasterDesk, {
+        context,
+        actions: [],
+        onOpenAction: () => undefined,
+        detail: undefined,
+      }),
+    ).document.body.textContent;
+    expect(text).toContain('Drought');
+    expect(text).toContain('$1,200.00');
+    expect(text).toContain('$700.00');
+    expect(text).toContain('$500.00');
+    expect(text).toContain('room left');
+    expect(text).toContain('Filed acres');
+    expect(text).toContain('Notice deadline in 12 days');
+    expect(text).toContain('pasture_records');
+    expect(text).toContain('missing');
+    expect(text).toContain('Advisory - no payment and no loss removed');
+    expect(text).toContain('Not published');
+    expect(text).toContain('Damage receipt');
+  });
+
+  test('empty state points at the event board', () => {
+    const empty = {
+      ...context,
+      desks: {
+        disaster: {
+          ...(context.desks?.disaster as object),
+          events: [],
+        },
+      },
+    } as unknown as TurnContext;
+    const text = render(
+      createElement(DisasterDesk, {
+        context: empty,
+        actions: [],
+        onOpenAction: () => undefined,
+        detail: undefined,
+      }),
+    ).document.body.textContent;
+    expect(text).toContain('No open disasters');
+  });
+
+  test('a missing projection is Not published, never an empty desk', () => {
+    const missing = {
+      ...context,
+      desks: {},
+    } as unknown as TurnContext;
+    const text = render(
+      createElement(DisasterDesk, {
+        context: missing,
+        actions: [],
+        onOpenAction: () => undefined,
+        detail: undefined,
+      }),
+    ).document.body.textContent;
+    expect(text).toContain('Not published');
+    expect(text).toContain('no disaster projection');
   });
 });

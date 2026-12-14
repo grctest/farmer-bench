@@ -138,3 +138,20 @@ Primary flow: header chip → Session sheet → Open seasons → open a same-see
 - World creation and disposal, raster keys and the roll-up cache are engine-owned (`grid-tick.ts:301-343`, `rollup-cache.ts:36-70`).
 - The cache key and versioning are engine-owned; the UI only displays their statistics.
 - If a session's world is gone, the UI shows unavailable and offers its checkpoint.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-03-observability-operations-spatial.md`.
+- **Delivered since the report** (wave run, per the area plan): notices/domains/capacity/cash-flow/spatial projections, Farm Desk shell, Zone Board with quality, Work Orders desk with coverage receipt, Grid telemetry drawer, Day Clock/sleep dialog, Night desk, spatial evidence card.
+- **Still open:**
+  - No world id exists to show. `GridWorld` holds a store, a roll-up cache and stats (`grid-tick.ts:301-307`); the only quasi-identity is the cache scope string `world-N` (`rollup-cache.ts:66`), which is not in `SessionView` (`protocol.ts:572-600`).
+  - The session list cannot support the prompt's "open seasons": rows show status, participant, day/phase, practice and resumable, but no seed prefix, checksum or cache version (`session-list.tsx:39-59`).
+  - The Guided header has no session chip; it shows mode, status, day/phase and rounds only (`GameScreen.tsx:751-765`).
+  - Compare cannot prove isolation. It has no checksum, world id or per-field rows, and its `sameSeed` label says "different seeds; comparison is descriptive only" rather than showing state separation (`CompareScreen.tsx:122-134`).
+  - No map checksum on any field card; array-valued observation entries such as layers are skipped (`field-desk.tsx:98-129`).
+  - No close/dispose or checkpoint-reopen path in the client at all; the words "checkpoint" and "snapshot" do not appear in `src/_astro/src` except the run-detail snapshot count (`RunDetail.tsx:153`).
+  - The isolation telemetry that exists is buried: `sessionSpatialTelemetry` (`session-commit.ts:49-59`) is serialized into operator telemetry (`dispatcher.ts:559-586`, `season/attempt.ts:615`) that no route projects.
+  - No shared-cache warning can fire because no surface reads `liveRollupCacheStats()` (`rollup-cache.ts:229-248`).
+  - No evidence rows for ownership, keys, raster, cache, dirty signalling or disposal; the recap's only "gates" are outcome and profitability (`season-recap.ts:218-231`).
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

@@ -137,3 +137,21 @@ Legend: yes = the flow exists end to end; partial = the data or a control exists
 - Buyer default markers are an engine/market rule; the UX shows risk only when the state supports it.
 - Receivable booking and Night collection are finance-system rules.
 - NAV treatment of receivables is a scoring rule.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: in-progress.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`.
+- **Delivered since the report:** market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - The deferred path is invisible in the game UI: the sale wizard filters to `sell_spot`, `sell_direct` and `sell_product` (`grain-sale-wizard.tsx:11,35-39`), so a player can only reach `deferred_pay` through the raw tool form.
+  - There is no offer comparison. The cash quote comes from `estimateSale` (`sale-estimate.ts`), while the deferred gross, fee and net exist only inside the contract engine.
+  - The storage fee is calibrated at 5 cents per bushel per month (`calibrated-finance.ts:44,107-119`) but no engine path calls it, so no fee line can appear anywhere yet; the function is dead code in the contract flow.
+  - The receivable is booked at delivery (`marketing-contracts.ts:1260-1300`) and paid in the evening when `paymentDay` arrives (`marketing-contracts.ts:820-880`), but the player sees only a contract record and a generic journal line.
+  - Buyer default is a hidden marker (`marketing-contracts.ts:150-160,845-880`): the receivable row does not show the risk before the haircut lands, and there is no "see buyer history" recovery.
+  - `get_contract_settlement` already returns `receivableCents`, fee and settlement lines per contract (`quotes.ts:781-810`), and `get_contract_terms` returns fee bands (`quotes.ts:725-775`), but neither is projected into a game panel.
+  - Buyer standing appears in the market desk and counterparty panel but not in the sale wizard's deferred decision, where it matters most.
+  - There is no receivables calendar: the finance calendar is loan/policy/capital-call only (`finance-plan.ts:697-714`), so a due day can pass unnoticed.
+  - No deferred-payment glossary entry exists (`glossary.ts` term list), and the action catalog has no deferred-sale verb; only the futures-curve entry mentions deferred prices (`action-catalog.ts:609-615`).
+  - A withdrawn sale has no visible reversal path in the UI even though the engine reconciles contracts.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

@@ -125,3 +125,18 @@ Progressive disclosure: a new player sees the roster, one complaint and the resp
 - The complaint taxonomy, standing math and market multipliers are engine authority (`community.ts`, `reputation.ts`); the UI presents them.
 - Neighbour generation and proximity come from the world model; the UI displays them.
 - Contract and price effects of standing remain engine settlement; the UI only shows the resulting terms line.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
+- **Delivered since the report:** regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - `neighbours-desk.tsx` renders neighbour records as id + score rows (`neighbours-desk.tsx:171-192`); name, distance, bearing, sensitive-crop and water-body flags that the engine publishes (`community.ts:545-560`) are dropped because `records.ts` only keeps scalars and the desk never formats them.
+  - The complaint inbox does not exist. Complaints live in `state.notices`, which `records.ts` skips (`records.ts:20-35`), and the desk projection forwards only reputation, regulator standing and co-op (`observation.ts:640-646`); `complaintChain` (`community.ts:1215-1285`) never reaches the client.
+  - `respond_to_complaint` requires a `complaintId` (`community.ts:1752-1765`) that the player has no way to discover in the UI; `entity-options.ts` has no complaint source, so the field is a bare text input.
+  - The standing-to-terms link is asserted in prose (`counterparty-plan.ts:442-465`) but no buyer or contract line shows which term moved because of standing; the community terms multiplier is observed (`observe.ts:2417-2419`, `observe.ts:3867-3870`) and never rendered.
+  - No spatial view: `farm-board.tsx` has no neighbour, creek or complaint markers, and there is no list-equivalent distance/direction column in the roster.
+  - Donations are bounded with diminishing returns in the engine (`community.ts:500-560`) but the desk shows a single donate verb with no cap or curve.
+  - No season recap row for standing, donations, or complaint outcomes.
+- **Verification:** Wave audit 2026-12-13; spot-checked in source: the Neighbours roster still renders id+score rows (`neighbours-desk.tsx:171-192`) and `records.ts` still skips notices; complaint fields remain unprojected.

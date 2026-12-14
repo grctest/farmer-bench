@@ -134,3 +134,20 @@ Legend: yes = a dedicated working surface; partial = a generic or read-only surf
 - Theft-event generation, the final deterrence clamp and condition decay live in the core (`farm-security.ts:469-500`, `transfers-night.ts:182-260`, `automation-assets.ts:245-261`); the UI can only present the disclosed factor and history honestly.
 - The camera's Night effect is notice-only (`automation-assets.ts:730-746`); making the camera itself reduce theft would be an engine change.
 - Power availability and generator reserve are engine-owned (`automation-assets.ts:316-330`); the UI reads and explains them rather than recomputing them.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-09-automation-infrastructure-energy.md`):
+  - power & backup card
+  - automation asset cards
+- **Still open** (this report's own Gaps):
+  - The camera never gets an identity. `records.ts:80-85` singularizes state keys, so automation assets arrive as kind `asset`; `automationChoices` keeps only kinds matching `AUTOMATION_KIND` (`automation-plan.ts:39-40,168-191`), so a `security_camera` row is not guaranteed to appear at all, let alone as a camera. - _likely addressed - verify_ (wave: "automation asset cards")
+  - No theft surface exists. `theftNight` posts a loss and `farm-security.ts:469-500` computes the factor, but `_astro/src` has no theft, camera or patrol reference; the player sees only a cash drop in the day recap (`feedback.ts:80-120`). - still open
+  - Deterrence is one opaque number. Even if shown, `theftDeterrenceFactor` multiplies camera (0.25), each control, patrol (0.9), exposure and a clamp, and returns a single value (`farm-security.ts:469-500`); no labelled contributions can be rendered without a new projection. - still open
+  - The camera's honest limits are engine-only. `AUTOMATION_ASSET_EFFECTS.security_camera = 'notice_only'` (`automation-assets.ts:745`) and the Night notice says it changes no state (`automation-effects.ts:822-830`), but the purchase form says nothing. - still open
+  - No service-due path in place. The 10% threshold exists (`automation-assets.ts:643`), yet the automation card has no service button, no fee preview and no "needs service" chip; the generic journal alert is easy to miss. - still open
+  - Purchase is a raw specialist form: no capital/service/kW preview, no cap count, no generator-reserve impact, no duplicate pointer (`operations.ts:673-700`). - still open
+  - `report_grid_outage` and `patrol` verbs have no home. They are specialist tools (`operations.ts:834-872`, `farm-security.ts:66-104`), while the power panel does not link to them. - _likely addressed - verify_ (wave: "power & backup card")
+  - The AI cockpit shows humanized tool names but no camera condition series, power-load row or theft chart (`decision-trace-panel.tsx:114-150`). - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

@@ -131,3 +131,20 @@ Legend: yes = a dedicated surface exists today; partial = reachable through a ge
 - Predation, walk decay, welfare and bite probability are engine calibration; the UI displays them.
 - The working-dog cap and siting rules are engine/catalog truth.
 - Liability and NAV are engine settlement; the UI reconciles but never recomputes.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-01-consequence-chains.md`.
+- **Delivered since the report** (wave run, per the area plan): work-window strip with wrap-around, alert ranking/dedupe/critical floor, HUD deadline pin, herd care-due card.
+- **Still open:**
+  - There is no predation or guardian surface anywhere in `src/_astro`. A full-text search for `predation`, `guardian` or `working dog` finds only the generic livestock desk.
+  - The observation already publishes `predationRiskBand`, `predationProtectionPct`, `predationRecoverySteps`, `daysToPeak` and `historicalEvents` per herd (`observe-views.ts:3655-3667`), and the protocol's herd entries are untyped (`protocol.ts:1200`), so the data arrives and is simply discarded.
+  - A dog's walk stamp and yard siting decide real cover (`species-husbandry.ts:590-630`), but neither is projected, so a stale walk is indistinguishable from a fresh one.
+  - The working-dog cap of four (`livestock-constants.ts:16`) is enforced at purchase (`registry-livestock-sales.ts:1927-1934`) but the shop and map never show "3 of 4 working dogs".
+  - Bite liability is posted to the ledger (`wellbeing-system.ts:267-302`) and nothing shows the amount, the incident or that it persists after reassignment.
+  - The farm map has no dog glyph: `SPECIES_GLYPHS` lists cow, sheep, goat, pig, poultry, horse, rabbit, bee, fish and worm (`farm-board.tsx:49-74`), so a guardian dog falls back to the initials `GUA`.
+  - The guided catalog has no Walk dogs, Assign guardian or Repair yard verb (`action-catalog.ts:208-300`); all three require Manual tool names.
+  - The herd page offers a Breeding tab and a cull quote for a working animal with no breeding or sale product, which invites the wrong action.
+  - The empty state and the hints do not name a working dog; `actionHint` has no dog entry (`hints.ts:3-49`).
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

@@ -141,3 +141,21 @@ Legend: yes = the surface shows it with real values today; partial = only some v
 - Condition decay, service factors, drainage effects, predation, power, automation effects, sensor drift and energy generation are engine models; the UI displays them.
 - Due days, asset kinds, maintenance charges, decommission liability and settlement are engine/catalog truth.
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-01-consequence-chains.md`.
+- **Delivered since the report** (wave run, per the area plan): work-window strip with wrap-around, alert ranking/dedupe/critical floor, HUD deadline pin, herd care-due card.
+- **Still open:**
+  - There is no Infrastructure desk. The Water & Energy tab mixes water, drainage, fence, power and pump records (`office-dialog.tsx:122-126`), automation lives in Equipment (`equipment-desk.tsx:1334-1438`), and sensors live in Info (`info-desk.tsx:471-570`). No screen answers "what infrastructure do I have and what is overdue?"
+  - The engine publishes a unified `assetWatch` list precisely so an asset that gates work is visible (`observe-views.ts:2253`; typed at `observe.ts:2627-2633`), but nothing reads it. The field-blocked and pump-dependent consequences are only in engine alerts and codes (`infrastructure-assets.ts:1249`, `2834`).
+  - Drainage is a list of records and assets. It shows condition and a failed badge (`water-desk.tsx:1143-1214`) but not the blocked outlet's downstream fields and structures, retained water or the work that stops.
+  - No fence or predation card: enclosure capacity, condition, predation-risk band and installed guardian are absent even though `predation.ts` models them.
+  - Automation is per-asset rows plus a rule drawer (`equipment-desk.tsx:1344-1436`). There is no power budget, no "what pauses during an outage", and no report of what the nightly rules did. The engine publishes load, reserve hours and the paused list (`observe-views.ts:2307-2313`; `automation-assets.ts:286-330`).
+  - Sensors show coverage, subscriptions, forecasts and trials (`info-desk.tsx:232-245`), but each reading lacks its noise band and drift age, and no advice says "this used a drifted reading". The water desk has a separate sensor-confidence gauge (`water-plan.ts:770-817`), so two sensor stories exist in two places.
+  - No energy-site panel and no decommission-liability card; `build energy site` and `build digester` are generic catalog buttons (`action-catalog.ts:842-864`).
+  - No compliance standing in the infrastructure context; the certification desk is a separate tab (`office-dialog.tsx:176-186`).
+  - Due notices are plain deadline lines in the office overview (`office-dialog.tsx:629-655`), not attached to the asset, its consequence or an `Inspect` action.
+  - No guided infrastructure actions at all: `register_infrastructure_asset`, `inspect_infrastructure_asset`, `repair_infrastructure_asset`, `repair_tile`, `fence_check`, `get_infrastructure_status` exist only as tools (`tools/registry/infrastructure.ts:136-1002`; `tools/registry/housing.ts:1120`).
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

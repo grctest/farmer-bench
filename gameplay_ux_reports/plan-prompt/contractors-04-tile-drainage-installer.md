@@ -135,3 +135,20 @@ Legend: yes = a dedicated, reachable surface; partial = only through a generic f
 - Water-table and drainage simulation fidelity, storm blowout probabilities, outlet maintenance intervals and crew-pool seeding are engine-owned (`tile-drainage.ts`, `contractor-capacity.ts`); this prompt assumes they exist and only asks that their outcomes be visible and honest.
 - Tile spacing, depth and engineering choices would need core design work; the player buys a service, not a drainage design tool.
 - Whether a booked crew completes automatically or through a scheduled work order is a scheduler decision, not a UI one.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-10-people-and-contractors.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: crew readiness + worker cards, counterparty standing, contractor shelf/peak marker, consult reply card, delegation board.
+- **Still open** (this report's own Gaps):
+  - `contractor-desk.tsx:246-259`: the service grid's Book button only works for the one service that happens to claim the shared `hire_contractor` action, and it opens the form without a service prefill - the tile row is dead. - still open
+  - `contractor-booking-wizard.tsx:37-40`: the guided wizard cannot book tile at all because the desk projection drops the `tiling` quote; `contractorWeekChoices` (`contractor-plan.ts:16-40`) is therefore never fed. - still open
+  - `contractor-booking-wizard.tsx:106-134`: the review ticket shows cost and capacity but not crew-days, the drainage gain, weather risk or the 25% penalty as its own line. - still open
+  - `field-desk.tsx:80-96`: the agronomy hint groups cover moisture, nutrients and pests, but nothing surfaces `tileInstalled`, `outletBlocked`, `tileConditionPct` or `pondDepthMm`; a drowning field reads as a generic moisture number. - still open
+  - `water-desk.tsx:1146-1166`: drainage assets render as a flat record list with no field diagram, wet patches, outlet marker or service history. - still open
+  - `journal-panel.tsx:346-362`: the blowout alert is a text line; the "Repair drainage" action it names is not a button, and the Alerts tab caps at ten entries. - still open
+  - `GameScreen.tsx:484-496`: the journal discards result details, so the tile installed, waterlogging relief and locked cost never appear as a report. - still open
+  - `suggestions.ts:97-341`: no suggestion ever mentions a wet field, the tile crew or a filling peak week; only alert-derived "Handle repair_tile" jargon can appear (`:291-305`). - still open
+  - `onboarding.ts:6-23` and `tutorial.ts:70-107`: neither mentions contractors or drainage; the first-week objectives stop at plant / tend / harvest / sell / day 7. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

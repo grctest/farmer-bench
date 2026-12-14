@@ -136,3 +136,20 @@ Legend: yes = a named dashboard surface covers it; partial = a raw record, gener
 - Soil-class yield multipliers and lime staleness are engine/catalog truth.
 - Soil-test cost, turnaround and business-day scheduling are engine rules.
 - Lime price, spreader capacity and work-order settlement are catalog/engine authority.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): field-card primitive; workspace tabs; ~75 code sentences.
+- **Still open:**
+  - The pH card is farm-wide, not per field: `phStatus` loops `context.fields` and keeps the first reported value (`input-plan.ts:262-345`), and `CropInputsCard` renders a single gauge (`crop-desk.tsx:387-400`). A player cannot see that Field 2 is at 5.4 while Field 6 is fine.
+  - Lime age is not projected. The state holds `appliedYearIndex` and `appliedDay` (`foundation-seams.ts:213-218`), but the observation publishes only `limeStatus` (`observe-views.ts:3029-3031`) and a stale boolean (`observe-alerts.ts:3222-3234`).
+  - No soil-class ceiling is shown beside pH, even though `soilClassMultiplier` is already in every field observation (`observe-views.ts:2863-2865`).
+  - The Test drawer does not exist. `soil_test` is a generic form (`action-catalog.ts:163`) and `get_soil_report` (`observe.ts:901-1010`) is a specialist read; its `status`/`availableAt`/`ageDays` fields (`observe.ts:976-986`) never reach a panel because the inbox renders only text and code (`journal-panel.tsx:296-343`).
+  - `recommend_lime` (`w3-read-tools.ts:266-347`) is available but appears only in More tools; no card asks for it after a test.
+  - `apply_lime` (`field-work.ts:607-652`) is exposed as "Apply lime" with a field target (`action-catalog.ts:172`), but tons/acre, spreader id and incorporation are optional schema args hidden from the form (`action-catalog.ts:1157-1186`); hopper loads are reported only in the response.
+  - There is no sufficiency view: nutrient gauges show N/P/K only (`crop-desk.tsx:339-385`), and no pH factor or limiting-cause sentence exists. - likely addressed - verify
+  - There is no budget view, no payback note and no "capped at pH X" message.
+  - `hints.ts:3-32` has no lime hint, `suggestions.ts:97-341` has no lime suggestion, and `tutorial.ts:70-107` has no pH objective.
+  - The glossary lacks pH, buffer pH, CEC and sufficiency (`glossary.ts:18-431`).
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

@@ -139,3 +139,21 @@ Legend: yes = fully served today; partial = some of it is visible or doable, but
 - Honey storage quality and the resulting grade are engine state.
 - Settlement pricing, including whether a premium survives a breach, is engine behavior.
 - Any value the engine does not publish shows an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-16-testing-probes.md`.
+- **Delivered since the report:** proof receipt; envelope witness; call-id replay/conflict ledger; integrity "Try it" drawer with findings; provenance seal; honesty formatters. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - No bloom strip: the per-hive `inBloom` flag and the field `nectarWindow` (`observe-views.ts:3751-3752`) are never rendered, so the window is discovered only through generic apiary alerts (`bees.ts:854-864`).
+  - The spray warning is generic: the pest triage tests a `BLOOM` regex on the crop and stage and says hives are near (`pest-triage-wizard.tsx:195-205`), but it does not check the chosen product against the label or say whether this product is incompatible.
+  - No colony booking card: `effectiveHives(state.apiary, foragingIds)` counts real colonies (`bees.ts:793-813`), but nothing in the UI assigns hives to a field or shows their health.
+  - No honey storage card: `storedGrade`, `storageHumidityPct` and `storageLossPct` are on the apiary observation (`observe.ts:3763-3772`), and `advanceHoneyStorage` produces the moisture and temperature trend (`bees-winter-storage.ts:107-135`), but no card reads them.
+  - No grade chip with a reason: `honeyGrade.issues` ("moisture above grade A", "smoke taint", "crystallized", `apiary-quality.ts:144-160`) is never shown next to a honey lot.
+  - No settlement ticket: the contract settlement returns `settlementCents`, `feeFactor`, `depositAppliedCents`, `beekeeperFeeDockShare` and `deliveryBasis` (`bees.ts:1755-1806`), none of which is itemized in the UI.
+  - The booking deposit is invisible: neither the 25 % share nor the posted deposit appears on the contract preview or the receipt.
+  - The breach record is invisible: `bloomSpray` and `sprayOrderId` sit in the settled contract (`bees.ts:1815-1826`), not in the journal.
+  - Empty and hold states are absent: the `honeySaleBlocked` flag (`observe-views.ts:1287-1290`) and the apiary hold countdown (`observe.ts:3739-3752`) have no dedicated card.
+  - The glossary has no pollination, bloom, honey grade or breach entry (`glossary.ts` ends at Digestate, `:423-433`).
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

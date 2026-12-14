@@ -78,8 +78,27 @@ export function ShopDialog({
   const seeds = products.filter((product) =>
     product.category.toLowerCase().includes('seed'),
   );
+  const inputCategories = new Set([
+    'fertilizer',
+    'soil_amendment',
+    'fuel',
+    'utility',
+    'bee_supply',
+    'crop_protection',
+    'feed',
+    'bedding',
+    'housing',
+  ]);
   const needle = query.trim().toLowerCase();
-  const shown = (tab === 'seeds' ? seeds : products).filter(
+  const shown = (
+    tab === 'seeds'
+      ? seeds
+      : tab === 'inputs'
+        ? products.filter((product) =>
+            inputCategories.has(product.category.toLowerCase()),
+          )
+        : products
+  ).filter(
     (product) =>
       needle.length === 0 ||
       product.name.toLowerCase().includes(needle) ||

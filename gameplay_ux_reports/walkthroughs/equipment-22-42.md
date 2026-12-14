@@ -329,3 +329,18 @@ Status: in-progress
 | 8 | Cooler capacity gates harvest | partial | Cooler is a structure shown in `storage-desk.tsx` and gated in the engine (`tests/flower-cooler.test.ts`); no pre-cut cooler check |
 | 9 | Wage/grade forecasts estimates, posted wages/grade settled | partial | No forecast surface; flower grade/vase life are dropped by `StorageLotView`, so no settled lot grade is shown |
 Notes: The acquire/mount/service shell exists, but the crew cut is not schedulable, so hours, wages, cooler and grade criteria cannot be met.
+
+## Progress (2026-12-13)
+
+- **Ledger:** no `LEDGER.json` entry for this path (walkthroughs are not in the ledger).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-08-equipment-fleet.md`): dealer browser/compare; machine identity page; structure detail; loader bay; work-order receipt.
+- **Still open:**
+  - all 21 sub-reports remain open (21 in-progress); the walkthrough's own tables count 50 met, 135 partial and 15 unmet criteria.
+  - The cover/mulch engine behavior is rich (N banking, establishment bonus, calibration loss, alerts) but has no dedicated surface - only generic work-order, alert and record views.
+  - Stone load, ceiling and bruise risk already ride in `context.fields` yet no component reads them; picking runs only as a raw work order.
+  - Apply lime is Guided and the preview echoes expectedPhDelta; pH itself, kit state, lime freshness and lead time are absent from the UI.
+  - The agronomy is observed but only appears as generic field hints; no weed-stage strip, refusal cards or seedbank trend.
+  - Row spacing, operator skill and injury risk exist in the engine and context but not as a planner; canopy is not projected.
+  - Harvest is Guided; mow/rake/terminate and the quality, windrow and storage panels are missing.
+  - ...and 15 more per-report Notes lines in the walkthrough above.
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

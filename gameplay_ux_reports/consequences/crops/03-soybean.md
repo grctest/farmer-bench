@@ -134,3 +134,20 @@ Legend: yes = the surface covers it; partial = some data or step exists but the 
 - Pollination sensitivity and the bee hazard factor are engine models (`bees.ts`); the UI reads the published factors.
 - Food-grade identity gates, grade discounts and settlement are engine and catalog truth; the UI reconciles the ticket.
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-01-consequence-chains.md`.
+- **Delivered since the report** (wave run, per the area plan): work-window strip with wrap-around, alert ranking/dedupe/critical floor, HUD deadline pin, herd care-due card.
+- **Still open:**
+  - There is no per-crop field page: `CropDesk` (`src/_astro/src/components/game/crop-desk.tsx:735`) is one long generic stack, and selecting a field only changes the harvest-readiness and loss panels (`:760-775`).
+  - `fieldStress` (`src/_astro/src/game/crop-plan.ts:71`) discards most of the field observation: pod fill, seedbank, N, pollination and the credit are never shown even when the engine publishes them.
+  - The engine's per-field `explain` block (yield limiters with magnitude and source, `qualitySplit`, `pollinationPct`) is projected at `src/farmbench/engine/observe-views.ts:3312-3315` and returned at `:2719-2730`, but no module under `src/_astro/src` reads `explain`.
+  - The N credit has no UI ledger: `rotationHint` says "legume N credit possible" for any legume predecessor (`crop-plan.ts:190`, `:244`) and cannot show whether the credit posted, was voided by a failed stand, or was consumed by the successor.
+  - Combine speed and header are machine fields (`headerId` at `src/_elysia/app/src/protocol.ts:1035`), but the harvest form (`action-catalog.ts:135-143`) exposes neither, and no shatter estimate is previewed.
+  - Food-grade identity is absent from the sale path: `SaleableLotView` has grade and discount but no identity program (`protocol.ts:647-677`), and `GrainSaleWizard` only offers channel buttons (`src/_astro/src/components/game/grain-sale-wizard.tsx:126-168`).
+  - Bloom-spray harm is a note in the pest wizard only (`pest-triage-wizard.tsx:192-202`); the spray action's label checks (`crop-desk.tsx:507-563`) do not mention pollinators.
+  - `TurnContext.fields` and `.crops` are `readonly unknown[]` (`protocol.ts:1191-1219`), so the Crop desk guesses key names (`crop-desk.tsx:78-98`) instead of reading a typed contract.
+  - The Guided season wizard has no crop identity: field then operation only, with a generic preview (`src/_astro/src/components/game/crop-season-wizard.tsx:43-152`; `src/_astro/src/game/season-plan.ts:30-109`).
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

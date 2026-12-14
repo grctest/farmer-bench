@@ -134,3 +134,19 @@ Legend: yes = the mode has a working surface for this; partial = raw data or a g
 - The readiness fields the observation carries - and whether an alternative tool exists - are the engine contract.
 - Crew assignments, owner hours and skill blocking are engine state.
 - If readiness omits a due day or an alternative, that is an engine observation fix, not a UI guess.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-03-observability-operations-spatial.md`.
+- **Delivered since the report** (wave run, per the area plan): notices/domains/capacity/cash-flow/spatial projections, Farm Desk shell, Zone Board with quality, Work Orders desk with coverage receipt, Grid telemetry drawer, Day Clock/sleep dialog, Night desk, spatial evidence card.
+- **Still open:**
+  - `src/_astro/src/components/game/animals-desk.tsx:795-800` derives care as a boolean from health below 70, empty feed or water, or a hint matching a regex; the care reasons, due day and tool are lost.
+  - `src/_astro/src/components/game/animals-desk.tsx:949-951` renders that boolean as a red "Care" badge; there is no chore, day or tool beside it.
+  - `src/_astro/src/game/herd-plan.ts:128-236` `herdSections` returns health, feed and water, reproduction, production and housing rows - no due chore, due day or enabling tool.
+  - `src/_astro/src/components/game/animal-care-wizard.tsx:26-36` asks only for a herd and an operation; it never shows what is due, what it costs, or what to do when the primary tool is blocked.
+  - `src/_astro/src/components/game/people-desk.tsx:567-575` consumes crew readiness only for `trainingProgress`; duties, overdue ids and blocked hauls are discarded even though the engine published them.
+  - `src/_astro/src/components/game/farm-board.tsx:102-114` gives each herd tile a health band and at most three alert words (heat, bedding, withdrawal); care due is not on the map.
+  - No care chip, chore queue, day-ahead preview, snooze or care history exists anywhere in `src/_astro/src`.
+  - The engine declares `alternatives` on both herd care and owner readiness (`observe.ts:1646-1647`, `2831-2832`) but no code path populates it, so the UI cannot show an alternative even if it wanted to.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

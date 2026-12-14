@@ -5,7 +5,9 @@ import type { PersistedNegotiationSession } from '../../../src/farmbench/engine/
 import {
   createNegotiationSession,
   negotiationAgreedPriceCents,
+  reopenNegotiationSession,
   submitNegotiationOffer,
+  withdrawNegotiationSession,
 } from '../../../src/farmbench/engine/negotiation.ts';
 
 /** Strips the fair price to simulate a session persisted before it existed. */
@@ -54,5 +56,46 @@ describe('negotiation persisted price', () => {
     expect(negotiationAgreedPriceCents(second.session)).toBe(
       negotiationAgreedPriceCents(first.session),
     );
+  });
+
+  test('walking away keeps the history and reopens under the same id', async () => {
+    const catalog = await loadNegotiationCatalog();
+    const profile = catalog.profiles.find(
+      (candidate) => candidate.counterparty_kind === 'buyer',
+    );
+    if (profile === undefined) throw new TypeError('missing buyer profile');
+    const opened = createNegotiationSession({
+      seed: 'withdraw',
+      sessionId: 'N-WITHDRAW',
+      profile,
+      counterpartyId: 'buyer-1',
+      subjectKind: 'output',
+      fairPriceCents: 5_000,
+      relationshipScore: 60,
+      openedYearIndex: 0,
+      openedDay: 10,
+    });
+    const countered = submitNegotiationOffer({
+      session: opened,
+      profile,
+      fairPriceCents: 5_000,
+      priceCents: 9_000,
+      yearIndex: 0,
+      day: 10,
+    });
+    expect(countered.code).toBe('COUNTERED');
+    const withdrawn = withdrawNegotiationSession(countered.session);
+    expect(withdrawn.status).toBe('withdrawn');
+    expect(withdrawn.note).toBe('withdrawn');
+    expect(withdrawn.offers).toHaveLength(countered.session.offers.length);
+    expect(withdrawn.relationshipScore).toBe(
+      countered.session.relationshipScore,
+    );
+    expect(negotiationAgreedPriceCents(withdrawn)).toBeNull();
+    expect(withdrawNegotiationSession(withdrawn).status).toBe('withdrawn');
+    const reopened = reopenNegotiationSession(withdrawn, profile, 0, 20);
+    expect(reopened?.id).toBe('N-WITHDRAW');
+    expect(reopened?.status).toBe('open');
+    expect(reopened?.offers).toHaveLength(0);
   });
 });

@@ -131,3 +131,19 @@ Legend: yes = a dedicated, labeled player-facing surface; partial = the value is
 - Harvest nutrient export and yield settlement remain engine authority.
 - MRTN rate bands and price-ratio recommendations are engine economics marked provisional (`crop-nutrients.ts:152-188`); the UI must not reproduce the rate math.
 
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
+- **Delivered since the report:** regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - **No Nutrition tab.** `CropDesk` is one long scroll of catalog, guide, rotation, field conditions, stone planner, stand, performance, inputs, bins and records (`src/_astro/src/components/game/crop-desk.tsx:735-1343`); there is no per-field nutrition panel, so gauges sit far from the decision that uses them.
+  - **Sufficiency is engine-private.** The engine computes a per-nutrient sufficiency each tick (`crop-nutrients.ts:221-265`) and folds it into `nutrientQuality`, but the observation publishes only pools and uptake, so the gauge can show a number without saying "this is enough".
+  - **P/K are invisible.** Only the runoff kg/ha (`observe-views.ts:3004-3007`) and uptake (`3300-3308`) reach the client; the soil P/K pools the gauges would read are missing, so the P and K gauges are routinely empty.
+  - **The demand curve has no shape.** A student sees one cumulative uptake number, never the beta-shaped daily demand that peaks mid-season (`crop-nutrients.ts:192-265`), so "apply early and once" looks rational.
+  - **The limiting nutrient is never named.** `nutrientQuality` takes the minimum (`crop-nutrients.ts:298-309`), but no surface says `N is limiting`, and the pH card does not connect to it.
+  - **Products do not carry units.** The fertilize form asks for a product and a rate; nothing tells the player that a bag is kg of product versus kg of N, and the journal repeats only the tool message.
+  - **No export ledger.** Nutrient removal at harvest is not reconciled against applied and remaining pools, so the loop never closes.
+  - **No glossary terms** for sufficiency, uptake or nutrient units; `glossary.ts` covers GDD, moisture and grade but not nutrition (`src/_astro/src/game/glossary.ts`).
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

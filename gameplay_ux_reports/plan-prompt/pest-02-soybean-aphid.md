@@ -149,3 +149,23 @@ Legend: **yes** = the surface exposes the requirement with real state; **partial
 - Resistance constants and the harvest/settlement path for insect pressure.
 - The bee-hazard yield factor and whether a bloom spray's pollinator harm reaches the settled lot.
 - Season scoring and the price simulation behind the final sale.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-06-crops-pests-and-perennials.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: field risk chips, crop-protection drawer, handling profile, planting preview, perennial hub fixes, weed screen, rotation timeline.
+- **Still open** (this report's own Gaps):
+  - No aphid chip, pressure bar or beneficial indicator on the farm map or selected-entity card; the aphid problem is invisible until the Inbox reports a scout. - still open
+  - The field observation publishes `pestPressure` (name, pressure, action threshold, degree-day share, provisional label) and `sprayResistance` (`observe.ts:869-918`), but no `src/_astro` component consumes either; the field desk hint cap of two per group (`field-desk.tsx:216-227`) can spend the pest group on `profileId` and `profileName`. - still open
+  - The scout returns `beneficialReleases` from `activeBeneficialReleaseView` with species, targets, days remaining and the same suppression settlement uses (`beneficials.ts:250-279`, `field-work.ts:993`), yet the UI never shows suppression beside the pressure it is suppressing. - still open
+  - No beneficials tray: the four species with their "what it eats", availability and $/acre (lady beetle $18, lacewing $22, wasp $26, mite $20, `beneficials.ts:24-57`) are not visible anywhere in the dashboard. - still open
+  - Beneficial release is not a guided chore, so the resistance-safe option is strictly harder to reach than spraying - the opposite of the intended lesson. - still open
+  - No pre-commit beneficial-harm line or tank-mix resistance warning; the only warning is the generic action hint (`hints.ts:7-13`). - still open
+  - The treatment compare shows only values that happen to be on records; $22/acre, 80% efficacy and 20% max loss are never placed beside the wait option unless the record carries them. - still open
+  - The threshold notch is often missing because the scout stores pressure in the observation and the threshold inside `treatment`, which record projection drops (`records.ts:149-165`). - still open
+  - The 420-degree-day band is never drawn as progress, and the advisory styling is a small caption rather than a distinct visual class. - still open
+  - Harvest attribution has no counterfactual bushel estimate, no settled grade side by side, and no link from an aphid factor to the lot's sale price at each outlet. - still open
+  - No aphid-specific empty state, no threshold alert subscription, no automation guard such as "never spray when beneficial suppression is above X%". - still open
+  - The AI cockpit has no aphid feed, beneficial overlay or spray-decision trace; `RunDetail` shows tool names only. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

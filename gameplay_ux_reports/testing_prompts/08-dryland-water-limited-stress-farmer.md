@@ -131,3 +131,19 @@ Legend: yes = the mode has the surface and the evidence behind it; partial = the
 - Frost protection caps and winterisation outcomes are engine authority; the UI shows them.
 - Soil water stress and the yield factor are engine crop authority; the UI shows the estimate and the settled harvest.
 - Weather and forecasts are engine weather authority; the UI never fabricates a measurement.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-16-testing-probes.md`.
+- **Delivered since the report:** proof receipt; envelope witness; call-id replay/conflict ledger; integrity "Try it" drawer with findings; provenance seal; honesty formatters. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - There is no single Water card: the player must scroll through nine panels (capacity, sources, comparison, rights, pivot, frost, zones, sensors, drainage) to assemble the season budget in their head. The prompt's "stacked bar of right used / reserved / left" does not exist; the closest is a `MetricGauge` plus a text line (`water-desk.tsx:488-517`).
+  - The planner's preview is an estimate of the pass, not of the season: it multiplies mm by acres (`water-plan.ts:250-285`) and divides by LPM for hours, but never subtracts from the remaining right, never shows the stage weight in the preview, and never says "this leaves N ML for the grain stage".
+  - The wizard's confirm does not commit: it opens the generic irrigation form (`irrigation-pass-wizard.tsx:226-241`), so the player re-enters the same numbers in a second surface and the wizard's preview is disconnected from the final dry-run.
+  - Measurement honesty is uneven: the sensor card is exemplary (`water-desk.tsx:1135-1138`), but stress %, soil water mm and the drought gauge are printed without a source or an estimate tag, and `capacityStatus` sums every key matching `ml` recursively (`water-plan.ts:188-215`), which can over-count a limit reported under two aliases.
+  - The frost card is informational: no protection cap, no arm button, no statement that an Evening arm executes at Night. The winter checklist is strong, so the frost row is the weaker sibling.
+  - A failed well is only visible indirectly: the source row gets a status badge (`water-desk.tsx:582-587`) and the irrigation action becomes unavailable, but the two fixes (service the pump, add a generator) are not offered together.
+  - Prevented planting is buried in a collapsed "More chores" group and gives no eligibility preview before opening the form.
+  - The season summary never states whether the configuration was survivable; the score gates only report Outcome and Profitable (`season-recap.ts:218-231`).
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

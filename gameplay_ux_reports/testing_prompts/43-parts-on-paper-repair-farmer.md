@@ -132,3 +132,18 @@ Legend: yes = the surface supports the requirement today; partial = a piece exis
 - Upkeep haircuts and due windows are engine rules (`upkeep.ts:149-153,262-269`); the UI displays them.
 - NAV is scoring authority; the UI never adjusts it.
 - If the engine does not publish a delivery date, the parts order shows "Date unavailable".
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-16-testing-probes.md`.
+- **Delivered since the report:** proof receipt; envelope witness; call-id replay/conflict ledger; integrity "Try it" drawer with findings; provenance seal; honesty formatters. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - There is no job card. `machine-care-wizard.tsx:33-36` filters operations to `entry.available`, so a repair blocked by missing parts disappears from the list instead of staying disabled with `2 of 4 parts on hand` and a link to order. The engine's refusal (`PARTS_UNAVAILABLE`, `machinery-repair.ts:240-295`) is only seen after submit as an outcome banner.
+  - The quote basis is not shown. The engine returns `valueBasisCents` (full-condition), `publishedQuoteBasis: 'full_condition'` and `netNavCents` (`machinery-repair.ts:455-495`), but `equipment-desk.tsx:554-570` renders parts, labour, total and downtime only.
+  - Parts on hand is never counted. `machine-dossier.ts:298-326` lists linked part records with condition and value; it does not produce `required / on hand / eta`.
+  - No upkeep list or haircut. `upkeep.ts:262-269` defines the asset haircut and `machinery.ts:794-810` folds neglect into breakdown odds; the only "Upkeep" text in the UI is an automation plan value (`equipment-desk.tsx:1354-1387`).
+  - The service due window is a readout, not a gate: `serviceMarker` (`machine-dossier.ts:1274-1310`) shows hours and percentage, but the `dueWindowOpen` rule (`upkeep.ts:149-153`) and the `This service is not due yet` refusal are not surfaced.
+  - No NAV machine line. The HUD prints a single NAV string (`view-model.ts:284-290`); `machineBookValueCents` (`machinery.ts:1996-2012`) and the condition-scaled value never appear as a line.
+  - No labour-hours line in the desk quote, and "Upkeep" is absent from the glossary (`glossary.ts:21-432`; only `Engine hours` at `374-380`).
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

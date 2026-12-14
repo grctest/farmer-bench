@@ -138,3 +138,20 @@ Legend: yes = a dedicated surface exists today; partial = reachable through a ge
 - Block growth, biennial, age and quality factors are engine calibration; the UI displays them.
 - Owner-hour capacity, care windows and the five-year bearing gate are engine truth.
 - Buyer grades, liens and structure salvage are engine truth; the UI never recomputes NAV.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-01-consequence-chains.md`.
+- **Delivered since the report** (wave run, per the area plan): work-window strip with wrap-around, alert ranking/dedupe/critical floor, HUD deadline pin, herd care-due card.
+- **Still open:**
+  - The Perennials desk is a generic state walk: `EntityRecordView.fields` keeps at most fourteen scalars (`sessions/records.ts:125,149-165`) and duplicate `kind:id` records collapse (`199-216`), so several cherry blocks can fold into one row and the fields arrive in schema order, not the order a player reads.
+  - The computed block view - `yearsToBearing`, `cropLoadPct`, `standHealthPct`, `diseasePressurePct`, `lastPruneYearIndex`, `nextTool`, `nextHarvestYearIndex`, `bearsWithinHorizon` (`perennial-blocks.ts:1528-1603`) - is published inside the field observation (`tools/registry/observability.ts:575-589`), but `liveMetricsFor` only reads top-level scalars of a matching field (`record-context.ts:37-64`), so only `perennialQualityFactor` surfaces. The desk reads `perennialBlock.yearsToBearing` for a "ready" count and never displays it (`perennial-desk.tsx:89-102`).
+  - The five-year wait is the emotional core and has no surface: the "Not bearing yet" panel only fills when a record reports a bearing-ish field (`perennial-desk.tsx:502-526`), which the raw block record does not, so a juvenile cherry block can show "No block is reported as not bearing."
+  - Establishment is Manual-only. The Guided catalog has no perennial action at all (`action-catalog.ts`), so a student cannot establish a cherry block from the Guided Farm and never sees the training-system trade-off (`perennial-blocks.ts:243-253`) or the 2,000,000¢/acre cost before commitment.
+  - The wrap-around prune window is not drawable: `windowAlerts` computes `dueDay - currentDay` and drops negatives (`perennial-plan.ts:403-409`), so `355-65` is read as a window that ended on day 65. The engine's real alert already carries `expectedWindow` and `nextOpenDay` (`perennial-blocks.ts:1692-1701`) and lands in the generic Alerts list.
+  - The ×0.85 unpruned penalty, the overload term, frost injury and the biennial dip are computed (`perennial-blocks.ts:1487-1509`) and never attributed. The vintage table reads generic year rows and cannot distinguish a real harvest from an advisory or skipped entry (`perennial-plan.ts:337-363`), while the engine deliberately excludes both from the mean (`perennial-blocks.ts:1501-1504`).
+  - Fruit-lot cards drop the fields the engine already stamps: no lien chip, no buyer reply, no "instant sale, no cooler" basis, and the sell and dispose verbs are absent from the Guided catalog even though the tools exist (`tools/registry/perennial-blocks.ts:375-393`).
+  - Structure resale is a `PERENNIAL-<fieldId>` structure record, but the block board filters records by `perennial` in the *kind* only (`perennial-desk.tsx:107-109`), so a plain `structure` record is invisible even though `blockChoices` would accept it by id (`perennial-plan.ts:110-125`).
+  - Owner hours are charged per action (`tools/registry/perennial-blocks.ts:31-87`) but no capacity card shows today's worked hours, and `extendedSystems.wellbeing` is not read anywhere in `_astro`, so a refusal arrives as `OWNER_HOURS_EXCEEDED`.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

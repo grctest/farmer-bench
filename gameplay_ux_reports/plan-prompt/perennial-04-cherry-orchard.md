@@ -136,3 +136,21 @@ Legend: `yes` = shipped and legible in that mode; `partial` = data or a control 
 - The five-year bearing gate and the run horizon are engine rules (`perennial-blocks.ts:111`, `1528-1596`).
 - Weather-driven chilling and frost come from the simulation (`chill-photoperiod.ts`).
 - Whether removal can be previewed without a `dry_run` extension is a tool-contract decision.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-06-crops-pests-and-perennials.md`):
+  - perennial hub fixes
+- **Still open** (this report's own Gaps):
+  - **The five-year timeline does not exist.** The desk's only timeline is the vintage table, which slices the last five rows (`perennial-desk.tsx:414`) and depends on year-named records (`perennial-plan.ts:58-59`, `338-363`). The block projection publishes `ageYears`, `yearsToBearing`, `nextHarvestYearIndex` and `horizonYears` (`observe.ts:1072-1093`), and none of it is drawn. - still open
+  - **Block identity collapses.** `collectEntityRecords` names the nested block from `cropId` (`records.ts:99-122`), so two cherry blocks share `perennialBlock:cherry` and one is dropped by the seen-id set. - still open
+  - **NAV and resale are one merged, usually empty, line.** `blockPlan` reads one matching field and labels it `NAV / resale` (`perennial-plan.ts:234-241`); the block record has no such field. The structure's resale is in the Equipment desk (`equipment-desk.tsx:1617-1619`), and `get_perennial_status` already returns both `salvageValueCents` and `realizableValueCents` (`registry/perennial-blocks.ts:560-600`) - but only to the tool reader. - still open
+  - **Removal has no preview.** The tool posts salvage and a same-year charge with no `dry_run` (`registry/perennial-blocks.ts:437-458`), even though the engine returns `salvageValueCents`, `salvageBasis`, `sameYearRemovalChargeCents` and `removedStructureId` (`perennial-blocks.ts:1339-1459`). - still open
+  - **The horizon warning is a tool string.** `paybackBeyondHorizon` and its warning sentence live in `get_perennial_status` (`registry/perennial-blocks.ts:574-590`), and the alert prints raw cents (`observe-alerts.ts:1058-1063`). - still open
+  - **Chill has no meter.** 1,000 hours is the headline requirement and no accrued value is projected (`observe.ts:1072-1093`). - still open
+  - **The band is inconsistent.** The prompt teaches 105-165%, the engine rejects above 100 (`perennial-blocks.ts:580-582`), and the target is 68 (`:172`). - still open
+  - **Establishment is an unprepared form.** `cropId` options come from the annual crop catalog (`entity-options.ts:60`), which excludes orchard ids (`registry/perennial-blocks.ts:149-151`), and training is free text. - still open
+  - **No anniversary note, no tutorial, no hint.** Nothing in the frontend mentions orchard anniversaries, the tutorial chain omits perennials (`tutorial.ts:74-107`), and hints omit them (`hints.ts:3-35`). - still open
+  - **The biennial explanation is absent.** The factor applies silently at harvest (`perennial-blocks.ts:1504-1509`). - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

@@ -140,3 +140,24 @@ Legend: yes = a dedicated working surface; partial = a generic, read-only or JSO
 - Disease-pressure modelling, suppression settlement and harvest settlement are core-owned (`agronomy.ts:1687-1692`; `beneficials.ts:335-357`); the UI presents the provisional band and the observed severity.
 - Per-guild scouting persistence (`field-work.ts:919-928`) and the single-profile `pestPressure` projection (`observe-alerts.ts:3526-3560`) are server work, not a frontend patch.
 - Cash-only purchasing is a catalogue limitation; the lot unit mismatch (`bee_supply.json:111-123`) needs a catalogue decision, and a lot picker appears only when real beneficial lots exist.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · open (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-05-livestock-and-wildlife.md`):
+  - pond/wildlife/beneficial cards
+  - shop species cards
+- **Still open** (this report's own Gaps):
+  - The release record cannot name its target: `BeneficialRelease` persists only `beneficialId` and dates (`beneficials.ts:182-188`), so `targetList` falls back to links (`pest-plan.ts:433-451`) and the card reads `Targets: predatory_mite` (`pest-desk.tsx:674-685`). - _likely addressed - verify_ (wave: "pond/wildlife/beneficial cards")
+  - `coveredTargets` is built from those same target strings (`pest-plan.ts:727-747`), so the `· released` chip can never light up for `gray_leaf_spot` (`pest-desk.tsx:747-762`). - still open
+  - No countdown: `daysRemaining` is computed (`beneficials.ts:271`) and shipped in the field observation (`observe-alerts.ts:3455`; `observe.ts:1186-1194`) but the dashboard reads `beneficialReleases` only in the greenhouse card (`field-desk.tsx:284,330-332,409-410`). - _likely addressed - verify_ (wave: "pond/wildlife/beneficial cards")
+  - No release history with outcomes: the "Beneficial releases" card is a live record list (`pest-desk.tsx:651-690`); expired rows vanish when the next release rewrites the field array (`beneficials.ts:204`), and no observed severity is attached to a release. - _likely addressed - verify_ (wave: "pond/wildlife/beneficial cards")
+  - Cap is shown farm-wide while the engine cap is per field: the badge counts every release card (`pest-desk.tsx:635-647`) against `MAX_BENEFICIAL_RELEASES_PER_FIELD` (`beneficials.ts:63,152-158`). - _likely addressed - verify_ (wave: "pond/wildlife/beneficial cards")
+  - The comparison never says "fungicide": the spray card is labelled `Spray` (`pest-plan.ts:1210-1231`), has no residue/PHI summary beyond the Review tab's generic plant-back text (`pest-desk.tsx:1589-1642`), and no "best when" line. - still open
+  - The default comparison is hardcoded to wasp vs lacewing (`pest-plan.ts:763-769`), so mites never get the side-by-side note even when they are the disease option. - still open
+  - Triage's Beneficial column stays empty for a gray leaf spot problem because it matches release targets, which are organism ids, against pest ids (`pest-triage-wizard.tsx:161-174`). - _likely addressed - verify_ (wave: "pond/wildlife/beneficial cards")
+  - The low band is not explained anywhere: 25% is shown without the source line, the floor, or the arithmetic that 75% of the pressure effect remains at this band (`beneficials.ts:380-382`; floor 0.4 does not bind at 0.25). - _likely addressed - verify_ (wave: "pond/wildlife/beneficial cards")
+  - No warning that a broad-spectrum insecticide spray silently removes active releases (`crop-operations.ts:1099-1119`); a player can lose a 28-day release without any message. - still open
+  - The mite's 2,000¢/acre release price and the 2,000¢ "each" shop lot (`bee_supply.json:111-123`) use different units with no explanation. - _likely addressed - verify_ (wave: "shop species cards")
+  - No `Severity held steady` versus `Severity improved` copy exists; a flat outcome is indistinguishable from a win. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

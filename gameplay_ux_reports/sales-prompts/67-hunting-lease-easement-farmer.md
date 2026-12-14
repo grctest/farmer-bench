@@ -141,3 +141,20 @@ Legend: yes = the mode supports it today; partial = a raw readout or one leg exi
 - Duty requirements and their day-90/day-120 timing are engine rules.
 - Ledger account names and posting behavior are engine truth.
 - How committed acres block crop development is an engine rule; the UI reflects it.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: in-progress.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`.
+- **Delivered since the report:** market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - The bands are not offers. The only readable surface is a generic form populated by the tool schema (`action-catalog.ts:901-905`); the rates ($65/ac easement, $25/ac hunting lease), the cropping restriction and the duty days are never presented as a choice (`land-enterprises.ts:62-82`).
+  - There is no trade-off view. A `versus crops` estimate does not exist, and the field's committed acres are only a state field (`land-enterprises.ts:318-334`), so the player cannot see what they give up.
+  - The map is silent. No farm-board tile or field card shows an enrolled field, even though the engine records `enrolledAcres` per field (`land-enterprises.ts:710-722`).
+  - Duties have no calendar. The day-90 and day-120 markers exist only as engine alerts (`land-enterprises.ts:697-724`) and inbox notices; no countdown, no work-order link and no `Complete now` action are visible.
+  - Termination is blind. `clawbackPreviews` is computed (`land-enterprises.ts:706-709`) and returned by the tool (`registry/land-enterprises.ts:67-95`), but there is no confirm dialog showing the exact amount before the player commits.
+  - The ledger is generic. Payments post to named accounts (`land-enterprises.ts:66,77`) but the Money desk shows a generic ledger table (`finance-desk.tsx:773-784`) with no per-enterprise running total.
+  - The easement table is a records dump. `land-desk.tsx:490-559` lists id, kind, acres, width, expiry and obligations; it does not show the annual payment, the next payment day, the duty status or the band.
+  - Lease renewal is the wrong flow. `LeaseRenewalWizard` renews lease records (`lease-renewal-wizard.tsx:122`), not land-enterprise enrollments, so end-of-term renew or switch has no home.
+  - No missed-duty recovery is presented; the engine sweep claws back and posts a notice (`land-enterprises.ts:499-560`) but the UI has no `Complete now` path.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

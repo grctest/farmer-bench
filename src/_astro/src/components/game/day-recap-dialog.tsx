@@ -3,7 +3,9 @@ import { Button } from '@/components/ui/button';
 import { automationStatusSlice } from '@/game/automation-plan';
 import { describeFarmDelta, type FarmDelta } from '@/game/feedback';
 import { asRecord } from '@/game/format';
+import { phaseGradient, phaseGlyph } from '@/game/phase-style';
 import type { GameSuggestion } from '@/game/suggestions';
+import { farmhandLine } from '@/game/voice';
 import { useFocusTrap } from '@/hooks/use-focus-trap';
 import { money } from '@/lib/format';
 
@@ -263,6 +265,16 @@ export function DayRecapDialog({
   const dialogRef = useFocusTrap<HTMLDivElement>(open);
   if (!open) return null;
   const lines = describeFarmDelta(delta);
+  const phase = context?.session.phase ?? 'morning';
+  const voice = farmhandLine({
+    day: nextDay,
+    phase,
+    ...(context?.calendar?.season === undefined
+      ? {}
+      : { season: context.calendar.season }),
+    cashDeltaCents: delta.cashDeltaCents,
+    newMessages: delta.newMessages,
+  });
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
       <div
@@ -272,10 +284,22 @@ export function DayRecapDialog({
         aria-label={`Day ${day} recap`}
         className="fb-rise max-h-[90vh] w-full max-w-lg overflow-auto rounded-xl border bg-background p-5 shadow-xl"
       >
-        <p className="text-xs uppercase tracking-wide text-muted-foreground">
-          Day {day} complete
-        </p>
-        <h2 className="mt-1 text-xl font-semibold">Day {nextDay} begins</h2>
+        <div
+          className={`fb-stamp mb-3 rounded-lg bg-gradient-to-r px-3 py-2 ${phaseGradient(phase)}`}
+        >
+          <p className="text-[11px] uppercase tracking-[0.18em] text-muted-foreground">
+            Day {day} complete
+          </p>
+          <h2 className="text-xl font-semibold">
+            {phaseGlyph(phase)} Day {nextDay} begins
+          </h2>
+        </div>
+        <blockquote className="mb-2 border-l-2 border-primary/40 pl-2 text-sm italic text-muted-foreground">
+          “{voice}”
+          <footer className="mt-0.5 text-[10px] uppercase tracking-wide not-italic">
+            The farmhand
+          </footer>
+        </blockquote>
         {lines.length === 0 ? (
           <p className="mt-2 text-sm text-muted-foreground">
             No major changes overnight.

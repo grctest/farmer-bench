@@ -121,3 +121,18 @@ Legend: yes = dedicated player-facing surface; partial = reachable through a gen
 - The exact milking hours per cow, quality penalties, mastitis rolls, tank cooling curve and specialty skill floor are engine rules; the UX displays and explains them.
 - The robotic milker's internal automation effects are engine-side; the UX shows its status and schedule but does not change what it does.
 - Off-duty life is intentionally absent; no housing or family screens for the milker.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-10-people-and-contractors.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: crew readiness + worker cards, counterparty standing, contractor shelf/peak marker, consult reply card, delegation board.
+- **Still open** (this report's own Gaps):
+  - **The milker is anonymous.** The specialty, parlor qualification and qualified-crew count are computed (`observe-views.ts:4066`, `:4092-4096`, `:4690-4728`) and never shown. - still open
+  - **The rhythm is missing.** `milkingsPerDay`, `milkingsToday` and `missedMilkings` exist on the herd (`src/farmbench/engine/dairy-operations.ts:156-170`) and in the observation, but the dairy desk shows only tank and product totals. - still open
+  - **SCC is dropped.** It is published in `parlourCrew` and matched by `DAIRY_KEY` (`dairy-plan.ts:103`) but never read into a row, so the number that moves the milk price is invisible. - still open
+  - **The hold has no date.** The player sees `2 day(s) left` but not the sell date, the animals, or a blocked sale on the lot. - still open
+  - **A missed milking is silent.** No gap appears on a schedule, so the 15% yield cut arrives unexplained. - still open
+  - **The specialty reads as a wage band.** There is no chip and no note that the worker's normal payroll row covers it. - still open
+  - **No recovery path.** `No milker today` is not a state the parlor card can show, let alone reassign. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

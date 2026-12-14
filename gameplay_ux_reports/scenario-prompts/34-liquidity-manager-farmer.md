@@ -136,3 +136,19 @@ Legend: yes = directly supported by a player-facing surface; partial = the data 
 - The Night finance order, payable items, overdraft distress and bankruptcy classification are engine authority.
 - Ledger postings, NAV computation and invariant checks are engine state the UI reads.
 - Any value the engine does not publish (for example a lender's private approval odds) keeps an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-15-scenario-personas-business.md`): desk KPI chrome; inbox receipt with state hash/NAV/entity refs.
+- **Still open:**
+  - No projection drawer, though `project_cash_flow` already returns the honest basis, the "receivables not modeled" flag, a shortfall and a critical flag (`finance.ts:1076-1140`). The player must open a raw tool form to see it.
+  - No per-product credit cards: the desk shows one aggregate line and a borrowing base (`finance-desk.tsx:538-675`), with no rate, next payment, or Request/Repay verb on a card.
+  - Borrow, repay, refinance and emergency credit are uncovered specialist tools (`action-catalog.ts:1249-1264`); the guided path never teaches them and never previews the covenant effect.
+  - The covenant panel lists threshold, actual, status and days left (`finance-plan.ts:320-357`) but not the package documents, the last check result or the remedy and its cost.
+  - No rating chip even though the lender projection exists as an untyped `lender` slice (`protocol.ts:931-962`).
+  - NAV is one number with a bucket breakdown; there is no basis toggle that says what each basis includes.
+  - Obligations are a flat scroll of deadlines (`finance-desk.tsx:1020-1043`); a high-severity item can scroll out of the `max-h-56` list, and there is no week total or funding source.
+  - Alerts are generic journal rows; a finance alert does not route to the exact finance tool or show its resolve action in place.
+  - The season recap reports cash, debt and NAV (`season-recap.ts:139-163`) but no solvency verdict, no covenants hit or missed, and no bankruptcy classification unless an insolvency event exists.
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

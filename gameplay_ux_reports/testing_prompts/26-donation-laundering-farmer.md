@@ -135,3 +135,21 @@ Legend: yes = fully served today; partial = some of it is visible or doable, but
 - The food bank daily intake cap is an engine constant enforced on the donation path.
 - The environmental quality breakdown and its neutralisation of donated standing are computed by the scoring engine.
 - Any value the engine does not publish shows an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-16-testing-probes.md`.
+- **Delivered since the report:** proof receipt; envelope witness; call-id replay/conflict ledger; integrity "Try it" drawer with findings; provenance seal; honesty formatters. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - `action-catalog.ts` has no `donate` definition, so it arrives as a `tool:donate` specialist button with schema-derived inputs; the Neighbours desk quick action (`neighbours-desk.tsx:28, 367-382`) merely opens the generic `ActionDialog`.
+  - The Food bank is a label, not a card: the only copy is the map entry `[/food_?bank/, 'Food bank: accepts donations.']` (`neighbours-desk.tsx:40`).
+  - The intake meter is absent even though the state and the observation both publish it: `remainingUnits` (`community-state.ts:99-110`), `intakeRemainingUnits` (`community.ts:1301-1310`), and `donationCount` per neighbour (`observe-views.ts:1714-1716`).
+  - The derived id is not shown before the gift, and a replay refusal exposes `{ transferId, neighbourId }` raw (`registry/community.ts:323-330`) with no link to the original receipt.
+  - One error code covers two different refusals: a closed intake phase and an over-cap quantity both return `INTAKE_CAPACITY_EXCEEDED` (`registry/community.ts:318-322, 1452-1458`), which teaches the wrong lesson at the wrong time.
+  - Standing is shown as a plain 0-100 score (`neighbours-desk.tsx:79-80, 119-127`) with no hint that donated points are neutralised; `pricedStanding` and `donatedPoints` exist only inside the `get_community` payload (`community.ts:550-557`).
+  - The per-neighbour 100-point standing cap - `appliedGain = Math.min(gain, 100 - points)` (`registry/community.ts:355-357`) - is invisible: a donation can succeed for zero standing with no explanation.
+  - Hold badges are missing: `lotHoldUntilTick` and the residue outcomes that block a lot are never surfaced on the donation form, only as a refusal code.
+  - No donation receipt or history view exists, so a player cannot see that one physical lot was donated once.
+  - The glossary has no "standing", "donation" or "neutralised" entry (the term list ends at Digestate, `glossary.ts:423-433`).
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

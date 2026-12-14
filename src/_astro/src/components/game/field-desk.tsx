@@ -13,6 +13,8 @@ import { sensorRows } from '@/game/sensor-plan';
 import { money, titleCase } from '@/lib/format';
 import type { DeskProps } from './desk-types';
 import { GridTelemetryBoard, zoneQualityLookup } from './grid-telemetry';
+import { LimeCard } from './lime-card';
+import { NurseryCard } from './nursery-card';
 
 const FIELD_KIND = /field|paddock|zone|stand|perennial|soil|parcel/i;
 const FIELD_TOOL =
@@ -521,6 +523,29 @@ export interface ZoneRow {
   readonly quality?: number;
   /** True when a work order recorded this zone's commit bit. */
   readonly committed?: boolean;
+  /** Strip rows the engine allocated to this zone, from the spatial view. */
+  readonly stripRows?: number;
+  /** Cells inside those strips. */
+  readonly stripCells?: number;
+  /** Strip row range in text, e.g. "0–5" or "0–2, 8–9". */
+  readonly stripRange?: string;
+  /** True when the engine rounded this zone to zero rows. */
+  readonly stripNeutral?: boolean;
+  /** Burn-adjusted nutrient quality from the Night close, 0-1. */
+  readonly nutrientQuality?: number;
+}
+
+function stripRangeText(
+  strips: readonly { readonly startRow: number; readonly rows: number }[],
+): string | undefined {
+  if (strips.length === 0) return undefined;
+  return strips
+    .map((strip) =>
+      strip.rows <= 1
+        ? String(strip.startRow)
+        : `${strip.startRow}–${strip.startRow + strip.rows - 1}`,
+    )
+    .join(', ');
 }
 
 /**
@@ -532,6 +557,30 @@ export interface ZoneRow {
 export function zoneRows(context: TurnContext): ZoneRow[] {
   const rows: ZoneRow[] = [];
   const quality = zoneQualityLookup(context);
+  const strips = new Map<
+    string,
+    {
+      readonly rows: number;
+      readonly cells: number;
+      readonly range?: string;
+      readonly neutral: boolean;
+    }
+  >();
+  const nutrient = new Map<string, number>();
+  for (const field of context.spatial?.fields ?? []) {
+    for (const strip of field.strips ?? []) {
+      const range = stripRangeText(strip.strips);
+      strips.set(`${field.fieldId}:${strip.zoneId}`, {
+        rows: strip.rows,
+        cells: strip.cells,
+        ...(range === undefined ? {} : { range }),
+        neutral: strip.neutral,
+      });
+    }
+    for (const [zoneId, value] of Object.entries(field.nutrientQByZone ?? {})) {
+      nutrient.set(`${field.fieldId}:${zoneId}`, value);
+    }
+  }
   const committed = new Set(
     (context.workOrders ?? []).flatMap((order) =>
       (order.committedZones ?? []).map(
@@ -559,11 +608,22 @@ export function zoneRows(context: TurnContext): ZoneRow[] {
           ? zone['acres']
           : 0;
       const zoneQuality = quality.get(`${fieldId}:${zone['id']}`);
+      const strip = strips.get(`${fieldId}:${zone['id']}`);
+      const nutrientQuality = nutrient.get(`${fieldId}:${zone['id']}`);
       rows.push({
         fieldId,
         id: zone['id'],
         acres,
         ...(zoneQuality === undefined ? {} : { quality: zoneQuality }),
+        ...(strip === undefined
+          ? {}
+          : {
+              stripRows: strip.rows,
+              stripCells: strip.cells,
+              stripNeutral: strip.neutral,
+              ...(strip.range === undefined ? {} : { stripRange: strip.range }),
+            }),
+        ...(nutrientQuality === undefined ? {} : { nutrientQuality }),
         ...(committed.has(`${fieldId}:${zone['id']}`)
           ? { committed: true }
           : {}),
@@ -594,7 +654,68 @@ export function zoneRows(context: TurnContext): ZoneRow[] {
   );
 }
 
-const ZONE_TOOL = /^(get_zone_detail|get_zone_alerts|get_grid_status|get_nav_breakdown)$/;
+const ZONE_TOOL =
+  /^(get_zone_detail|get_zone_alerts|get_grid_status|get_nav_breakdown)$/;
+
+/** One field's strip bands in row order, as the Field desk overlay reads them. */
+export interface FieldStripOverlay {
+  readonly fieldId: string;
+  readonly bands: readonly {
+    readonly zoneId: string;
+    readonly startRow: number;
+    readonly rows: number;
+    readonly cells: number;
+  }[];
+  readonly headlandRows?: number;
+  readonly fieldRows?: number;
+  readonly fieldCells?: number;
+  readonly reconcile?: boolean;
+  readonly unavailable?: string;
+}
+
+/**
+ * Strip overlays from the spatial projection, one row per field with bands in
+ * row order. Only published values are read; a field with no live grid carries
+ * the reason instead of a guessed band.
+ */
+export function fieldStripOverlays(context: TurnContext): FieldStripOverlay[] {
+  const overlays: FieldStripOverlay[] = [];
+  for (const field of context.spatial?.fields ?? []) {
+    if (field.strips === undefined && field.stripsUnavailable === undefined) {
+      continue;
+    }
+    const bands = (field.strips ?? [])
+      .flatMap((zone) =>
+        zone.strips.map((strip) => ({
+          zoneId: zone.zoneId,
+          startRow: strip.startRow,
+          rows: strip.rows,
+          cells: strip.rows * strip.cols,
+        })),
+      )
+      .sort((left, right) => left.startRow - right.startRow);
+    overlays.push({
+      fieldId: field.fieldId,
+      bands,
+      ...(field.headlandRows === undefined
+        ? {}
+        : { headlandRows: field.headlandRows }),
+      ...(field.heightCells === undefined
+        ? {}
+        : { fieldRows: field.heightCells }),
+      ...(field.fieldCells === undefined
+        ? {}
+        : { fieldCells: field.fieldCells }),
+      ...(field.stripsReconcile === undefined
+        ? {}
+        : { reconcile: field.stripsReconcile }),
+      ...(field.stripsUnavailable === undefined
+        ? {}
+        : { unavailable: field.stripsUnavailable }),
+    });
+  }
+  return overlays;
+}
 
 /**
  * Zone Board: one table of published zone rows with weight share, plus the
@@ -608,6 +729,8 @@ export function ZoneBoard({
 }: Pick<DeskProps, 'context' | 'actions' | 'onOpenAction'>) {
   const rows = zoneRows(context);
   if (rows.length === 0) return null;
+  const overlays = fieldStripOverlays(context);
+  const zeroRows = rows.filter((row) => row.stripNeutral === true);
   const fieldsWithZones = new Set(rows.map((row) => row.fieldId)).size;
   const zoneTools = actions
     .filter((action) => ZONE_TOOL.test(action.toolName))
@@ -646,6 +769,15 @@ export function ZoneBoard({
                 <th scope="col" className="px-1 py-0.5 text-right">
                   Weight
                 </th>
+                <th scope="col" className="px-1 py-0.5 text-right">
+                  Rows
+                </th>
+                <th scope="col" className="px-1 py-0.5 text-right">
+                  Cells
+                </th>
+                <th scope="col" className="px-1 py-0.5 text-left">
+                  Strip rows
+                </th>
                 <th scope="col" className="px-1 py-0.5 text-left">
                   Stage
                 </th>
@@ -657,6 +789,9 @@ export function ZoneBoard({
                 </th>
                 <th scope="col" className="px-1 py-0.5 text-right">
                   Quality
+                </th>
+                <th scope="col" className="px-1 py-0.5 text-right">
+                  Nutrient
                 </th>
               </tr>
             </thead>
@@ -673,6 +808,19 @@ export function ZoneBoard({
                       ? 'not published'
                       : `${row.weightSharePct}%`}
                   </td>
+                  <td className="px-1 py-0.5 text-right tabular-nums">
+                    {row.stripRows === undefined ? (
+                      '—'
+                    ) : row.stripRows === 0 ? (
+                      <Badge variant="outline">no cells</Badge>
+                    ) : (
+                      row.stripRows
+                    )}
+                  </td>
+                  <td className="px-1 py-0.5 text-right tabular-nums">
+                    {row.stripCells ?? '—'}
+                  </td>
+                  <td className="px-1 py-0.5 font-mono">{row.stripRange ?? '—'}</td>
                   <td className="px-1 py-0.5">{row.standStage ?? '—'}</td>
                   <td className="px-1 py-0.5 text-right tabular-nums">
                     {row.gddAccrued === undefined
@@ -693,6 +841,11 @@ export function ZoneBoard({
                     {row.quality === undefined
                       ? 'not settled'
                       : `${Math.round(row.quality * 1000) / 10}%`}
+                  </td>
+                  <td className="px-1 py-0.5 text-right tabular-nums">
+                    {row.nutrientQuality === undefined
+                      ? 'not published'
+                      : `${Math.round(row.nutrientQuality * 1000) / 10}%`}
                   </td>
                 </tr>
               ))}
@@ -724,7 +877,38 @@ export function ZoneBoard({
                     : ` after ${context.spatial.cacheBumps} invalidation(s)`
                 }${context.spatial.lastBumpReason === undefined ? '' : ` · last: ${context.spatial.lastBumpReason}`}.`}
           </li>
+          <li>
+            {rows.some((row) => row.stripRows !== undefined)
+              ? 'Rows and cells are the live grid strips for this zone; rows follow acreage, and a zone with no cells is neutral in the field mean.'
+              : 'Strip rows: not reported - the field has no live grid yet or the engine has not allocated strips.'}
+          </li>
+          <li>
+            {rows.some((row) => row.nutrientQuality !== undefined)
+              ? 'Nutrient quality is the Night-close cell-kernel mean per zone; it already includes the N/P/K burn factors, so a low value is a burn signal, not a missing read.'
+              : 'Nutrient quality: not published - the cell kernel closes per cell at Night and the observation carries no burn summary.'}
+          </li>
         </ul>
+        {context.spatial?.burnThresholds === undefined ? null : (
+          <details className="text-[11px] text-muted-foreground">
+            <summary className="cursor-pointer">
+              Burn thresholds · engine rules, checked per cell
+            </summary>
+            <ul className="mt-1 space-y-0.5">
+              {context.spatial.burnThresholds.map((threshold) => (
+                <li key={threshold.name}>
+                  <span className="font-medium">{threshold.name}</span>{' '}
+                  <span className="font-mono">{threshold.value}</span> ·{' '}
+                  {threshold.scope}
+                </li>
+              ))}
+            </ul>
+            <p className="mt-1">
+              A half-field pass at double rate burns only the worked half:
+              unworked cells never contribute to the severity. Burned cells
+              settle into the same season's quality, shown above once it closes.
+            </p>
+          </details>
+        )}
         {zoneTools.length === 0 ? null : (
           <div className="flex flex-wrap gap-1.5">
             {zoneTools.map((action) => (
@@ -1034,9 +1218,7 @@ export function FieldEnvironmentBoard({ context }: { context: TurnContext }) {
           ))}
         </div>
         {allRows.length > 6 ? (
-          <p className={ENV_ROW}>
-            Showing 6 of {allRows.length} fields.
-          </p>
+          <p className={ENV_ROW}>Showing 6 of {allRows.length} fields.</p>
         ) : null}
       </CardContent>
     </Card>
@@ -1088,11 +1270,16 @@ export function FieldDesk({ context, actions, onOpenAction }: DeskProps) {
   );
   const wildlifeChip =
     selected === undefined ? undefined : wildlifeByField.get(selected.id);
-  const sensors = sensorRows(context.records);
+  const sensors = sensorRows(context.records, {
+    yearIndex: context.session.yearIndex,
+    day: context.session.day,
+  });
   const selectedSensors =
     selected === undefined
       ? []
       : sensors.filter((row) => row.fieldId === selected.id);
+  const farmWideSensors = sensors.filter((row) => row.fieldId === undefined);
+  const expiredSensor = selectedSensors.some((row) => row.expired === true);
   const buySensor = actions.find((action) => action.toolName === 'buy_sensor');
   const sensorPrefill =
     selected === undefined || buySensor === undefined
@@ -1148,6 +1335,12 @@ export function FieldDesk({ context, actions, onOpenAction }: DeskProps) {
         onOpenAction={onOpenAction}
       />
 
+      <LimeCard
+        context={context}
+        actions={actions}
+        onOpenAction={onOpenAction}
+      />
+
       <FieldEnvironmentBoard context={context} />
 
       <GreenhouseBoard
@@ -1155,6 +1348,8 @@ export function FieldDesk({ context, actions, onOpenAction }: DeskProps) {
         actions={actions}
         onOpenAction={onOpenAction}
       />
+
+      <NurseryCard context={context} onOpenAction={onOpenAction} />
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Card>
@@ -1313,14 +1508,46 @@ export function FieldDesk({ context, actions, onOpenAction }: DeskProps) {
                                 ? 'last read not published'
                                 : `last read ${row.lastRead}`}
                             </span>
-                            {row.lifetimeDays === undefined ? null : (
-                              <span className="ml-auto tabular-nums text-muted-foreground">
-                                {row.lifetimeDays} d life
+                            {row.noiseMultiplier === undefined ? null : (
+                              <span className="tabular-nums text-muted-foreground">
+                                noise ×{row.noiseMultiplier}
                               </span>
                             )}
+                            {row.coverageAcres === undefined ? null : (
+                              <span className="tabular-nums text-muted-foreground">
+                                covers {row.coverageAcres} ac
+                              </span>
+                            )}
+                            <span
+                              className={`ml-auto tabular-nums ${
+                                row.expired === true
+                                  ? 'text-destructive'
+                                  : 'text-muted-foreground'
+                              }`}
+                            >
+                              {row.expired === true
+                                ? 'expired - replace it'
+                                : row.daysLeft === undefined
+                                  ? row.lifetimeDays === undefined
+                                    ? 'expiry not published'
+                                    : `${row.lifetimeDays} d life`
+                                  : `${row.daysLeft} d left`}
+                            </span>
                           </li>
                         ))}
                       </ul>
+                    )}
+                    {farmWideSensors.length === 0 ? null : (
+                      <p className="text-[11px] text-muted-foreground">
+                        Farm-wide:{' '}
+                        {farmWideSensors
+                          .map(
+                            (row) =>
+                              `${row.kind}${row.expired === true ? ' (expired)' : ''}`,
+                          )
+                          .join(', ')}
+                        . A farm-wide device covers every field.
+                      </p>
                     )}
                     {buySensor === undefined ? null : (
                       <Button
@@ -1335,7 +1562,9 @@ export function FieldDesk({ context, actions, onOpenAction }: DeskProps) {
                       >
                         {selectedSensors.length === 0
                           ? 'Buy a sensor for this field'
-                          : 'Add or replace a sensor'}
+                          : expiredSensor
+                            ? 'Replace the expired sensor'
+                            : 'Add or replace a sensor'}
                       </Button>
                     )}
                   </div>

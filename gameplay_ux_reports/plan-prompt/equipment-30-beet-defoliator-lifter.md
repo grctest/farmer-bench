@@ -128,3 +128,20 @@ Legend: yes = the surface supports the step today; partial = data or a generic t
 - Sugar percentage, tare and clamp quality math live in the engine.
 - Whether a missing co-op contract is a hard gate or only a fallback (0.8) is a core rule question; the UI must show exactly what the engine does, not promise a stricter gate.
 - Clamp frost-loss modelling and delivery windows are engine-side.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-08-equipment-fleet.md`):
+  - dealer browser/compare
+  - machine identity page
+  - calibration state
+- **Still open** (this report's own Gaps):
+  - **No contract card in the beet flow.** Contract state lives in the marketing desk, not beside the lift; the red "No contract - roots may be refused" state and a one-click route to sign are missing. - still open
+  - **The 42-day lead is only enforced, not explained.** The refusal exists, but the shop/order surface never shows "arrives day N vs lifting window A-B" before the attempt. - still open
+  - **Clamp control is buried in a generic action.** `clampHoldDays` and `clampCondition` are fields of `store_root_crop`, and frost protection is one `action` among many in `manage_storage`; there is no clamp card, no day counter, no temperature, no nightly projection. - still open
+  - **No per-night sugar/tare line.** The engine decays sugar and accumulates tare per clamp day (`crop-quality.ts:248-344`), but the dashboard shows neither the projection nor the effect of protecting or not protecting tonight. - still open
+  - **No settlement sheet.** The preview ticket is generic; sugar %, tare %, deductions and net payment are not laid out as the prompt requires. - still open
+  - **No pass card or wear indicator during lifting.** - still open
+  - **Journal does not link the chain.** Four separate calls produce four unrelated lines. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

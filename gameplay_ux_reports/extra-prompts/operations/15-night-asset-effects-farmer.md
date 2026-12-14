@@ -125,3 +125,18 @@ Legend: yes = present and complete; partial = present but incomplete, generic, o
 - The engine owns asset profiles, the power and service gates, and the once-per-night effect and wear (`automation.ts`, `automation-assets.ts`); the UI displays them.
 - Farm utilities determine power availability (`power-system.ts`); the asset card reflects the utility state.
 - Crew hours for service come from the labour systems; the receipt reports the settlement.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-03-observability-operations-spatial.md`.
+- **Delivered since the report** (wave run, per the area plan): notices/domains/capacity/cash-flow/spatial projections, Farm Desk shell, Zone Board with quality, Work Orders desk with coverage receipt, Grid telemetry drawer, Day Clock/sleep dialog, Night desk, spatial evidence card.
+- **Still open:**
+  - There is no Asset rack. Automation appears as a generic record list inside the Equipment desk (`equipment-desk.tsx:1339-1410`), and power is a separate panel (`power-panel.tsx:119-160`), so the player cannot see power, service and condition for one asset together.
+  - The service queue table shows generic record fields (`equipment-desk.tsx:1570-1615`) but no asset card joins service state with power state and the last-night effect; `automationServiceObservation` and `automationAssetConditionAlerts` (`automation-assets.ts:645-730,801-830`) reach only the specialist status tool and the alerts list. - likely addressed - verify (Night desk)
+  - Skips are silent: when power is out, `runNightAutomations` simply does not execute, and no notice is appended for the skip; the "no effect, no wear" line the prompt asks for does not exist.
+  - Effect notices are appended per asset (`automation.ts:129-178`), but notices are not exposed in `TurnContext` and the journal has no notices tab (`journal-panel.tsx:30-125`), so the "last night" line has no source.
+  - There is no condition history, so planning maintenance before a breakdown is impossible; the only signal is the generic service-due alert.
+  - The power panel shows a fleet summary and outages but no per-asset eligibility (`power-panel.tsx:119-160`).
+  - `service_automation` is hidden in "More chores" (`GameScreen.tsx:865-880`), so the main maintenance verb is three clicks deep.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

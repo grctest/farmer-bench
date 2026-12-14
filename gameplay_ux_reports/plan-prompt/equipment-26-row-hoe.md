@@ -127,3 +127,18 @@ Legend: yes = a dedicated player-facing surface; partial = reachable through a g
 - Whether herbicide-resistance state is persisted is engine-dependent; do not claim a resistance change the simulation does not record.
 - Working width, tractor requirement and operations come from the catalog; the missing row-hoe capacity figure is a catalog entry.
 - Repair quotes, downtime and auction economics are engine numbers.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · open (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-08-equipment-fleet.md`):
+  - dealer browser/compare
+- **Still open** (this report's own Gaps):
+  - **The canopy clock - the core tension - is missing.** No projection carries canopy cover or days to closure, so the player cannot feel "hoe now or lose the window" (`observe-views.ts:2943-2970`). - still open
+  - **Operator skill is invisible.** Injury risk is shown as a bare percentage (`field-ops-plan.ts:151-156`) while the engine's main cause is the assigned worker's skill (`crop-operations.ts:1672-1676`); there is no skill chip, picker or crew shortcut. - still open
+  - **The closed-canopy refusal does not exist.** Only a non-row refusal is implemented (`field-ops-plan.ts:139-141`), and the prompt's "cannot reach the row without damage" case is unhandled. - still open
+  - **Injury is booked but never reported.** A pass can lower the stand (`crop-operations.ts:1661-1700`) yet the row shows no "injury booked" line and the log records nothing; the crop card does not attribute it. - still open
+  - **Depth and hours are not exposed.** The planner has no depth control and the row hoe's catalog `acres_per_hour` is null (`equipment.json:690-714`), so time and fuel cannot be estimated. - still open
+  - **The cheap-but-skilled trade-off is never stated.** The weeder and hoe differ only by button label; the price difference and the row-specific limitation are not compared anywhere. - _likely addressed - verify_ (wave: "dealer browser/compare")
+  - **Misaligned rows are not detected in the UI.** The field picker lists all fields; row geometry comes only from zone data when present. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

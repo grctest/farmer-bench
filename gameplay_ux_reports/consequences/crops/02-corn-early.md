@@ -131,3 +131,20 @@ Legend: yes = a dedicated surface exists today; partial = reachable through a ge
 - The calibrated planting window and frost model are engine calibration.
 - IP settlement and contract fallback are engine settlement; the UI reconciles the ticket.
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-01-consequence-chains.md`.
+- **Delivered since the report** (wave run, per the area plan): work-window strip with wrap-around, alert ranking/dedupe/critical floor, HUD deadline pin, herd care-due card.
+- **Still open:**
+  - There is no hybrid chooser and no comparison. Corn and early corn are two generic cards with a maturity number (`crop-desk.tsx:186-251`); the 195 bu/ac ceiling, 55% disease rating, seed premium and earlier window are never shown together.
+  - The frost escape is not projected. `frostEscapeProjectionFor` computes the maturity day, frost day, margin and risk (`phenology.ts:60-95`), but no observation field carries it and no screen asks for it.
+  - The variety id is a free-text hole. The plant tool reads `variety` / `varietyId` (`registry-work-order-planting.ts:723-783`), while `inputForArg` only offers entity pickers for known keys (`action-catalog.ts:1064-1145`) and `entityOptions` has no variety source, so the player either types an id or never sees the choice.
+  - The catalog disagrees with itself about the hybrid: `varieties.json` lists `corn_early_95rm` as `crop_id: corn`, -8 maturity days and 55% disease resistance (`varieties.json:5-12`), the engine's `VARIETIES` lists it as `cropId: corn_early`, 92 relative maturity and 1,150 GDD (`varieties.ts:43-52`), and the crop catalog says 1,250 GDD (`corn_early.json:7`). The prompt's 95RM / 1,250 GDD story has no single visible source.
+  - The IP gate is invisible. Identity preservation is enforced at harvest and sale (`harvest.ts:83`; `market-system.ts:1594-1606`), the observation publishes `credentials.identityPreserved` (`observe-views.ts:1266-1305`), and no frontend reads it.
+  - The 55% disease rating never reaches the pest desk; only generic pest profiles do (`protocol.ts:986-992`).
+  - There is no Oct 15 harvest deadline chip and no drydown forecast; the deadline exists only as a row in the deadlines tab (`journal-panel.tsx:364-390`).
+  - The seed premium is invisible in the season ledger and the history tab, so the bet's cost cannot be compared with its payoff.
+  - The empty state and the glossary do not mention relative maturity, IP, off-type or the hybrid trade-off.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

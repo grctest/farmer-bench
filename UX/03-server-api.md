@@ -417,7 +417,7 @@ The full `Observation` from the engine is large. `ObservationView` is a projecti
 ## 8. Validation and limits
 
 - Maximum request body: 1 MB. Preview and turn submissions are capped at 64 KB of calls by the dispatcher's own `MAX_ARGS_BYTES` rules.
-- Maximum batch: 12 calls, enforced by the dispatcher and re-checked by the server.
+- No maximum batch size: calls apply independently in order, and the farm's budgets limit real work.
 - Maximum `limit`: 500 for replay, 200 for runs, 200 for transcripts, 100 for history.
 - Tool schemas are cached per catalog hash.
 - JSON parsing rejects duplicate keys? The server uses standard `JSON.parse`; duplicate-key detection is not required for local use, but the schema rejects unknown fields.

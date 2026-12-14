@@ -142,3 +142,21 @@ Legend: yes = the mode exposes the task end to end; partial = something exists b
 - Stem rate, bloom grade and cold-chain math live in the engine (`labor.ts:20-38`, `flower-contract.ts:29-61`).
 - The flower cooler is a capital asset with its own basis; capacity is engine-side (`infrastructure-assets.ts:373-385`).
 - Resale fee math is engine-side; the UI shows the published fee lines.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · open (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-08-equipment-fleet.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: dealer browser/compare, machine identity page, calibration state, structure detail, loader bay, work-order receipt.
+- **Still open** (this report's own Gaps):
+  - The generic readiness card lies for flowers: `harvestReadiness` marks a field ready only on `mature|ready|harvest` stage or full GDD (`crop-plan.ts:319-335`), while the flower contract requires stage `flowering` plus cuts remaining and a cut window (`flower-contract.ts:130-143`). A student is told "not mature yet" at the exact moment the bouquet is ready. - still open
+  - The cut window and the remaining cuts per year are persisted on the stand (`flower-contract.ts:145-172`) but never projected into the dashboard. - still open
+  - No pre-cut dialog exists: the generic work-order form has no bloom stage, expected stems, crew size or skill, per-cut hours, wage estimate, cooler space or cost preview. - still open
+  - Crew binding is buried: the specialty exists (`labor.ts:13-18`, `workforce.ts:44`) but there is no flower line in the crew panel and no "This worker is not qualified for flower cutting" message before submit. - still open
+  - The cooler is only a generic structure row (`storage-structure` with capacity in bunches, `protocol.ts:819-836`); there is no cooler card with temperature, bunches inside, days held and a "move to sale" action. - still open
+  - The prompt's "40 bunches max" does not match the engine's cooler: `FLOWER_COOLER_BUILD_SPEC.capacityBunches` is 2,400 (`infrastructure-assets.ts:373-385`). The UI must show the live capacity, never the prompt's illustrative number. - still open
+  - Wage cost is invisible before the cut and only readable after it in the ledger and the flower enterprise panel (`finance-desk.tsx:727-771`). - still open
+  - Rain and bloom grade are never paired; the grade is only visible after storage decay (`crop-quality.ts:1240-1300`). - still open
+  - The two-crop scope is an engine fact (`machine-capability.ts:869-910`) but the shop card does not say "Cut flowers, Sunflower flowers only", so the refusal is the first explanation. - still open
+  - The cutter has no NAV line of its own in Holdings (`holdings-card.tsx:64-80`). - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

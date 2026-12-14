@@ -144,3 +144,21 @@ Legend: yes = the requirement is fully available in that surface; partial = a na
 - Package requirements, review windows and rollover decisions are engine state.
 - NAV computation, ledger postings and invariants are engine state the UI reads.
 - Any value the engine does not publish (for example a lender's private approval odds) keeps an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-15-scenario-personas-business.md`): desk KPI chrome; inbox receipt with state hash/NAV/entity refs.
+- **Still open:**
+  - `desks.lender` is projected by the engine - pledged lots, advance, enforcement, next covenant check and enabling tools (`observe.ts:3271-3315`; `observation.ts:625-639`) - but no component reads it; `FinanceDesk` only reads `desks.finance` and `desks.carryover`.
+  - No Lender header exists: no rating, review window, package completeness or pending disbursements; the chip row is a flat summary.
+  - Covenant headroom and remedy are missing. `CovenantRow` carries threshold, actual, status and days left only (`finance-plan.ts:39-47`), and the status is UI-derived from key names and direction heuristics (`:276-317`) while the engine computes `covenantResults` and `covenantRemedy` with waiver fees and rate step-ups (`lender.ts:458-558`).
+  - Collateral rows lack advance rate, pledged value and release condition (`CollateralRow` in `finance-plan.ts:30-37`).
+  - No package checklist, so an incomplete package cannot be seen, let alone linked to the missing document.
+  - No guarantee quote card; the rich what-if path in `get_lender_status` is unreachable from the dashboard.
+  - No distress tray for returned payments, supplier holds or recorded denials.
+  - No credit-access reconciliation for the season.
+  - Lien release is not a first-class Guided action; `pledge_collateral` is in the catalog but release and payoff are Manual-only.
+  - Pending disbursements are not separated from cash.
+  - `DeskViews.finance` and `DeskViews.lender` are `unknown` (`protocol.ts:934`, `:952`), so every panel guesses from record field names with regexes (`finance-plan.ts:60-127`); a renamed field silently drops a row.
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

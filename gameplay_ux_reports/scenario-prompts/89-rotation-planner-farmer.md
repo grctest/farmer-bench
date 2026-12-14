@@ -127,3 +127,22 @@ Legend: yes = the surface exists and is specific to the requirement; partial = a
 - Diversity index and zone penalty weighting are engine rules.
 - Field history storage and its four-season bounds are engine state.
 - Plan budgets are player assumptions; engine yield and price truth come from the crop and market engines.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): flower stand/lot detail; field-card primitive; workspace tabs; ~75 code sentences.
+- **Still open:**
+  - There is no Rotation desk. `office-dialog.tsx:61-66` routes a `crops` tab to `CropDesk`, but the desk is a catalog, a guide, a current-stand grouping and a per-field conditions grid - not a history grid or plan board.
+  - Field history is a single joined string (`crop-desk.tsx:1041`) with no year labels, even though the projection carries `yearIndex` and `yieldPerAcre` per season (`protocol.ts:1057-1063`).
+  - The rotation verdict is computed against `field.cropStand?.cropId` (`observation.ts:993-1002`), so the player sees the verdict for what is already planted, never for the crop they are about to choose. The plant form's acceptance check is only reachable after submission.
+  - Advisory versus enforced is not surfaced before planting: the default policy is advisory (`registry-work-orders.ts:127-143`) and produces a `rotation_interval_short` warning, but the desk has no pre-plant preview and no "advised against - planting is allowed" label.
+  - Diversity is per-field only and unlabelled. There is no farm-wide number, no band word and no statement of whether it is a readout or a factor.
+  - No zone-level view: `crop-zones.ts:1533` and `field-history.ts:488-500` compute zone acceptance, and the Field desk lists zone records, but the Crop desk shows nothing per zone.
+  - No penalty explainer: pathogen pressure, weed pressure, root-crop interval and continuous-corn ceiling are not broken out with the crop that caused each.
+  - No plan board and no farm plan: `record_crop_plan` (`field-work.ts:1802`), `record_farm_plan` (`farm-plan.ts:22`) and `get_field_budget` (`field-work.ts:1917`) are raw tools with no curated entry (`action-catalog.ts` has only `set_tillage_system` at line 194).
+  - No assumption markers for crop budgets; the only plan-style preview in the desk is the generic program wizard.
+  - No amend dialog and no variance view: revision and `supersedes` exist in the plan state (`engine/crop-plan.ts:82`), and ledger variance exists in `get_field_budget` (`field-work.ts:1930`), but neither is displayed.
+  - The "Rotation & calendar" card (`crop-desk.tsx:918-970`) groups fields by their current crop, which is not crop history and has no calendar.
+  - `suggestions.ts` has no tight-rotation or continuous-corn suggestion; nothing warns before a third corn year.
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

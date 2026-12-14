@@ -139,3 +139,20 @@ Legend: yes = a dedicated, complete surface exists; partial = the capability exi
 - Second-opinion resolution, confidence composition and contract-review and union-advice gates are engine rules; the UI displays their results.
 - Reputation discounts on professional fees are engine multipliers where they exist; the UI never invents one.
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): unified sale-gate banner across livestock/milk/flower/grain; herd-work slice; workspace tabs; ~75 code sentences.
+- **Still open:**
+  - No Advisors surface: the only consultation presence is the chip count (`info-desk.tsx:28-34,286-296`) and the advice-reads list (`info-desk.tsx:645-689`).
+  - No reply card: advice reads show source, topic, value, band and expiry, but not the question, the recommendation sentence, the basis ("from your soil test and the last 3 passes") or a rebook verb. - likely addressed - verify
+  - No compare card: `resolve_second_opinion` (`consultation.ts:279-323`) exists but the disagreement is never displayed side by side, and the composed resolution is invisible.
+  - No gates: `grain-sale-wizard.tsx` sells without a contract review, and `people-desk.tsx:583-643` shows payroll without a union-advice requirement.
+  - No cap display: nothing shows `3 of 3 agronomist consultations used`.
+  - No advice ledger: fees and decisions are not summarised anywhere; the Finance desk has receipts but no specialist attribution.
+  - `manage_consultation`, `consult_union_rep` and `request_consultation` are specialist rows (`action-catalog.ts:1250-1264`), so Guided Farm has no verbs.
+  - The reply's confidence band is a raw `±` number (`info-desk.tsx:671-674`) without a word band (`low`, `medium`, `high`).
+  - `glossary.ts` has no confidence, second opinion or consultation terms.
+  - No suggestion card when a review is about to expire (`suggestions.ts`).
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

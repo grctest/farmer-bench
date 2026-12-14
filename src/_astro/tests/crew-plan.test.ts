@@ -7,12 +7,14 @@ import {
   contractorQuoteTable,
   coverageGaps,
   crewHierarchy,
+  DAY_RING_TICK_HOURS,
+  dayRing,
   delegationLane,
   delegationLanes,
   FATIGUE_GAP_THRESHOLD,
+  fatigueBand,
   LOW_MORALE_GAP_THRESHOLD,
   onboardingNote,
-  fatigueBand,
   payrollBoard,
   payrollDeadline,
   payrollHold,
@@ -84,7 +86,7 @@ describe('contractor quote table', () => {
       startDay: 15,
       rateCentsPerAcre: 5_000,
       remainingCapacityPct: 40,
-      crewDays: 4,
+      availableCrewDays: 4,
     });
     expect(rows[0]?.cheapestWeek).toBe(3);
     expect(rows[0]?.nextWeekWithCapacity).toBe(3);
@@ -415,6 +417,37 @@ describe('coverage gaps', () => {
   });
 });
 
+describe('day ring', () => {
+  test('reads published hours and marks the long-day tick', () => {
+    const ring = dayRing({
+      hoursUsedToday: 6,
+      shiftHours: 12,
+      hoursBudget: 10,
+      overtimeHours: 0,
+    });
+    expect(ring).toEqual({
+      usedHours: 6,
+      limitHours: 12,
+      usedFraction: 0.5,
+      tickFraction: DAY_RING_TICK_HOURS / 12,
+      budgetHours: 10,
+      overtimeHours: 0,
+    });
+  });
+
+  test('clamps the fraction and drops the tick at a ten-hour cap', () => {
+    expect(dayRing({ hoursUsedToday: 12, shiftHours: 10 })).toEqual({
+      usedHours: 12,
+      limitHours: 10,
+      usedFraction: 1,
+    });
+  });
+
+  test('returns nothing without published hours', () => {
+    expect(dayRing({ shiftHours: 12 })).toBeUndefined();
+  });
+});
+
 describe('payroll board', () => {
   test('sorts hourly rates and counts roles', () => {
     const board = payrollBoard([
@@ -471,6 +504,46 @@ describe('payroll board', () => {
     expect(board.rows.every((row) => row.role === 'worker')).toBe(true);
     expect(board.roleCounts).toEqual([{ role: 'worker', count: 3 }]);
   });
+
+  test('carries published hours, overtime, accrued and withheld pay', () => {
+    const board = payrollBoard([
+      {
+        workerId: 'W-1',
+        name: 'Alex',
+        role: 'operator',
+        wageCentsPerHour: 2_000,
+        hoursUsedToday: 7,
+        payAccruedCents: 14_000,
+        withheldPayCents: 500,
+        payrollOverdueDays: 1,
+      },
+      {
+        workerId: 'W-owner',
+        name: 'Owner (you)',
+        role: 'owner',
+        wageCentsPerHour: 0,
+        owner: true,
+        hoursUsedToday: 9,
+        hoursBudget: 10,
+        overtimeHours: 1,
+      },
+    ]);
+    expect(board.rows.map((row) => row.workerId)).toEqual(['W-owner', 'W-1']);
+    expect(board.rows[0]).toMatchObject({
+      owner: true,
+      wageCentsPerHour: 0,
+      hoursToday: 9,
+      overtimeHours: 1,
+    });
+    expect(board.rows[1]).toMatchObject({
+      owner: false,
+      hoursToday: 7,
+      payAccruedCents: 14_000,
+      withheldPayCents: 500,
+      payrollOverdueDays: 1,
+    });
+    expect(board.rows[1]).not.toHaveProperty('overtimeHours');
+  });
 });
 
 describe('payroll deadline and withheld pay', () => {
@@ -504,8 +577,16 @@ describe('payroll deadline and withheld pay', () => {
   test('sums withheld and accrued pay and keeps the worst overdue days', () => {
     expect(
       payrollHold([
-        { withheldPayCents: 1_200, payAccruedCents: 8_000, payrollOverdueDays: 0 },
-        { withheldPayCents: 300, payAccruedCents: 4_000, payrollOverdueDays: 2 },
+        {
+          withheldPayCents: 1_200,
+          payAccruedCents: 8_000,
+          payrollOverdueDays: 0,
+        },
+        {
+          withheldPayCents: 300,
+          payAccruedCents: 4_000,
+          payrollOverdueDays: 2,
+        },
         { withheldPayCents: 'nope', payAccruedCents: null },
       ]),
     ).toEqual({ withheldCents: 1_500, accruedCents: 12_000, overdueDays: 2 });

@@ -133,3 +133,20 @@ Legend: yes = a dedicated surface exists today; partial = reachable through a ge
 - Growth, gestation, disease and mortality models are engine calibration; the UI displays them.
 - Carcass grade, welfare floor, processor capacity and manure rules are engine/catalog truth.
 - Settlement and NAV are engine settlement; the UI reconciles but never recomputes.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-01-consequence-chains.md`.
+- **Delivered since the report** (wave run, per the area plan): work-window strip with wrap-around, alert ranking/dedupe/critical floor, HUD deadline pin, herd care-due card.
+- **Still open:**
+  - There is no swine page. The Animals desk is one species-agnostic workspace: the herd board, housing capacity, record search and record page (`animals-desk.tsx:848-1134`) never branch on species beyond a `PIG` glyph on the farm map (`farm-board.tsx:58-60`).
+  - Pen density has no surface. The engine publishes bunk centimetres per head, trough spaces and creep warmth (`housing.ts:154-166`), but the housing projection drops them (`sessions/observation.ts:1177-1182`), so the herd page can only show headroom, not adequacy.
+  - Farrowing is generic reproduction. `lastFarrowingYearIndex`/`lastFarrowingDay` gate the next litter (`registry-livestock-husbandry.ts:292-305`), yet the UI shows a calving-style timeline with no farrowing window, creep temperature or cold-wet risk card.
+  - The processor is invisible. Capacity, overflow, and swine carcass grades are implemented (`livestock-processing.ts:52-120,357-382`), but no `TurnContext` field carries them and no screen shows a booked slot or a condemn.
+  - The sale gate explains withdrawal but not swine grade or welfare floor. A withheld pig is blocked (`herd-plan.ts:625-652`); a thin, sick or quarantined pig is not visibly downgraded before delivery.
+  - Manure compliance is desk-level, not pen-level. The MMP AU badge exists (`manure-desk.tsx:269-279`), but nothing links a swine pen to a storage deadline or a fine before it posts.
+  - The empty state is generic ("No herds on the farm yet", `animals-desk.tsx:934-935`) instead of naming feeder pigs, a confinement barn and a pen.
+  - `coldWetRisk`, `newbornHead` and `heatDanger` are observed per herd (`observe-views.ts:3600-3625`) but the herd page never surfaces cold-wet risk, so the sow's main failure mode is invisible.
+  - Journal lines are code translations (`language.ts:3-38`) with no cause, magnitude or affected pen, and the day recap cannot show a welfare or mortality change (`feedback.ts:48-74`).
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

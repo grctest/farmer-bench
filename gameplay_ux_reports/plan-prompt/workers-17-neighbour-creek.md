@@ -138,3 +138,19 @@ Legend: yes = the surface does the job today; partial = some raw or adjacent sup
 - Setback distances, runoff and drift risk, standing deltas, water-right limits and curtailment are engine rules; the UX shows them.
 - The creek catalog entry (0.4 km south, water-body flag) is catalog data; the UX reads it.
 - Whether a near-water application is hard-blocked or allowed with a fine is an engine policy decision; the current engine allows it (`manure-application.ts:642-650`).
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-10-people-and-contractors.md`):
+  - consult reply card
+- **Still open** (this report's own Gaps):
+  - `src/farmbench/engine/community.ts:742-775` computes the water setback gate, but its only caller is `get_drift_risk` (`tools/registry/community.ts:1912`); no screen renders it, and neither `apply_manure` nor `spray_field` consults it. - _likely addressed - verify_ (wave: "consult reply card")
+  - `src/farmbench/tools/registry/manure.ts:594-596` and `src/farmbench/engine/manure-application.ts:642-650` keep a breach committable with an efficacy cut ("free will with fines"), which contradicts the prompt's "no application near water can bypass the gate"; that is an engine policy decision, not a label. - still open
+  - `src/_astro/src/components/game/manure-spread-wizard.tsx:60-65` reads the field from `context.records`, and `records.ts:125-165` caps each record at 14 scalar fields; `distanceToWaterM` sits at `field-state.ts:190`, past that cap, so the setback row is usually "unknown" even though `context.fields` carries the value. - still open
+  - `src/_astro/src/game/manure-plan.ts:186-216` hardcodes a 30 m water/well and 90 m house rule, emits rows only when a field key matches /setback|distance|buffer/, and `:287-292` turns only `warn` rows into a sentence - there is no pass row, no required-versus-actual pair and no creek name. - still open
+  - `src/_astro/src/components/game/water-desk.tsx:26` and `:310` filter on water, right, well, pond, ditch and similar kinds; the creek is a `neighbour` record, so the Water desk never shows it, and `water-plan.ts` has no setback reader (only source classification at `:119`). - still open
+  - The complaint chain with neighbour, kind, day and standingDelta already exists in the observation (`observe.ts:2701-2713`) but is not projected, so no screen can list a runoff complaint or prefill `complaint_id` for `respond_to_complaint`. - still open
+  - `src/_astro/src/game/language.ts:3-30` has no text for `WATER_SETBACK_VIOLATION`, `LABEL_VIOLATION` or `INVALID_COUNTERPARTY`, so the banner explains none of them (`outcome-banner.tsx:179-191`). - still open
+  - No post-rain runoff advisory is surfaced anywhere, although the prompt treats it as a warning the player should see. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

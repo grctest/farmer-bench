@@ -123,3 +123,18 @@ Legend: yes = dedicated player-facing surface; partial = reachable through a gen
 - The exact lab latency draw, ramp extension in peak seasons, the field skill floor and the fatigue formula live in the engine; the UX displays and explains them without recomputing.
 - Off-duty life is intentionally not simulated; no housing, family or after-hours screens.
 - Payroll penalties and workers' compensation math are engine-side; show totals and plain-language reasons only.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-10-people-and-contractors.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: crew readiness + worker cards, counterparty standing, contractor shelf/peak marker, consult reply card, delegation board.
+- **Still open** (this report's own Gaps):
+  - **The field hand has no face.** The Crew card is a shared list item with no specialty, ramp countdown, hours today or available/working/tired chip; the engine publishes all of these on `crewReadiness` (`src/farmbench/engine/observe-views.ts:4054-4122`) but the workers projection drops them (`src/_elysia/app/src/sessions/observation.ts:1049-1064`). - still open
+  - **Soil tests are invisible after submission.** The lab delay is real (`soil-test.ts:353-448`), yet no screen shows a pending sample, its expected day, or the result when it lands; the field record carries `soilTests` but the observation never projects them. - still open
+  - **No instruction field in the guided flow.** The wizard mentions "vague instructions cost extra hours" (`worker-task-wizard.tsx:120-123`) but offers nowhere to write them, so the 1.5x penalty is unteachable and unavoidable. - still open
+  - **No fatigue-after or hours breakdown.** The preview shows the current fatigue gauge (`worker-task-wizard.tsx:171-181`) but not `Fatigue 42 → 57`, and overtime is only a warning line (`worker-plan.ts:61`). - still open
+  - **The task board does not exist.** The prompt's four columns have no equivalent; blocked or waiting work is buried in records. - still open
+  - **Recovery is advisory.** Hints name an absent hand but cannot reassign, and the no-show consequence is not visible at all (`task-assignments.ts:439-449`). - still open
+  - **Empty state is a dead end.** "No workers are employed yet" has no Hire button (`people-desk.tsx:653-656`, `workforce-panel.tsx:57-59`). - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

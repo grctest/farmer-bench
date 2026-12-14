@@ -131,3 +131,22 @@ Legend: yes = the mode exposes the task end to end; partial = something exists b
 - Loss math, tank capacity and calibration effects are engine mechanics (`crop-completion-harvest.ts:790-846`).
 - Grain receiving and wet-holding clocks are server-side.
 - Auction and lien settlement are core.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-08-equipment-fleet.md`):
+  - dealer browser/compare
+  - calibration state
+  - loader bay
+- **Still open** (this report's own Gaps):
+  - The 35-day lead is invisible before purchase: the shop is a generic `Buy machinery` button (`shop-dialog.tsx:124-133`) and `leadTimeDays` only appears on a machine you already own (`protocol.ts:1037-1039`), so "order now to harvest this fall" cannot be decided. - still open
+  - No Harvest Capacity card or comparison: tank (420 vs 350 bu), burn (45 vs 32 L/h), acres/hour (7 vs 4) and price live only in the catalog (`equipment.json:196-249`); the dashboard never puts them side by side, so the capacity gain is unexplained. - still open
+  - No order planner: delivery date versus harvest window is not drawn anywhere; the only trace is a `DateWindow` after the fact (`equipment-desk.tsx:901-931`). - still open
+  - The 420 bu tank is data without a card: `grainTankBu`/`grainTankCapacityBu` (`protocol.ts:1047-1048`) render as raw fields at best, and the unload action is a buried specialist tool (`machinery-logistics.ts:648`). - still open
+  - No wet-holding warning at the moment it matters: Storage shows wet-holding and heating badges (`storage-desk.tsx:349-357`), but the unload decision never says "the chain, not the combine, is the limit". - still open
+  - Settings and header remain generic: the same missing window band and live loss as the class-7, against the same engine loss path (`crop-completion-harvest.ts:790-846`). - still open
+  - The long replacement lead does not change breakdown recovery: the Down badge and repair quote (`equipment-desk.tsx:233-274,1041-1074`) read identically to a skid loader's. - _likely addressed - verify_ (wave: "loader bay")
+  - Auction on a $240,000 asset shows no hammer, commission, transport or NAV delta (`equipment-desk.tsx:1281-1322`). - still open
+  - No suggestion ever says "order now" or "your harvest capacity is short": suggestions cover a mature field and a market event (`suggestions.ts:111-125,260-274`), not equipment capacity. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

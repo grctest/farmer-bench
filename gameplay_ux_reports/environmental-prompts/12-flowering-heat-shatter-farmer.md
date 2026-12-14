@@ -132,3 +132,20 @@ Legend: yes = a dedicated, labeled player-facing surface; partial = the value is
 - Grain heat thresholds and whether they are reachable on a given seed are engine and calibration questions; the UI must not invent a heat event to make the lesson land.
 - Harvest yield and grade settlement remain engine authority (`src/farmbench/engine/crop-completion-harvest.ts`); the UI attributes, it does not calculate.
 
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
+- **Delivered since the report:** regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - **No Flowering watch card.** The Crop desk never groups anthesis, heat outlook, dryness and shatter; the only flowering evidence is an alert sentence after the damage has begun (`observe-alerts.ts:1264-1274`).
+  - **Anthesis is published but invisible.** `predictedFloweringDay` sits on every stand observation unread, so the player cannot prepare before the fragile fortnight (`observe-views.ts:3259-3261`).
+  - **No stage ladder.** There is one stage chip (`src/_astro/src/game/crop-plan.ts:166-171`); no anthesis marker, no projected date, no estimate bracket.
+  - **The heat band is missing.** The seven-day temperatures exist but are never compared with the crop's flowering threshold, so a hot window is just warm weather (`protocol.ts:1152-1161`).
+  - **Grain-set loss is hidden in stand quality.** The factor changes `thermalQuality` (`agronomy.ts:1972-1990`) without a receipt; the harvest explain names shatter but not heat (`observe-views.ts:2546-2571`).
+  - **Shatter arrives as an alert, not a meter.** Canola and dry-bean warnings fire only once risk is already material (`observe-alerts.ts:1360-1400`).
+  - **The two losses are conflated.** One alert sentence says "heat/shatter yield loss applies", teaching the opposite of the prompt's core distinction (`observe-alerts.ts:1267-1271`).
+  - **No trade-off preview.** Harvest is a generic form; there is no "cut now: save 40 bu of shatter, give up 18 bu of fill" pair.
+  - **No glossary entries** for anthesis, grain set or shatter; "Harvest window" and "Moisture" are the closest (`src/_astro/src/game/glossary.ts:79,86`).
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

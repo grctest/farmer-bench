@@ -137,3 +137,20 @@ Legend: yes = the mode has a working surface today; partial = reachable but miss
 - Weather events must target infrastructure assets and respect the protection action (`infrastructure-assets.ts:1308-1720`).
 - The damage caps and NAV pricing must come from one engine authority (`infrastructure-service.ts:378-400`).
 - Inspection risk and seeded outcomes are engine rules (`infrastructure-assets.ts:915-930`).
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-09-automation-infrastructure-energy.md`):
+  - infrastructure watch
+- **Still open** (this report's own Gaps):
+  - The culvert renders as a bare asset row: the card does not say `Serves: Lane north, Field 3`, has no lane chip, no flood-exposure chip and no `Why?` note (`water-desk.tsx:1169-1210`). - still open
+  - `assetWatch` already projects a culvert as `kind: ditch` with both `field_access` and `drainage` affects (`observe-views.ts:1947-1985`, `observe-views.ts:2124-2148`), but the desk never reads it; worse, grouping by `kind` would file culverts under ditches, so a watchlist needs `assetId`/asset kind rather than the watch kind alone. - still open
+  - No inspect, repair, construct or protect buttons: the action catalog has no infrastructure entries, and the water desk quick actions only filter catalog actions (`water-desk.tsx:26-27`, `water-desk.tsx:1313-1330`). - still open
+  - Storm exposure is invisible: there is no frontend surface for a flood or storm warning at all, so the player cannot choose to protect before the event even though `protect_flood_assets` is priced and `floodProtected` is persisted. - still open
+  - No damage receipt with the cap, the protected reduction and the NAV delta; the journal shows only generic turn results (`journal-panel.tsx:135-279`). - still open
+  - The lane block is never connected to the field: a failed culvert pauses work through the gate (`infrastructure-service.ts:319-360`), but no banner names the lane and offers `Repair` or `Use another route`. - still open
+  - There is no reminder for the 120-day due day in the Inbox or on the Deadline wall; `observe-alerts.ts:517-680` has no infrastructure loop. - still open
+  - The `maintenanceDue` infrastructure check (`shop.ts:271-283`) uses a raw `dueDay < day` comparison that ignores the year, disagreeing with `infrastructureOverdueDays` (`infrastructure-service.ts:103-121`). - still open
+  - The empty state (`water-desk.tsx:1146-1149`) does not explain what a culvert does; the glossary has no `culvert`, `crossing`, `service factor` or `flood protection` entry; `explainCode` has no `INSPECTION_DEFECT` copy (`language.ts:47-57`). - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

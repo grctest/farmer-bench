@@ -9,6 +9,7 @@ import type {
   JobRequest,
   JobView,
   LeaderboardView,
+  LensEvidenceView,
   LogLine,
   PreviewResult,
   ReplayPage,
@@ -136,6 +137,8 @@ export const api = {
   getHealth: () => request<HealthView>('/health'),
   getConfig: () => request<ConfigView>('/config'),
   getCatalog: () => request<CatalogView>('/catalog'),
+  getLensEvidence: () =>
+    request<LensEvidenceView>('/reference/lenses'),
 
   listRuns: (
     filter: {

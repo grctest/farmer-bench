@@ -136,3 +136,19 @@ Primary flow: open a run → expand checkpoints → open a delta record → read
 - The delta codec, chunk layout and checksum are engine-owned (`grid-tick.ts:1541-1694`, `snapshot-delta.ts`).
 - Persistence chooses the codec (`grid-snapshots.ts:40-69`); the UI only displays it.
 - Older codecs may be unsupported, and the UI must say so rather than attempt a guess.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-03-observability-operations-spatial.md`.
+- **Delivered since the report** (wave run, per the area plan): notices/domains/capacity/cash-flow/spatial projections, Farm Desk shell, Zone Board with quality, Work Orders desk with coverage receipt, Grid telemetry drawer, Day Clock/sleep dialog, Night desk, spatial evidence card.
+- **Still open:**
+  - No checkpoint surface exists in the client; "checkpoint" and "codec" have zero matches in `src/_astro/src`. The only replay is the AI-run frame replay (`RunDetail.tsx:284-307`).
+  - The two codecs are indistinguishable to the player. The persisted wire record uses the field codec (`grid-snapshots.ts:51-55`) while the bench module keeps `grid-delta-v1` (`snapshot-delta.ts:10-17`), and nothing labels either.
+  - `get_grid_status` exposes only a flattened view: snapshot id, layer name, delta checksum and dirty chunk ids (`tools/registry/grid.ts:231-240`). Chunk lengths, byte size, base snapshot and sorted state stay inside the record.
+  - The restore path's verification is invisible: `restoreGridSnapshotsForReplay` returns the restored field ids, verified checksums and delta stats (`grid-snapshots.ts:228-267`), but no route projects them.
+  - A geometry or checksum mismatch aborts deep in the engine (`grid-tick.ts:1686-1689`, `snapshot-delta.ts:109-110`); the player sees a generic tool error code, not "chunk 12 has a geometry mismatch; the original was kept".
+  - Nothing shows "48/48 chunks restored" or a fingerprint comparison, so a partial restore cannot be told from a full one.
+  - No way to compare two records' codec versions, and no mismatch banner or Inspect action.
+  - No evidence card for dirty marking, encode, decode, persistence caller, bench separation or replay.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

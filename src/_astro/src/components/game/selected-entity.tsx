@@ -52,7 +52,7 @@ export function SelectedEntity({
   selection: FarmSelection;
   view: FarmView | undefined;
   actions: readonly GameActionView[];
-  onOpen: (action: GameActionView) => void;
+  onOpen: (action: GameActionView, prefill?: Record<string, unknown>) => void;
 }) {
   if (selection === undefined || view === undefined) return null;
   const entity =
@@ -80,6 +80,15 @@ export function SelectedEntity({
     selection.kind === 'field'
       ? view.fields.find((entry) => entry.id === selection.id)
       : undefined;
+  const buySensor = actions.find((action) => action.toolName === 'buy_sensor');
+  const sensorKey = buySensor?.propertyKeys.find((entry) =>
+    /^field(_id|Id)?$/i.test(entry),
+  );
+  const sensorPrefill =
+    sensorKey === undefined ? {} : { [sensorKey]: selection.id };
+  const expiredSensor = (field?.sensors ?? []).some(
+    (sensor) => sensor.expired === true,
+  );
   return (
     <Card>
       <CardHeader>
@@ -93,6 +102,78 @@ export function SelectedEntity({
           {field.risk.map((chip) => (
             <RiskChip key={chip.id} chip={chip} />
           ))}
+        </CardContent>
+      )}
+      {field === undefined ? null : (
+        <CardContent className="space-y-1.5">
+          <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+            Sensors
+          </p>
+          {field.sensors === undefined || field.sensors.length === 0 ? (
+            <p className="text-xs text-muted-foreground">
+              No sensor on this field. A probe narrows the moisture band; a
+              station covers the whole farm.
+            </p>
+          ) : (
+            <div className="flex flex-wrap gap-1.5">
+              {field.sensors.map((sensor) => (
+                <span
+                  key={sensor.id}
+                  className={`rounded border px-1.5 py-0.5 text-[10px] ${
+                    sensor.expired === true
+                      ? 'border-destructive/40 bg-destructive/10 text-destructive'
+                      : 'border-border bg-muted/40'
+                  }`}
+                >
+                  <span className="uppercase tracking-wide opacity-70">
+                    {sensor.kind}
+                  </span>
+                  {sensor.value === undefined ? null : (
+                    <span className="ml-1 font-medium tabular-nums">
+                      {sensor.value}
+                      {sensor.unit ?? ''}
+                    </span>
+                  )}
+                  {sensor.expired === true ? (
+                    <span className="ml-1">expired</span>
+                  ) : sensor.daysLeft === undefined ? null : (
+                    <span className="ml-1 tabular-nums">
+                      {sensor.daysLeft} d left
+                    </span>
+                  )}
+                  {sensor.lastRead === undefined ? null : (
+                    <span className="ml-1 opacity-70">
+                      last {sensor.lastRead}
+                    </span>
+                  )}
+                  {sensor.noiseMultiplier === undefined ? null : (
+                    <span className="ml-1 tabular-nums opacity-70">
+                      noise ×{sensor.noiseMultiplier}
+                    </span>
+                  )}
+                  {sensor.coverageAcres === undefined ? null : (
+                    <span className="ml-1 tabular-nums opacity-70">
+                      covers {sensor.coverageAcres} ac
+                    </span>
+                  )}
+                  {sensor.farmWide ? (
+                    <span className="ml-1 opacity-60">farm-wide</span>
+                  ) : null}
+                </span>
+              ))}
+            </div>
+          )}
+          {buySensor === undefined ? null : (
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={!buySensor.available}
+              title={buySensor.reason ?? buySensor.description}
+              onClick={() => onOpen(buySensor, sensorPrefill)}
+            >
+              {expiredSensor ? 'Replace the sensor' : 'Install a sensor'}
+            </Button>
+          )}
         </CardContent>
       )}
       <CardContent className="flex flex-wrap gap-2">

@@ -129,3 +129,18 @@ Legend: yes = dedicated player-facing surface; partial = reachable through a gen
 - The cold-wet newborn, brooder and creep assessments, herd discipline, body condition and the nightly livestock tick are engine systems; the UI displays their output (`src/farmbench/engine/livestock-ration.ts:662-725`, `1273-1330`; `src/farmbench/engine/livestock-husbandry.ts:453-484`).
 - Mortality, health and welfare settlement remain engine authority (`src/farmbench/engine/livestock-detail-tick.ts`).
 - The bedding-dry window and creep-zone effectiveness for tracked cohorts are engine wiring concerns; the UI reports their state honestly (`src/farmbench/engine/livestock-husbandry.ts:703`, `790`, `819`).
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
+- **Delivered since the report:** regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - **The newborn read is richer in the engine than on the wire.** `assessColdWetNewborn` returns a code, health penalty, newborn loss share, output multiplier and a note (`src/farmbench/engine/livestock-ration.ts:1273-1330`); the observation keeps only the boolean (`src/farmbench/engine/observe-views.ts:3625-3626`).
+  - **Brooder and creep state are invisible.** Their assessments change head loss (`src/farmbench/engine/livestock-husbandry.ts:453-484`), but neither `brooderTempC` nor `creepZoneWarmed` is in the herd observation, so the player cannot see what protection is in place.
+  - **Bedding state has no home.** It is a chip on the map and a suggestion, not a card with the day it changed; the same source drives both, so a visible card would already be consistent.
+  - **No cohort concept in the UI.** Newborns are a count on the herd (`src/farmbench/engine/observe-views.ts:3621`); the barn has no per-group list to which exposure, bedding or protection could attach.
+  - **No night resolution.** The alert fires before the night; after it, losses appear only as changed head counts in the next observation with no attribution line.
+  - **Husbandry notices are dropped.** Brooder-cold, creep-chilled and bedding-short messages are notices (`src/farmbench/engine/livestock-husbandry.ts:462-484`; `src/farmbench/engine/livestock.ts:497-510`), and `TurnContext` does not carry notices (`src/_elysia/app/src/sessions/observation.ts:1184-1206`).
+  - **No recap.** Nothing compares protected and unprotected nights, so a student cannot learn which protection paid (`src/_astro/src/game/season-recap.ts:295-303`).
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

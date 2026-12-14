@@ -136,3 +136,21 @@ Legend: yes = shipped and reachable; partial = a readout or one path exists but 
 - Repair quotes, parts delays and residual condition are engine and catalog truth.
 - Residue NAV bucket values and caps are engine scoring rules.
 - Exactly-once keys, settlement and NAV are engine postings; the UI displays them and never recomputes them.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-01-consequence-chains.md`.
+- **Delivered since the report** (wave run, per the area plan): work-window strip with wrap-around, alert ranking/dedupe/critical floor, HUD deadline pin, herd care-due card.
+- **Still open:**
+  - No Recovery tab on any entity drawer: the office dialog tabs (`office-dialog.tsx:53-189`) are farm domains, not per-entity recovery.
+  - The repair quote never says what condition will be restored; `RepairQuote` (`machine-dossier.ts:20-25`) carries money and days only, and `equipment-desk.tsx:1041-1074` prints them without a residual.
+  - Withdrawal is shown on the herd card (`animals-desk.tsx:716-717`) but the sale refusal countdown lives elsewhere (`herd-plan.ts:629-645`); the two are never shown as one gate.
+  - No "what it will not fix" list anywhere; the closest is the auction warning text (`machine-dossier.ts:617-631`).
+  - No residual meter beside the pre-recovery value: condition (`equipment-desk.tsx:728-734`) and resale (`:542-552`) are separate cards with no shared scale.
+  - No duplicate-claim stamp: the codes exist (`language.ts:23-26`), but the player only sees them after a refusal, not on the action.
+  - No per-entity recovery history: the journal is capped at 100 localStorage entries (`language.ts:78`) and is not indexed by entity.
+  - No residue NAV card with a bucket cap; the residue test is only a generic action (`action-catalog.ts:632-637`).
+  - No replant card showing window state and kept history - only a "Replant this field" button with a one-line cost note (`field-stand-card.tsx:241-257`).
+  - No cull apportionment dialog; cull is a generic form (`action-catalog.ts:813-819`).
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

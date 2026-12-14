@@ -138,3 +138,23 @@ Legend: yes = the mode has a working surface today; partial = reachable but miss
 - Patrol recency and alarm outcomes need persisted state and a site-aware theft call (`farm-security.ts:142-156`, `farm-security.ts:493-501`).
 - Duplicate-install and cap refusal are engine rules; the engine already refuses duplicates (`farm-security.ts:211-216`), but dismiss and remove do not exist yet.
 - Camera servicing and power come from the automation and power seams (`automation-assets.ts:333-340`, `power-system.ts:236-245`).
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · open (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-09-automation-infrastructure-energy.md`):
+  - power & backup card
+- **Still open** (this report's own Gaps):
+  - The meter, patrol clock and power state are honestly labelled unavailable (`security-desk.tsx:254-267`), but the wire contract has no security slice to fill them: `DeskViews` carries only `incidents` and `floodProtected` from the externalities (`protocol.ts:944-965`, `observation.ts:657-658`), while `securityStatusView` already computes controls, alarms, factor, exposure, powered and patrol days (`farm-security.ts:507-557`). - still open
+  - There is no control catalogue: the "Control catalogue" card is an installed-records list, and its empty state sends the player to a generic install action (`security-desk.tsx:292-299`) with no cost, coverage, power need or persistence comparison. - still open
+  - Installed rows show condition only (`security-desk.tsx:302-323`); site, installed day, expiry, coverage contribution and power are computed (`farm-security.ts:429-464`) but never shown, and no removal tool exists (`registry/farm-security.ts:18-139`). - still open
+  - The patrol promise is not wired through the loss path: `theftDeterrenceFactor` credits a patrol only when a `siteId` is passed (`farm-security.ts:493-501`), and the theft night calls it without one (`finance/transfers-night.ts:210-212`), so a patrol lowers the meter but not the realized loss, despite the tool copy (`registry/farm-security.ts:70-71`). - still open
+  - The theft line still cannot credit the plan: the severity loss is multiplied and then posted as `Theft loss: <event id>` (`finance/transfers-night.ts:207-221`), and the desk's log repeats inbox text while saying the factor is not visible (`security-desk.tsx:411-438`). - still open
+  - The alarm inbox has no per-alarm `Investigate` or `Dismiss`; `Dismiss` has no engine action at all, and investigated alarms stay in the same list (`security-desk.tsx:353-399`). - still open
+  - The investigation produces no outcome story: the engine flips `investigated`, posts $8 and returns an id and cost (`farm-security.ts:379-427`), so there is nothing to render as "who responded, hours, outcome, loss effect". - still open
+  - Selecting an installed control and pressing Install pre-fills `control_id` with the record id `SEC-<site>-<control>` (`security-desk.tsx:91-100`, `farm-security.ts:220`), which the install tool rejects as `UNKNOWN_PRODUCT` because it expects a product id such as `lighting` (`registry/farm-security.ts:32-34`). - still open
+  - The quick-action and record filters leak other domains: `/control|camera|lock|lighting/` matches `install_wildlife_control` and `manage_predation` ("priced controls", "lighting") (`security-desk.tsx:14-15`, `predation.ts:31-32`, `wildlife.ts:119-120`), so wildlife and predation controls can appear as security controls and actions. - still open
+  - The Incidents card is hazard/emergency data, not theft data: it renders `desks.incidents` and `floodProtected` (`security-desk.tsx:102-184`, `protocol.ts:948-961`) with remaining actions as plain spans (`security-desk.tsx:158-169`), so it neither responds to nor explains a security incident. - still open
+  - Open alarms already cost neighbour standing through trespass complaints (`community.ts:1170-1180`, `community.ts:1375-1402`), but neither the desk nor the alarm row mentions that consequence. - still open
+  - Refusal and concept copy is missing: `language.ts:3-40` covers `INSUFFICIENT_FUNDS` only, and the glossary has no `deterrence`, `coverage` or `patrol` entry (its only security-adjacent term is `biosecurity`, `glossary.ts:185-186`). - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

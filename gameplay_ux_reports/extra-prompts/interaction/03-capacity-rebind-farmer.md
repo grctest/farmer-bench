@@ -130,3 +130,18 @@ Legend: **yes** = the surface carries the requirement; **partial** = a fragment 
 - Delivery, serviceability and crew availability are engine state; the UI must not assume a purchase is usable on the same day.
 - Real dispatched and settled counts must be published per phase for the throughput compare.
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-04-information-integrity-interaction-validity.md`.
+- **Delivered since the report** (wave run, per the area plan): evidence drawer, release panel + `GET /release`, integrity and run-verify tabs (Boundaries/Records/Money), info workbench, scheduler fairness.
+- **Still open:**
+  - The capacity model is rich (`capacity.ts:362-523`) but invisible: no component in `src/_astro/src` reads `capacity.machineSlots`, `crewSlots` or `serviceableTrucks`.
+  - There is no attribution. The engine derives slots from a fleet and a crew, but nothing publishes "tractor T-2 -> 1 machine slot" so a contributor chip row cannot be honest yet.
+  - The shop preview is prose, not numbers: "Dealer inventory, financing, and delivery open in the purchase form" (`shop-dialog.tsx:121-124`) shows no price, delivery day or slot delta.
+  - Delivery is not a first-class state in the card. `availableDay` and `leadTimeDays` exist on `MachineView` (`protocol.ts:1037-1039`) but no pending chip or delivery-day line is rendered.
+  - There is no capacity table in Manual either; `get_action_capacity` is reachable only through the generic tool browser, and its dense result is formatted by the generic schema-form result renderer.
+  - No idle warning, no throughput compare and no dispatch ticker exist, so the player cannot see that a purchase paid off.
+  - Overhead reserve, milking reserve and duty reserve are subtracted in the engine (`capacity.ts:746-765`, `scheduler.ts:247-280`) but never explained to the player, so a "4 slots" number can look wrong against a 3-machine fleet.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

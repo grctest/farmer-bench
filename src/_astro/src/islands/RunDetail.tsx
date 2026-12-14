@@ -28,12 +28,7 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card';
-import {
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
-} from '@/components/ui/tabs';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { type Resource, useResource } from '@/hooks/use-resource';
 import { useStore } from '@/hooks/use-store';
 import { money, shortTime, titleCase } from '@/lib/format';
@@ -604,7 +599,10 @@ function ReportPanel({ runRef }: { runRef: string }) {
           {release.loading ? (
             <p className="text-muted-foreground">Loading release panel…</p>
           ) : release.data === undefined ? null : (
-            <ReleasePanel release={release.data} />
+            <ReleasePanel
+              release={release.data}
+              catalog={report.data?.catalogProvenance}
+            />
           )}
         </CardContent>
       </Card>
@@ -715,7 +713,8 @@ function RunIntegrityTabs({
   const ledger = data?.ledger;
   const nonZeroAccounts =
     ledger?.trialBalance.filter((row) => row.balanceCents !== 0) ?? [];
-  const zeroAccounts = (ledger?.trialBalance.length ?? 0) - nonZeroAccounts.length;
+  const zeroAccounts =
+    (ledger?.trialBalance.length ?? 0) - nonZeroAccounts.length;
   const cashDifference =
     ledger === undefined
       ? undefined
@@ -731,7 +730,9 @@ function RunIntegrityTabs({
         <ul className="space-y-1 text-xs">
           <li className="flex items-center gap-2">
             <span className="w-32 text-muted-foreground">Manifest</span>
-            <Badge variant={verify.checks.manifest ? 'secondary' : 'destructive'}>
+            <Badge
+              variant={verify.checks.manifest ? 'secondary' : 'destructive'}
+            >
               {verify.checks.manifest ? 'verified' : 'failed'}
             </Badge>
             <span className="text-muted-foreground">manifest.json</span>
@@ -764,7 +765,9 @@ function RunIntegrityTabs({
         </ul>
         <div className="rounded border px-2 py-1.5 text-xs">
           {verify.stateInvariants === undefined ? (
-            <p>State invariant verdict: not published (no snapshot to check).</p>
+            <p>
+              State invariant verdict: not published (no snapshot to check).
+            </p>
           ) : verify.stateInvariants.ok ? (
             <p>State invariants: pass at the latest snapshot.</p>
           ) : (

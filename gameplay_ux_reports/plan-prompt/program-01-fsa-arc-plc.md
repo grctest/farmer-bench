@@ -141,3 +141,20 @@ Legend: yes = the mode exposes the task end to end; partial = something exists b
 - Base-acre records, AGI and payment-limit values, and the ARC revenue guarantee and maximum-payment factors.
 - The spot-check mechanics and rejection code, Night payment posting and once-only guards.
 - Program election persistence across years and NAV/scoring treatment.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-11-finance-programs-land-and-competitors.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: certification/program matching, capacity ownership split, lien release card, typed readouts, position book, lender/tax cards.
+- **Still open** (this report's own Gaps):
+  - The eligibility story is scattered: ceilings live in `programs.ts:294-296`, the factor in `302`, the reasons in `fsaEligibilityForState` (`323-360`), and the desk can only show whatever a record happens to report (`program-plan.ts:255-304`). Nothing compares the farm's AGI with $900,000 or its payment with $125,000 as meters. - still open
+  - The 85% base-acre factor is never explained or applied on screen; a student sees a payment row without knowing where it came from (`programs.ts:302,367`). - still open
+  - There is no payment calculator or plain-language formula, though the readout already returns reference, benchmark validation, spot cents, gross, sequestration and net (`fsa.ts:44-140`). - still open
+  - The election is a hidden enum: `apply_grant` accepts ARC or PLC (`programs.ts:503-540`), but the wizard's program picker treats `arc_plc` as one row and never asks which election or which crop (`program-application-wizard.tsx:137-173`). - still open
+  - The three deadlines are not injected into the timeline; it only shows dated fields a record already carries (`programs-desk.tsx:154-206`). Day 30, 137 and 215 exist as constants (`programs.ts:122-127`). - still open
+  - The 5% tolerance and the failure consequence are not on the spot-check card (`programs-desk.tsx:208-264`), and `ACREAGE_SPOT_CHECK_FAILED` has no plain-language entry (`language.ts:3-38`). - still open
+  - Documents have no visible state; `close_program_documents` resolves the transitive closure (`programs.ts:1818`), but the checklist is a static list of names. - still open
+  - Payment reconciliation is missing: the estimate and the posted amount are never shown side by side, and the ledger line is not linked from the program record. - still open
+  - Deadline pressure only reaches the player through the Finance deadline list and the journal; there is no day-30 countdown on the card and no late-filing action. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

@@ -135,3 +135,20 @@ Legend: yes = the mode supports it today; partial = a raw readout or one leg exi
 - Structure sale pricing, commission and transport are engine values (`structures.ts:176-260`); the UI can only quote them.
 - Parcel ownership, leases and transfers come from the land/lease engine.
 - NAV buckets for land and structures come from scoring and the ledger (`finance-plan.ts:397-471`).
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: in-progress.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`.
+- **Delivered since the report:** market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - There is no Holdings surface for land. The Manual holdings card only covers machines, workers, housing and products (`holdings-card.tsx:39`); parcels live in the office Land desk and structures in Equipment/Storage, so the prompt's "Holdings > Land" journey has no single home.
+  - The structure sale exists in the core but has no designed entry: `sell_structure` (`structures.ts:176-260`) is not one of the frontend action definitions (`action-catalog.ts:48-947`); it appears only as a generic specialist action (`action-catalog.ts:1262-1277`), so the player meets `Sell Structure` in the tool index with a raw schema form, no resale quote, no condition context and no held-asset state.
+  - The block reason is computed but not shown. `sell_land` returns `reason: 'a growing crop stand occupies the parcel'`, `standStage`, and both `terminate_crop` and `harvest_field` options (`leases.ts:1119-1140`); the banner renders only `explainCode(PRECONDITION_FAILED)` and one enabling tool (`outcome-banner.tsx:179-231`), and `PRECONDITION_FAILED` has no plain sentence in `language.ts:3-30`.
+  - The generic ticket check will cry wolf on an honest sale. `sell_land` reports `costBasisCents`, `capitalGainCents`, `mortgagePayoffCents` and `cashProceedsCents` beside `netCashCents` (`leases.ts:1296-1325`); `ticketCheck` signs every non-net cents key as a cash component (`settlement-preview.ts:221-310`), so basis, gain and payoff count as credits and the dialog warns "Ticket lines do not add up" (`action-dialog.tsx:304-339`).
+  - The parcel row does not show what is growing on it. The table carries tenure, rent, owner and expiry only (`land-plan.ts:140-164`), while `cropStand` lives on fields keyed by `parcelId` (`leases.ts:1108-1116`); the Land desk never joins them (`land-desk.tsx:366-442`).
+  - Sale proceeds are not shown against net worth. The NAV breakdown is a static bucket ledger (`finance-desk.tsx:773-800`), and the engine's asset-sale slice with parcel quote, basis and net cash (`observe-views.ts:1412-1439`) is flattened to "N rows" by the generic slice renderer (`market-depth.tsx:594-611`).
+  - Structures have no sale status: the storage desk shows capacity, free space and condition (`storage-desk.tsx:320-360`), while the observation points structures at `get_structure_status`, not a sale (`observe-views.ts:1428-1437`).
+  - The hint is wrong for land. The `sell` fallback hint ("Pick the product and quantity. The preview shows the haircut and net settlement.") matches `sell_land` by prefix (`hints.ts:25,34-49`).
+  - No glossary entries explain capital gain, closing costs, appreciation or a parcel; only Fee simple, Easement and NAV exist (`glossary.ts:223-231,353-371`).
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

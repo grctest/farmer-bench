@@ -137,3 +137,23 @@ Legend: yes = the mode exposes the task end to end; partial = something exists b
 - Line capital, throughput, yield, shelf-life and price tables.
 - Spoilage behaviour, lot minting and lot ids.
 - Sale gates, lien checks and NAV.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-12-processing-manure-and-logistics.md`):
+  - typed manure/value-added/postharvest slices
+  - line cards + aging ladder
+  - batch wizard
+- **Still open** (this report's own Gaps):
+  - There is no freezing identity anywhere: the line is one more record in the generic Processing desk, whose record filter is a regex over kinds (`processing-desk.tsx:13-17`), so a frozen lot, a cheese vat and a canning batch look the same. - still open
+  - The four numbers that sell the line - $56,000, 300 kg/day, 97%, 180 days, $15/kg - are never in one place before the build confirm (`value-added-processing.ts:106-128`). - still open
+  - Utilization is the prompt's central lesson and it has no visual form. The engine already computes per-line used/remaining kg for the status tool (`registry/value-added-processing.ts:186-225`), but the guided surface only shows counts (`observe.ts:2841-2848`). - still open
+  - The "Guided batch" wizard can select `build_processing_line` because its filter is `/process|batch|packag|.../` over the tool name (`processing-batch-wizard.tsx:11,33-35`); a player who asked to run a batch can be dropped into a build form. - still open
+  - The preview cannot do the one calculation the prompt prints. It reads `expected` and `shelf` from the raw lot's fields (`processing-plan.ts:115-119,142-147`), so a lot with no such fields says "unknown until processed", and a lot with an `ageDays` field can have its age mislabelled as shelf life via the `DAYS` fallback (`116-119`). - still open
+  - Quantity is bounded by the source lot, not by `capacityKgPerDay - processedTodayKg` (`processing-batch-wizard.tsx:41-47`), so an over-capacity batch is only refused after commit (`value-added-processing.ts:786-800`). - still open
+  - The 180-day shelf is treated exactly like a 7-day one: a single Inbox alert inside the last seven days (`observe-alerts.ts:2110-2190`) and no amber-30/red-7 ladder, no kg at risk, no "a long shelf is still a clock" framing. - still open
+  - Spoilage is a silent 60% haircut in the ledger unless the player reads the Inbox prose (`value-added-processing.ts:1063-1094`). - still open
+  - The line card has no next action and the empty state is "No processing records match" (`processing-desk.tsx:207-210`), not "Harvest or buy a raw lot to feed the freezer". - _likely addressed - verify_ (wave: "line cards + aging ladder")
+  - The payback and the idle-capacity cost are invisible; the Finance desk can show debt/NAV gauges (`finance-desk.tsx:225-240`) but nothing connects a $56,000 line to its utilization. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

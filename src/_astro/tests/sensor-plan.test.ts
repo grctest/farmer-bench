@@ -53,6 +53,59 @@ describe('sensor rows', () => {
     const [row] = sensorRows([sensor({ fields: {} })]);
     expect(row).toEqual({ id: 'S-1', kind: 'sensor' });
   });
+
+  test('dates a last read from the published year and day', () => {
+    const [row] = sensorRows([
+      sensor({
+        fields: {
+          lastReadingYearIndex: 2,
+          lastReadingDay: 87,
+          expiresYearIndex: 3,
+          expiresDay: 40,
+          noiseMultiplier: 0.62,
+          coverageAcres: 60,
+        },
+      }),
+    ]);
+    expect(row).toEqual({
+      id: 'S-1',
+      kind: 'sensor',
+      lastRead: 'year 2 day 87',
+      expiresYearIndex: 3,
+      expiresDay: 40,
+      noiseMultiplier: 0.62,
+      coverageAcres: 60,
+    });
+  });
+
+  test('counts days left on the 365-day calendar and marks an expired device', () => {
+    const rows = sensorRows(
+      [
+        sensor({ id: 'S-1', fields: { expiresYearIndex: 1, expiresDay: 10 } }),
+        sensor({ id: 'S-2', fields: { expiresYearIndex: 0, expiresDay: 300 } }),
+      ],
+      { yearIndex: 1, day: 5 },
+    );
+    expect(rows[0]).toMatchObject({ daysLeft: 5, expired: false });
+    expect(rows[1]).toMatchObject({ daysLeft: -70, expired: true });
+  });
+
+  test('judges expiry only with both a published date and the clock', () => {
+    const [noClock] = sensorRows([
+      sensor({ fields: { expiresYearIndex: 1, expiresDay: 10 } }),
+    ]);
+    expect(noClock).toEqual({
+      id: 'S-1',
+      kind: 'sensor',
+      expiresYearIndex: 1,
+      expiresDay: 10,
+    });
+    const [noExpiry] = sensorRows([sensor({ fields: {} })], {
+      yearIndex: 1,
+      day: 5,
+    });
+    expect(noExpiry).toEqual({ id: 'S-1', kind: 'sensor' });
+  });
 });
 
 describe('coverage matrix', () => {
@@ -136,7 +189,11 @@ describe('subscription status', () => {
         sensor({
           kind: 'subscriptionRecord',
           id: 'market_news',
-          fields: { expiresDay: 210, lagReductionDays: 1, noiseMultiplier: 0.65 },
+          fields: {
+            expiresDay: 210,
+            lagReductionDays: 1,
+            noiseMultiplier: 0.65,
+          },
         }),
       ],
       200,

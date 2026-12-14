@@ -129,3 +129,19 @@ Legend: yes = the mode has a working surface today; partial = reachable but miss
 - Cross-year delivery deadlines must be visible for open contracts.
 - A force-majeure decision must be an engine decision with a structured result, or be explicitly out of scope.
 - Buyer reputation and terms multipliers need a read-only view the player can understand.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-11-finance-programs-land-and-competitors.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: certification/program matching, capacity ownership split, lien release card, typed readouts, position book, lender/tax cards.
+- **Still open** (this report's own Gaps):
+  - No contract detail: `MarketingSignals` aggregates receipts, defaults and fees (`market-depth.tsx:544-575`) but there is no per-contract status timeline, delivery progress bar or Terms/Delivery/Payments tabs. - still open
+  - The signing form is generic: required inputs first, optional under `More options`, and a dry-run preview of raw engine details (`action-dialog.tsx:187-198`, `249-357`). It never states the delivery obligation or the default consequence before signature. - still open
+  - No over-contract warning at 115% of expected harvest; production estimates exist on field records but are not compared with contracted quantity anywhere. - still open
+  - `contract:delivery` and `contract:payment` deadlines appear only as text lines with the enabling tool appended (`finance-desk.tsx:73-81`, `journal-panel.tsx:364-388`); the payment deadline's receivable is never shown as a card with an expected date. - still open
+  - Default is a marker string in a list (`market-depth.tsx:557-560`); there is no fallback price, cash difference, reputation note or next-season warning, and the appeal path is detached from the marker. - still open
+  - No force-majeure request surface at all, so the prompt's `Manage` row has no counterpart in the game. - still open
+  - The contract type list (forward, HTA, basis, min price) is supported by `sign_marketing_contract` (`markets.ts:425-434`) but not explained or differentiated in the UI. - still open
+  - No delivery progress bar, no empty state, no `Records > Contracts` grouping by status, and no AI-cockpit contract book. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

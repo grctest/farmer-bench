@@ -133,3 +133,19 @@ Legend: yes = the mode exposes the task end to end; partial = something exists b
 - Pivot uniformity, zone factor caps and settlement math are engine calibration.
 - Soil-water response and crop yield effects are engine models.
 - The budget view's data is engine state; the UI only presents it read-only.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-07-inputs-water-and-sensors.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: amendment profile drawer/picker, diesel depot, variety chooser, irrigation receipts, nutrient advice, water service in the wizard.
+- **Still open** (this report's own Gaps):
+  - **The three checks are not the engine's checks.** `waterService` already carries `status`, `nextRejectionCode`, `nextRejectionReason`, `pivotClogged`, `pivotUniformityPct`, curtailment and `enablingTool` (`observe-alerts.ts:3391-3429`), but the wizard re-derives a weaker version from action availability and two ML sums. - still open
+  - **The field check is blind to the soil.** Saturation, wilting and a burst pipe are the three refusals the prompt names, and none appears in `irrigation-pass-wizard.tsx:185-186` even though the engine refuses them (`water-rights.ts:689-721`). - still open
+  - **No per-zone story.** The slider applies one depth to the whole field (`irrigation-pass-wizard.tsx:429-454`); zone factors are a per-field table on the desk (`water-desk.tsx:1015-1080`) and variable-rate irrigation is only a raw `rates` array in Manual. - still open
+  - **The budget strip can overstate the season total.** `capacityStatus` recursively sums every key matching `ml` across all records (`water-plan.ts:180-233`), so a right limit and a source limit can both land in one "Season water used" gauge; it is also not marked read-only. - still open
+  - **The receipt is generic.** The preview is an estimate, but after dispatch the dialog keeps the same preview block; there is no settled receipt with the per-zone applied and the field water after (`action-dialog.tsx:249-382`). - still open
+  - **Failures evaporate.** A refused pass leaves an outcome banner that disappears with the dialog; nothing pins the blocker to the field. - still open
+  - **Pivot service and right renewal are not verbs in the pass.** They exist as separate tools (`water-operations.ts:215-255`; `buy_water_right` in the schema fallbacks) but the check cards have no buttons. - still open
+  - **No field-card water summary.** The field card shows crop, stage and acres only (`selected-entity.tsx:13-42`); there is no pivot chip, soil-water band or right chip. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

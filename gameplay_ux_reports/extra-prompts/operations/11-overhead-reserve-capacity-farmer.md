@@ -126,3 +126,18 @@ Legend: yes = present and complete; partial = present but incomplete, generic, o
 - The engine owns capacity derivation, the overhead reserve, crew-hour slots and truck bounds (`capacity.ts`, `scheduler/index.ts`); the UI displays them and never grants a slot itself.
 - Hiring, morale and compensation determine the live crew; the board reflects the resulting state.
 - The scheduler's binding decision is engine authority; the UI can only report bind or queue.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-03-observability-operations-spatial.md`.
+- **Delivered since the report** (wave run, per the area plan): notices/domains/capacity/cash-flow/spatial projections, Farm Desk shell, Zone Board with quality, Work Orders desk with coverage receipt, Grid telemetry drawer, Day Clock/sleep dialog, Night desk, spatial evidence card.
+- **Still open:**
+  - `src/_astro/src/components/game/` has no Capacity board. The reserve, schedulable crew hours and truck slots are engine-only.
+  - `get_action_capacity` already returns `windowHours`, `crewHours`, `overheadReserveHours`, `overheadReserveHoursPerDay`, `availableCrewHours`, `crew`, `machines`, `trucks`, `boundMachines`, `schedulableMachines`, `schedulableCrew`, `queued`, `active` and `pausedOrders` (`registry/scheduler.ts:232-330`), but the primitive-only envelope summary (`manager.ts:273-285`) keeps only scalar keys and drops the nested `pausedOrders`, `apiaryChoreCapacity` and `livestockChoreCapacity`.
+  - Truck-slot usage is enforced in dispatch (`scheduler/index.ts:802-825,1241-1246,1698-1706`) and counted by `boundTruckSlots` (`:521-540`), but the capacity tool has no `schedulableTrucks` field, so even Manual cannot see it.
+  - `src/_astro/src/game/plan-tray.tsx:28-60` summarises a plan as chores, calls and rounds only; there is no capacity line before "Run plan".
+  - `src/_astro/src/game/action-catalog.ts:1250-1265` files every uncurated tool under "specialist"; `GameScreen.tsx:865-880` hides those groups inside the "More chores" details, so capacity is three clicks deep.
+  - The observation already publishes a small capacity block - `active`, `queued`, `paused`, `machineSlots`, `crewSlots`, `serviceableTrucks` (`observe-views.ts:4667-4680`) - but `TurnContext` carries no capacity field, so the dashboard cannot read it.
+  - No copy anywhere says the reserve pays for chores, repairs and the unexpected, so the reserve can only feel like a hidden tax.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

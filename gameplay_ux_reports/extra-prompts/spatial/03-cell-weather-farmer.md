@@ -140,3 +140,19 @@ Primary flow: morning briefing → Weather layer → inspect a wet cell and a dr
 - The wiring status of the exported weather-inputs helper is engine-owned; the UI does not simulate it (`authority-map.ts:111-118`).
 - Crop and spray responses to weather are engine-owned; the UI displays the outcome.
 - Durable per-day weather snapshots are needed before history comparison can be more than a same-session check.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-03-observability-operations-spatial.md`.
+- **Delivered since the report** (wave run, per the area plan): notices/domains/capacity/cash-flow/spatial projections, Farm Desk shell, Zone Board with quality, Work Orders desk with coverage receipt, Grid telemetry drawer, Day Clock/sleep dialog, Night desk, spatial evidence card.
+- **Still open:**
+  - Per-cell weather is engine-only. `cellDelta` and `cellWeatherInputs` are consumed by the grid tick (`grid-tick.ts:646-736`) but never exposed through `FieldObservation` (`observe.ts:942-1233`) or `get_grid_status`.
+  - `standardCellWeatherFor` is recorded as `advisory-no-caller` in the authority map (`authority-map.ts:111-118`). The UI should show it as unavailable, yet no UI mentions it at all.
+  - The Guided HUD weather is one sentence with no forecast band, no work-window status and no source label; the richer `WeatherView.today` (`protocol.ts:1152-1166`) is only rendered in Manual.
+  - The hail swath has no surface. The engine draws the band per cell; the player sees hail only indirectly through later quality.
+  - The LOD downgrade is a code-shaped alert, not a notice with the detail ladder, the affected field and a route to a smaller field.
+  - No cell inspector or table twin exists, and the map cannot zoom.
+  - Two reads at the same seed and day cannot be compared anywhere.
+  - The season recap has no weather rows, so a pass, fail or unavailable verdict has nowhere to live.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

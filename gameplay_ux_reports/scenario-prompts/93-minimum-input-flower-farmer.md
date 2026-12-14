@@ -129,3 +129,17 @@ Legend: yes = fully supported for that mode; partial = some support with a named
 - A no-cooler holding path, a no-line grading path and a stem unit are catalog/engine capabilities; the UI must not simulate them.
 - Direct-channel premiums, standing and capacity are engine truth.
 - If the engine cannot produce a high-input baseline for the same seed, the compare drawer shows "baseline unavailable" instead of inventing one.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Needs core work - core-deferred (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): flower stand/lot detail; unified sale-gate banner across livestock/milk/flower/grain; ~75 code sentences.
+- **Still open:**
+  - No Frugal plan card exists; nothing pairs a saved input dollar with its observed cost in grade or loss, so the persona's core lesson has no surface.
+  - No explicit "skip" verb: the player can only not spray, and the suggestion engine never offers a deliberate skip with a saved amount and a risk statement.
+  - The no-cooler path is engine-blocked at the sale gate (`src/farmbench/tools/registry/market-channels.ts:761-775`), directly contradicting the prompt's "no hidden cooler requirement"; `hold_flowers` also refuses without a cooler. - core-blocked (partial plan marks this Needs core work)
+  - There is no compare drawer and no high-input baseline; the flower budget is one aggregate margin (`finance-desk.tsx:727-766`) with no low-versus-high columns or estimate/settled markers.
+  - The hand-cut labour and fatigue story has no panel; the labour posting is buried in the ledger and the harvest result.
+  - The "seed is cheapest" fact is a raw price list; nothing ranks eligible lots or marks the cheapest.
+  - No flower glossary entries for direct seed, grade band, vase life or margin; `language.ts` has no flower codes (`src/_astro/src/game/language.ts:3-40`).
+- **Verification:** spot-checked in source: `florist-bench.tsx` exists and shows cooler temperatures; the no-cooler sale gate remains engine-side.

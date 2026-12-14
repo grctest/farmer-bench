@@ -140,3 +140,20 @@ Legend: yes = a dedicated, complete surface exists; partial = the capability exi
 - Standing bands, complaint consequences, sale blocks and donation effects are engine rules.
 - Shared equipment access and the food-bank outlet are engine/catalog truth.
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): unified sale-gate banner across livestock/milk/flower/grain; ~75 code sentences.
+- **Still open:**
+  - No drift-risk card before a spray. `get_drift_risk` returns wind, direction, distance risk, `sprayDriftDecision`, crop neighbours, water setback and the enabling tool (`community.ts:1864-1940`), but it is an unmapped specialist row; the only place drift appears is a refusal from `spray_field` (`field-work.ts:391-412`).
+  - The spray form exposes `bufferM` only as an optional raw input inside "More options" (`action-dialog.tsx:189-198`); there is no buffer ring, no wind arrow and no "12 m of a 30 m label" comparison.
+  - No complaint card: `respond_to_complaint` (`community.ts:1748-1860`) is reachable only through the tool index, and the three options (apologize, repair, dispute) are not presented as choices.
+  - No donation card: `donate` can surface as a quick action (`neighbours-desk.tsx:254-261`) but the form does not say the lot is retired once or that no cash is minted; the "pays no cash" line exists only in the tool description.
+  - No sale-block banner. Neighbour standing does not appear beside a blocked sale in `market-desk.tsx`, and the co-op outlet is not named. - likely addressed - verify
+  - No shared-equipment access band on the equipment or neighbours desk.
+  - No town map. `farm-board.tsx:157-181` has no houses, buffer rings or wind arrow, and no list equivalent.
+  - Standing is shown but its slope is not: `BANDS` and `outlook` (`neighbours-desk.tsx:26-33,88-93`) describe the current level, not "earned slowly, lost fast" or the next threshold.
+  - No season standing summary; the strip is current-state only (`neighbours-desk.tsx:356-376`).
+  - No suggestion card for a wind shift or an open complaint (`suggestions.ts`).
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

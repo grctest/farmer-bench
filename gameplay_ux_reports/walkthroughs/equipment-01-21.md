@@ -313,3 +313,18 @@ Status: in-progress
 | 8 | Rolling log records the window and the result | partial | Generic records; the engine result carries the window but the log has no window field |
 | 9 | Retrying a rejected pass does not double-charge or double-roll | partial | Rejections return state unchanged; no retry surface |
 Notes: Rolling is Manual work-order only; the window is computed by the engine but never shown before the pass.
+
+## Progress (2026-12-13)
+
+- **Ledger:** no `LEDGER.json` entry for this path (walkthroughs are not in the ledger).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-08-equipment-fleet.md`): dealer browser/compare; machine identity page; structure detail; loader bay; work-order receipt.
+- **Still open:**
+  - all 21 sub-reports remain open (21 in-progress); the walkthrough's own tables count 37 met, 125 partial and 20 unmet criteria.
+  - Machine care, dossier and repair are real surfaces, but the compare sheet, power-ceiling explainer and job-condition preview have no UI.
+  - The T3 card is correctly absent from the starting fleet, but the 21-day clock, order planner and T3 capability story have no UI.
+  - Same generic surfaces as the class-7; the 35-day clock and 420-bu capacity comparison have no UI.
+  - Two units exist in state and the plan tray can batch hauls, but there is no dispatch board or shared-constraint view.
+  - Loader tools are Manual-only and structures are not treated as a cared-for asset; spoilage has no surface.
+  - `mix_tmr` is a Manual schema form with no ration builder, balance meter, milk response or wagon page.
+  - ...and 15 more per-report Notes lines in the walkthrough above.
+- **Verification:** spot-checked in source: `dealerMachines` is projected in `protocol.ts:2672` and consumed by `equipment-desk.tsx:442-443`.

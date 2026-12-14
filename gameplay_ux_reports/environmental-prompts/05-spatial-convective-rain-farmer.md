@@ -117,3 +117,17 @@ Legend: yes = dedicated player-facing surface; partial = reachable through a gen
 - The convective cell draw, distance decay, correlation scale and per-field weather resolution are engine systems; the UI displays their output.
 - Field locations and zone assignment come from the engine's field identity.
 - The correlated flood/dry risk estimator for layout comparison and per-field yield settlement remain engine authority.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
+- **Delivered since the report:** regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - **The map is not a map.** `FarmBoard` is an acre-weighted treemap with a terminal-style header (`farm-board.tsx:120-190`); position, bearing, zone and adjacency - the things shared weather depends on - are absent even though the engine knows each field's coordinates.
+  - **One farm, one sky.** The HUD prints a single high/low/rain line (`farm-summary.tsx:83-89`); per-field differences exist in the payload but never appear side by side.
+  - **No storm event.** The convective cell and the decay are engine-only; the journal never says which fields a cell crossed.
+  - **No comparison surface.** There is no pair view, no distance ring and no shared-weather label; the correlation function is unpublished to the UI.
+  - **No diversification reasoning.** The player cannot test a layout, and there is no risk estimator for flood or dry spells.
+  - **No exposure history.** Season rain per field is one scalar; the recap plots nothing.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

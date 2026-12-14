@@ -821,6 +821,22 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       description:
         'Move listed machines to high ground and sandbag listed structures so an approaching flood cannot damage them.',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          assetId: {
+            type: 'string',
+            description:
+              'Comma-separated machine, structure or yard asset ids to protect.',
+          },
+          payForSandbags: {
+            type: 'boolean',
+            description:
+              'Pay for sandbagging when no flood window is active.',
+          },
+        },
+      },
       invoke: (state, args) => {
         const input = asRecord(args);
         const assetId = stringArg(input, 'assetId');

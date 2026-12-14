@@ -130,3 +130,19 @@ Legend: yes = a dedicated, labeled player-facing surface; partial = the value is
 - The irrigated flag and the default seed's dormancy are engine concerns; this prompt neither promises nor designs around them.
 - A day-by-day deficit history and a dry-run projection with an uncertainty band are engine projections the UI cannot manufacture.
 
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
+- **Delivered since the report:** regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - **No Drought tab.** The Field desk is records plus details and quick actions (`src/_astro/src/components/game/field-desk.tsx:231-430`); the nearest water surface is the separate Water desk (`water-desk.tsx:435`), which is farm-wide, not per field.
+  - **No deficit history.** The Ky factor exists for today only, so the player cannot see the deficit build through a dry run or attribute the loss to a stage (`observe-views.ts:3262-3296`).
+  - **Ky is a naked number.** Even where the generic list shows `waterStressKy`, there is no scale, no band by stage and no plain-language sensitivity.
+  - **No dry-spell read.** The seven-day weather exists but nothing counts consecutive dry days, overlaps them with stages, or labels the forecast uncertain (`observation.ts:1118-1135`).
+  - **The planting wizard gives no fit verdict.** Soil water and temperature are shown without a good/marginal/poor judgement or the crop's early demand (`season-plan.ts:30-88`).
+  - **Irrigation absence is silent.** In a rainfed scenario the wizard and Water desk simply have fewer actions; nothing says "This scenario is rainfed: irrigation is not available" (`water-desk.tsx:421-461`).
+  - **No harvest attribution.** The water-stress factor that settled the yield is not on the harvest summary or the sale ticket.
+  - **No recap drought panel**, so the stage lesson dies at the season boundary (`season-recap.ts:295-303`).
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

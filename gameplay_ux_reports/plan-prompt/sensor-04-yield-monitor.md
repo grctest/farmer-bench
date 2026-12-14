@@ -116,3 +116,19 @@ Legend: **yes** = the surface exposes the requirement with real state; **partial
 - Hidden yield draws, noise multipliers, strip-trial statistics and residual valuation are engine-owned; the UI displays only published estimates and bands.
 - Sensor catalog rows are content; the UI reads them.
 - Harvest yield settlement is owned by the crop system; the monitor observes it but cannot change it.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-07-inputs-water-and-sensors.md`):
+  - variety chooser
+- **Still open** (this report's own Gaps):
+  - No pass-yield card: the only harvest numbers are the realized lot rows (`crop-desk.tsx:568-660`), with no band, confidence word or monitor-backed chip, so the monitor's precision benefit is invisible. - still open
+  - The strip-trial table flattens the result: `get_trial_results` returns per-year and pooled estimates (`info-economy.ts:1028-1057`), but the UI prints one interval and a raw confidence number (`info-desk.tsx:826-837`). - still open
+  - Confidence is a bare number with no label (`low / moderate / high / none`) and no "what would raise it", although the prompt defines exactly that teaching moment. - still open
+  - No variety comparison exists; a student cannot see `bands overlap` versus `bands separated`, the single most important honesty lesson in the feature. - _likely addressed - verify_ (wave: "variety chooser")
+  - No harvest-location suggestion, so the estimate changes no plan. - still open
+  - The monitor's noise multiplier feeds strip-trial and scouting reads (`info-economy.ts:949-955`, `info-sensors.ts:185-203`) but the UI never cites the device for a band. - still open
+  - The "too little data" failure is rendered as `not published` cells rather than "Confidence: none - 0 of 3 years complete". - still open
+  - No purchase path: the public sensor JSON includes the yield monitor (`catalog/data/sensors/sensors.json`) but the shop has no row and the trial card has no Buy link. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

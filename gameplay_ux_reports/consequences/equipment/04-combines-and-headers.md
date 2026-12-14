@@ -135,3 +135,21 @@ Legend: yes = shipped and reachable; partial = a readout or one path exists but 
 - Loss, dockage, moisture, heating and mycotoxin are engine harvest and drying models; the UI displays them.
 - Header compatibility, grain grades and settled lot prices are engine/catalog truth.
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-01-consequence-chains.md`.
+- **Delivered since the report** (wave run, per the area plan): work-window strip with wrap-around, alert ranking/dedupe/critical floor, HUD deadline pin, herd care-due card.
+- **Still open:**
+  - No pairing card: header compatibility is enforced by the engine but the dashboard never shows the crop scope or the reason before dispatch; `headerLoss` (`machine-dossier.ts:1117-1145`) reads width/loss/settings keys only.
+  - No combine settings panel: the dossier prints whatever settings a record carries, with no concave/fan/rotor/sieve controls, no loss-per-setting estimate and no presets.
+  - No harvest dashboard: tank level (`protocol.ts:1047-1048`), truck availability and bin space are never shown together, and there is no pause banner naming the blocking cause.
+  - No unload action anywhere in the catalog, so grain cannot move from combine to truck or bin through the UI.
+  - The grain lot card is split across the storage passport (`storage-desk.tsx:102-160`) and holding badges (`:378-439`); cracked-kernel dockage and contamination chips are not grouped on one card, and the wet-holding clock is a badge, not a countdown.
+  - The dryer is asset metadata only: the batch queue is explicitly not persisted (`equipment-desk.tsx:1482-1484`), so capacity and cost cannot be planned.
+  - No rock-strike record: `machinery.ts:399-425` prices header breakage but the journal shows only a generic result line.
+  - No header/combine sale deductions by reason; the auction check names dependent orders only (`machine-dossier.ts:617-631`).
+  - No rejected header/unload code in the cockpit; the receipt (`journal-panel.tsx:160-197`) shows the code through `explainCode`.
+  - No wet-grain or tank-nearly-full warning surface; storage flags are post-hoc (`storage-desk.tsx:193-203`).
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

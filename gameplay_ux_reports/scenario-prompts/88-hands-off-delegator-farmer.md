@@ -133,3 +133,20 @@ Legend: yes = the surface exists and is specific to the requirement; partial = a
 - Whether auto-verification can run without an owner present, and how a critical override is decided, are engine authority; the UX shows the decision and its reason.
 - Withheld-pay amounts and coaching bounds are engine/settlement truth.
 - If the engine does not publish a per-night auto-verify projection, the preview shows "no projection available" instead of an invented count.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Needs core work - core-deferred (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-15-scenario-personas-business.md`): desk KPI chrome; inbox receipt with state hash/NAV/entity refs.
+- **Still open:**
+  - No policy card: the threshold, auto-verify switch and foreman binding exist only in `set_autonomy_policy` (`labor-performance.ts:69-108`) and have no frontend entry. - core-blocked (partial plan marks this Needs core work)
+  - The org chart is a role sort, not an org tree: `crewHierarchy` buckets by `/foreman/`, `/manager/` and similar words (`crew-plan.ts:417-465`), so a worker can appear under Foreman without actually reporting to one; `get_org_chart` (`delegation.ts:120-135`) already returns the real tree.
+  - `readiness.crew` carries `managerId`, `directReports`, `spanUsed`, `spanLimit`, `reviewThreshold`, `autoVerify`, `taskReviewScore`, `spendLimitCents`, `withheldPayCents` and `performance` (`observe.ts:1474-1560`); the desk reads only certification and exam fields (`people-desk.tsx:545-572`). - core-blocked (partial plan marks this Needs core work)
+  - No review inbox: `verify_task`'s outcome is a journal line, and the destructive/constructive alternatives (`refuse_task`, `request_task_clarification`, `reinstruct_task`) are buried in the tool index. - core-blocked (partial plan marks this Needs core work)
+  - No auto-verified label anywhere, so the prompt's central misconception ("auto-verify means no one checked") cannot even arise as a visible state, let alone be corrected. - core-blocked (partial plan marks this Needs core work)
+  - No delegation-quality number or trend, and no counts (verified, reworked, refused, failed) behind it.
+  - No spend authority strip, no approval path when a foreman hits the limit, and no way to raise the limit from the same card. - core-blocked (partial plan marks this Needs core work)
+  - No withheld-pay reconciliation: the amount exists in readiness but is not tied to the failed review on screen. - core-blocked (partial plan marks this Needs core work)
+  - `suggestions.ts` has no delegation suggestion (only crew rest at `suggestions.ts:290-298`), so a growing review backlog produces no card. - core-blocked (partial plan marks this Needs core work)
+  - `worker-task-wizard.tsx:29-235` stages a chore, worker and hours into `assign_task`, but has no delegation, review or policy step.
+- **Verification:** spot-checked in source: `people-desk.tsx:1158` uses `delegationLanes`; the policy card, review inbox, auto-verify label and spend authority remain absent.

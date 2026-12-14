@@ -136,3 +136,20 @@ Legend: **yes** = a player-facing surface exists with the requirement's content;
 - Standing, buyer terms and community multipliers are engine models; the card shows the result.
 - Perennial profiles, rotation intervals and soil legacy factors are engine calibration; the UI reads them.
 - The seedbank, compaction and disease carry models are engine calibration; the UI must label them as projections.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-01-consequence-chains.md`.
+- **Delivered since the report** (wave run, per the area plan): work-window strip with wrap-around, alert ranking/dedupe/critical floor, HUD deadline pin, herd care-due card.
+- **Still open:**
+  - `src/_astro/src/components/game/finance-desk.tsx:808` is the only year-boundary surface, and it is a generic flatten of `desks.carryover`: at most 40 rows (`carryover-plan.ts:34`), grouped money/count/state/other, with no source year, no enabling action and no section totals. The prompt's "carried ledger" is a key-value dump.
+  - The engine's `CarryoverObservation` (`observe.ts:3055`) contains only paused or overdue work orders, and `carryoverObservation()` (`observe.ts:3130`) never fills the optional `lifecycleAges`. Soil legacy, disease, perennial debt, stored lots, money and standing never reach the briefing.
+  - `carryover-plan.ts:43` admits the delta note: "the carryover rows explain them, not a UI guess" - but most NAV deltas have no matching row, so the promise fails in practice.
+  - Advisory and persisted values share one panel with no chip: `advisoryProjection` (`observe.ts:2335`) is never rendered, and `pest-desk.tsx:391` is the only place that labels a forecast as advisory.
+  - No late-season preview exists. The player discovers what carried after the boundary, not before it, and cannot trade a cost now for a cleaner opening.
+  - No payable wall: `financeCalendar` reads deadlines but there is no principal/interest/due-day row with "what happens if unpaid".
+  - No standing card with the event that moved it; `neighbours-desk.tsx` shows a band from record fields only.
+  - Notices are absent from the Guided Farm entirely: `TurnContext` carries alerts and deadlines (`protocol.ts:1197`) but not notices, so a prior-year notice cannot be archived or opened.
+  - `end_phase` is in the action catalog (`action-catalog.ts:936`) but no boundary-specific confirmation or briefing follows it.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

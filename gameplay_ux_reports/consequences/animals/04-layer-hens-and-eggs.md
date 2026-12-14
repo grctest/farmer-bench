@@ -131,3 +131,20 @@ Legend: yes = a dedicated surface exists today; partial = reachable through a ge
 - The lay curve, litter decay and shell-quality models are engine calibration; the UI displays them.
 - Egg grade multipliers, housing premiums and HPAI risk are engine/catalog truth.
 - Indemnity, fines and NAV are engine settlement; the UI reconciles but never recomputes.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-01-consequence-chains.md`.
+- **Delivered since the report** (wave run, per the area plan): work-window strip with wrap-around, alert ranking/dedupe/critical floor, HUD deadline pin, herd care-due card.
+- **Still open:**
+  - `poultryBatches` - batch kind, phase, eggs set, hatched, bird count, photoperiod, molt stamps and shell quality - is projected into every herd (`observe-views.ts:3405-3443`, `observe-views.ts:3521-3523`) and no component reads it.
+  - The opening flock is a starter flock of 60 hens (`animals.json:5-22`), yet the empty state is "No herds on the farm yet." (`animals-desk.tsx:934-935`) instead of the prompt's "The starter coop arrives with 60 hens; feed and water them first."
+  - Litter condition is the prompt's compounding mechanic, but it is absent from `HerdObservation` (`observe.ts:1254-1356`); wet-litter acceleration exists only inside `poultry.ts:59-65` and the tool response.
+  - The standstill field (`observe.ts:1345-1348`) has no banner; a student cannot tell a standstill from a freeze or a bug. The movement certificate is a Manual tool only (`foundation.ts:171-177`).
+  - Uncollected eggs are not modelled as a separate stock in the UI: `productionCard` shows one number (`herd-plan.ts:332-341`), so "eggs wait safely in the nest" is the only mental model the screen supports.
+  - Brooder temperature is on herd state (`herd-state.ts:314`) but not in the observation, and there is no guided brooder chore; the 24-35 °C band is invisible.
+  - Shell quality and photoperiod are published but unread (`observe-views.ts:3438-3441`), so the molt and light programme cannot be explained at the moment they matter.
+  - The guided catalog has lifecycle verbs (`action-catalog.ts:653-721`) but no litter, brooder, standstill or depopulation verb; depopulation lives in Manual (`animal-care.ts:1581`, `euthanize_livestock`).
+  - `feedback.ts:13-21` tracks only global deltas, so a lay-rate fall or a litter health debit never appears as a journal line.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

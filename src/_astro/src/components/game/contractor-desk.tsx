@@ -52,6 +52,11 @@ const SERVICE_LABEL: Record<string, string> = {
   combineHarvest: 'Combine harvest',
   till: 'Tillage',
   drill: 'Drilling',
+  plant: 'Planting',
+  hauling: 'Hauling',
+  tiling: 'Tile drainage',
+  baling: 'Baling',
+  trucking: 'Trucking',
 };
 
 function fmt(key: string, value: Scalar): string {
@@ -400,6 +405,7 @@ export function ContractorDesk({ context, actions, onOpenAction }: DeskProps) {
                 <table className="w-full text-xs tabular-nums">
                   <caption className="pb-1 text-left text-[10px] uppercase tracking-wide text-muted-foreground">
                     Next 8 quoted weeks per service · cheapest week highlighted
+                    · crew-days include your bookings
                   </caption>
                   <thead>
                     <tr className="border-b text-left text-muted-foreground">
@@ -419,10 +425,13 @@ export function ContractorDesk({ context, actions, onOpenAction }: DeskProps) {
                         Booked
                       </th>
                       <th scope="col" className="py-1 text-right font-medium">
-                        Capacity left
+                        Pool
                       </th>
                       <th scope="col" className="py-1 text-right font-medium">
-                        Crew days
+                        Left
+                      </th>
+                      <th scope="col" className="py-1 text-right font-medium">
+                        Capacity left
                       </th>
                     </tr>
                   </thead>
@@ -468,15 +477,20 @@ export function ContractorDesk({ context, actions, onOpenAction }: DeskProps) {
                               {money(week.rateCentsPerAcre)}
                             </td>
                             <td className="py-1 text-right">
-                              {week.bookedSharePct === undefined
+                              {week.bookedCrewDays === undefined
                                 ? '—'
-                                : `${week.bookedSharePct}%`}
+                                : week.bookedSharePct === undefined
+                                  ? week.bookedCrewDays
+                                  : `${week.bookedCrewDays} (${week.bookedSharePct}%)`}
+                            </td>
+                            <td className="py-1 text-right">
+                              {week.poolCrewDays ?? '—'}
+                            </td>
+                            <td className="py-1 text-right">
+                              {week.availableCrewDays ?? '—'}
                             </td>
                             <td className="py-1 text-right">
                               {week.remainingCapacityPct}%
-                            </td>
-                            <td className="py-1 text-right">
-                              {week.crewDays ?? '—'}
                             </td>
                           </tr>
                         );

@@ -106,6 +106,54 @@ export function domainCapabilityMap(
   ];
 }
 
+/** One enterprise's activation and state evidence for the coverage matrix. */
+export interface EnterpriseCapabilityRow {
+  readonly domain: string;
+  readonly active: boolean;
+  readonly present: boolean;
+  readonly note: string;
+}
+
+/**
+ * Per-enterprise capability rows covering every real enterprise domain.
+ *
+ * Active domains come from the same state-derived list the observation
+ * publishes; optional enterprises the capability map can describe while
+ * inactive are included too, so a matrix can show an inactive row honestly.
+ * A domain with no capability row of its own is present exactly when it is
+ * active, because activation is itself derived from state presence.
+ */
+export function enterpriseCapabilityReport(
+  state: FarmState,
+): readonly EnterpriseCapabilityRow[] {
+  const active = new Set(activeDomains(state));
+  const byDomain = new Map(
+    domainCapabilityMap(state)
+      .filter((capability) => capability.domain !== 'extendedSystems')
+      .map((capability) => [capability.domain, capability] as const),
+  );
+  const domains = [...new Set([...active, ...byDomain.keys()])];
+  return domains.map((domain) => {
+    const capability = byDomain.get(domain);
+    const isActive = active.has(domain);
+    return {
+      domain,
+      active: isActive,
+      present:
+        capability === undefined
+          ? isActive
+          : capability.enabled && capability.present,
+      note:
+        capability?.note ??
+        (domain === 'farm'
+          ? 'base enterprise, always active'
+          : domain === 'bees'
+            ? 'hive work is served by the apiary domain'
+            : 'active without a capability row'),
+    };
+  });
+}
+
 /** Fails when an enabled domain lacks the state that proves it is configured. */
 export function assertDomainCapabilities(state: FarmState): void {
   for (const capability of domainCapabilityMap(state)) {

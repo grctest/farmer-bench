@@ -134,3 +134,20 @@ Legend: yes = a dedicated surface exists today; partial = reachable through a ge
 - Growth curves, feed conversion, phase penalties and mortality are engine calibration; the UI displays them.
 - Grade, minimum and late market days, processor capacity and the slot ledger are engine/catalog truth.
 - Settlement, disposal compounding and NAV are engine settlement; the UI reconciles but never recomputes.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-01-consequence-chains.md`.
+- **Delivered since the report** (wave run, per the area plan): work-window strip with wrap-around, alert ranking/dedupe/critical floor, HUD deadline pin, herd care-due card.
+- **Still open:**
+  - Feed conversion is the prompt's central teaching number, and it is nowhere. The growth curve defines `feedConversionRatio` and `feedConversionAtWeight` (`livestock-growth.ts:28`, `livestock-growth.ts:194-204`, `livestock-growth.ts:363-364`), but no observation field or component publishes it.
+  - Mortality has no data path: the herd observation carries no deaths, and the deadstock deadline is buried in the Market desk's `EngineSlice` (`observe.ts:2005-2012`, `market-desk.tsx:726`), so the mortality card and its compounding disposal charge cannot be built from the Animals desk.
+  - `poultryBatches` is already projected with phase, bird count, placement day and shell quality (`observe-views.ts:3405-3443`, `observe-views.ts:3521-3523`) and is never rendered.
+  - The brooder is invisible: `brooderTempC` lives on herd state (`herd-state.ts:314`) but is not in `HerdObservation` (`observe.ts:1254-1356`), and there is no guided brooder check.
+  - The maturity gate is fully computed - minimum market days, kg remaining, and the late-sale feed-waste flag (`livestock-sale-gate.ts:707-742`) - but the player only meets it as a generic tool refusal.
+  - Processor capacity and the double-booking refusal exist in the engine (`livestock-processing.ts:110-171`) with no queue surface.
+  - The guided catalog has no phase-ration verb and no depopulate verb; the phase switch and depopulation are Manual or hidden (`action-catalog.ts:653-721`).
+  - `standstill` (`observe.ts:1345-1348`) has no banner, so an HPAI order looks like a freeze.
+  - The empty state is generic ("No herds on the farm yet.", `animals-desk.tsx:934-935`) instead of naming chicks, the hatchery, the broiler house and the brooder.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

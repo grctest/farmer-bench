@@ -119,3 +119,19 @@ Legend: **yes** = the surface exposes the requirement with real state; **partial
 - Source coverage, multipliers, lag reductions, fee waivers and expiry arithmetic are engine-owned; the UI displays what the catalog and state publish.
 - Subscription catalog rows are content; the UI reads them.
 - Advice truth and noise come from the advice system; the feed changes fidelity, not facts.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-07-inputs-water-and-sensors.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: amendment profile drawer/picker, diesel depot, variety chooser, irrigation receipts, nutrient advice, water service in the wizard.
+- **Still open** (this report's own Gaps):
+  - The marketplace does not exist: `availableSubscriptions` with cost, duration, noise multiplier and covered sources is already in the info slice (`observe.ts:3457-3470`) but no component reads it. - still open
+  - No coverage matrix: the four feeds and their overlapping sources are only visible one owned record at a time, so the buy decision cannot be compared. - still open
+  - The advice read loses its economics: `costCents`, `lagDays`, `accuracy`, `bias`, `confidence`, `ageDays` and `pendingAdvice` are projected (`observe.ts:3472-3510`) but ignored by `adviceSummaries` (`info-desk.tsx:121-167`). - still open
+  - No coverage badge on a read ("Covered by Market feed: fee waived, 1 day faster"), so the subscription's benefit is unobservable exactly where it matters. - still open
+  - The expiry warning is a single `role="status"` sentence with raw day numbers (`info-desk.tsx:587-611`); there is no term bar, no renew action, and nothing after the term has actually lapsed. - still open
+  - The purchase form shows no price, term, coverage or expiry date before commit; the player discovers them afterwards in the record list. - still open
+  - A duplicate purchase is only refused after submission, and the message is the raw engine code path rather than "You already have this feed until day X". - still open
+  - The seasonal reset rule is engine-only; a student can be surprised that last year's term is gone. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

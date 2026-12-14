@@ -126,3 +126,19 @@ Legend: yes = present and complete; partial = present but incomplete, generic, o
 - The engine owns qualification, authority, fatigue and the daylight gate (`scheduler/index.ts`, `scheduler/capacity.ts`); the UI displays the decision and never re-implements it.
 - Worker stats and rosters come from the labour systems (`labour-management.ts`, `workforce.ts`); the crew board reflects them.
 - The scheduler's queue selection is engine authority (`scheduler/work-orders.ts`); the UI explains the outcome.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-03-observability-operations-spatial.md`.
+- **Delivered since the report** (wave run, per the area plan): notices/domains/capacity/cash-flow/spatial projections, Farm Desk shell, Zone Board with quality, Work Orders desk with coverage receipt, Grid telemetry drawer, Day Clock/sleep dialog, Night desk, spatial evidence card.
+- **Still open:**
+  - `qualifiedOperations` is computed with the same `operatorQualifiedForOperation` the scheduler uses (`observe-views.ts:4107`) and then never displayed; the Assign wizard shows only fatigue and skill (`worker-task-wizard.tsx:143-177`).
+  - `workerChoices` drops certifications, specialty, shift hours, hours used today and parlor qualification even though `CrewReadinessObservation` publishes them (`observe.ts:1473-1535`, `worker-plan.ts:13-46`).
+  - No daylight window is shown anywhere; `daylightLegal` and `daylightHoursForRunDay` are engine-only reads (`capacity.ts:504-509`), so "available until dusk" has no UI source.
+  - The order card that should say "Waiting - no qualified operator free" does not exist; order state reaches the UI only through the equipment booking board (`equipment-desk.tsx:1145-1160`).
+  - The next-up indicator is absent; queue order is visible only per selected machine (`machine-dossier.ts:543-585`), not farm-wide with reasons for the skipped orders.
+  - Assignment preview does not name the worker's fatigue after the job or the remaining daylight; the task wizard quotes base wage and generic warnings only (`worker-task-wizard.tsx:88-110`).
+  - `assign_task`, `delegate_work_order`, `rest_worker` and `set_worker_schedule` are generic specialist/curated forms with no eligibility grouping (`action-catalog.ts:464-470,1250-1265`).
+  - `suggestions.ts:281-292` surfaces a "Rest the crew" suggestion at fatigue 70, but nothing connects it to the order that will fail to bind.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

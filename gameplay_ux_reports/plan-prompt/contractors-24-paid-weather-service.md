@@ -129,3 +129,19 @@ Legend: `yes` = the surface exists and is usable; `partial` = some evidence or o
 - The multiplier chain from sensors, subscription and advice quality; the UI can show a meter but cannot invent the numbers (`info-sensors.ts`, `info-subscriptions.ts`).
 - The work-window gating rules in the scheduler (`work-windows.ts`).
 - The subscription settlement and freshness clock (`info-subscriptions.ts`).
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-10-people-and-contractors.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: crew readiness + worker cards, counterparty standing, contractor shelf/peak marker, consult reply card, delegation board.
+- **Still open** (this report's own Gaps):
+  - The paid service is a name in a generic tool list: `weather_premium` never appears in the client, and its $180 fee, noise multiplier and waived visit fees are invisible (`info-subscriptions.ts:46-58`). - still open
+  - `get_weather_forecast` already distinguishes coarse free bands from premium 80% bands (`observe.ts:496-612`), but the UI's weather card reads `context.weather.days`, which carries no confidence interval (`protocol.ts:1152-1166`). - still open
+  - Today's card never says a forecast is a probability; the band exists in the engine (`weather.ts:179-186`) and is discarded in the view. - still open
+  - Work windows appear as three badges, not as a planner with reasons; `assessWorkWindow` (`work-windows.ts:189`) has more detail than the card shows. - still open
+  - Frost handling is buried in the Water & Energy desk (`water-desk.tsx:880-915`) rather than an alert that names fields. - still open
+  - No paid-source freshness, no weather journal, and the existing skill audit judges the student's forecasts, not the service (`info-desk.tsx:733-792`). - still open
+  - No subscription comparison, so the student cannot see that the bulletin is free and slow or that coffee is free and noisy (`info-network.ts:54-134`). - still open
+  - No automation preview for frost or spray triggers. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

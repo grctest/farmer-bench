@@ -132,3 +132,20 @@ Legend: yes = dedicated player-facing surface; partial = reachable through a gen
 - Infection pressure, the greenhouse disease factor and their effect on quality and yield are engine calibration.
 - Spray efficacy and rainfast rules are engine authority; the UI shows the window, not its own chemistry.
 - Pest advisory and observation alerts come from the engine alert system; the UI presents them with source and time.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
+- **Delivered since the report:** regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - **Wetness and pressure are dead data.** The stand's `leafWetnessHours` and `infectionPressure` are projected into `context.fields` (`src/farmbench/engine/observe-views.ts:3244-3251`) but no `src/_astro` file reads either key; the field card shows moisture, nutrients and pest hints from raw scalars only.
+  - **The Pest desk does not know the live pressure.** `pestDeskView` publishes profile metadata (threshold, max yield loss, provisional flag) but not the stand's current pressure (`src/_elysia/app/src/sessions/observation.ts:841-873`); the desk's pressure gauge therefore only works when a selected record happens to carry a `pressure` field (`src/_astro/src/components/game/pest-desk.tsx:120-132,760-800`).
+  - **No canopy card and no driver sentence.** Humidity, rain and wet hours are never joined into `11 wet hours at 14 C after a warm humid night`, so the mechanism - warm wet leaves - is never taught.
+  - **The pressure band is three words in a tool nobody opens.** `clear / watch / treat` sits in `get_disease_risk`, not in the game.
+  - **The scout report is not a report.** Scouting returns a generic tool result; there is no per-field severity, plants sampled or unreachable note.
+  - **The treatment preview lacks the disease numbers.** Cost, rainfast interval and expected reduction are label-level engine data but the dialog shows only generic form fields.
+  - **The greenhouse is invisible.** The whole block, its disease factor and its vents are projected and never rendered, even though the humidity alert fires.
+  - **The harvest line drops the wet week.** Quality/yield effects settle but the summary says nothing about disease.
+  - **No glossary.** "leaf wetness", "infection pressure" and "rainfast" are absent from `src/_astro/src/game/glossary.ts`.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

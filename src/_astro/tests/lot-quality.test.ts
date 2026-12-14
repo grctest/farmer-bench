@@ -230,6 +230,28 @@ describe('storageLotPassport', () => {
     );
   });
 
+  test('keeps zone provenance and the cut number on a zoned lot', () => {
+    const passport = storageLotPassport({
+      lotId: 'L-F-001-Z-03-cut_flowers-Y1-cut2',
+      productId: 'cut_flowers',
+      fieldId: 'F-001',
+      zoneId: 'Z-03',
+      cutNumber: 2,
+    });
+    expect(passport.rows).toEqual(
+      expect.arrayContaining([
+        { label: 'Field', value: 'F-001' },
+        { label: 'Zone', value: 'Z-03' },
+        { label: 'Cut', value: 'cut 2' },
+      ]),
+    );
+    expect(
+      storageLotPassport({ lotId: 'LOT-1', productId: 'wheat' }).rows.map(
+        (row) => row.label,
+      ),
+    ).not.toEqual(expect.arrayContaining(['Zone']));
+  });
+
   test('reports an empty state and no flags for a clean lot', () => {
     const passport = storageLotPassport({ lotId: 'LOT-1', productId: 'wheat' });
     expect(passport.flags).toEqual([]);

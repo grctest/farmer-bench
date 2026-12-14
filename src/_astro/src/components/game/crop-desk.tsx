@@ -26,6 +26,8 @@ import {
   type AmendmentProfileView,
   amendmentProfileViews,
   labelChecks,
+  type NitrogenPlannerView,
+  nitrogenPlannerViews,
   nutrientAdviceViews,
   nutrientGauges,
   phStatus,
@@ -47,6 +49,8 @@ import { CropSeasonWizard } from './crop-season-wizard';
 import type { DeskProps } from './desk-types';
 import { FieldPassPlanner } from './field-pass-planner';
 import { FieldStandCard } from './field-stand-card';
+import { NurseryCard } from './nursery-card';
+import { SeedProductionCard } from './seed-production-card';
 
 const KIND = /crop|stand|variety|seed|rotation|field|zone|soil|perennial/i;
 const TOOL =
@@ -961,6 +965,10 @@ function CropInputsCard({
           )}
         </section>
 
+        <NitrogenPlanner
+          views={nitrogenPlannerViews(context.fields, context.marketPrices)}
+        />
+
         <section>
           <h4 className={HEAD}>Soil pH</h4>
           {phFields.length === 0 ? (
@@ -992,6 +1000,12 @@ function CropInputsCard({
         <AmendmentDrawer
           views={amendmentViews}
           amendAction={amendAction}
+          onOpenAction={onOpenAction}
+        />
+
+        <SeedProductionCard
+          context={context}
+          actions={actions}
           onOpenAction={onOpenAction}
         />
 
@@ -1225,6 +1239,137 @@ function CropInputsCard({
         </section>
       </CardContent>
     </Card>
+  );
+}
+
+function NitrogenPlanner({ views }: { views: readonly NitrogenPlannerView[] }) {
+  if (views.length === 0) return null;
+  return (
+    <section>
+      <h4 className={HEAD}>Nitrogen planner</h4>
+      <ul className="space-y-1.5 text-xs">
+        {views.map((row) => {
+          const credits = (
+            [
+              ['residue', row.credits?.residueLbAc],
+              ['cover', row.credits?.coverLbAc],
+              ['legume', row.credits?.legumeLbAc],
+              ['organic matter', row.credits?.organicMatterLbAc],
+            ] as const
+          ).flatMap(([label, value]) =>
+            value === undefined ? [] : [`${label} ${round(value)}`],
+          );
+          const flux = [
+            row.mineralisationKgHa === undefined
+              ? undefined
+              : `mineralisation ${round(row.mineralisationKgHa)}`,
+            row.denitrificationKgHa === undefined
+              ? undefined
+              : `denitrification ${round(row.denitrificationKgHa)}`,
+            row.leachingKgHa === undefined
+              ? undefined
+              : `leaching ${round(row.leachingKgHa)}`,
+          ].filter((part): part is string => part !== undefined);
+          const pool = [
+            row.soilNitrateKgHa === undefined
+              ? undefined
+              : `nitrate ${round(row.soilNitrateKgHa)}`,
+            row.soilAmmoniumKgHa === undefined
+              ? undefined
+              : `ammonium ${round(row.soilAmmoniumKgHa)}`,
+            row.activeOrganicNKgHa === undefined
+              ? undefined
+              : `organic ${round(row.activeOrganicNKgHa)}`,
+            row.residueKgHa === undefined
+              ? undefined
+              : `residue ${round(row.residueKgHa)}`,
+          ].filter((part): part is string => part !== undefined);
+          return (
+            <li key={row.id} className="space-y-1 rounded border p-2">
+              <div className="flex flex-wrap items-baseline gap-2">
+                <span className="font-mono">{row.id}</span>
+                {row.soilNitrogenLbAc === undefined ? null : (
+                  <Badge variant="outline">
+                    soil N {round(row.soilNitrogenLbAc)} lb/ac
+                  </Badge>
+                )}
+              </div>
+              {row.uptakeFraction === undefined ? null : (
+                <>
+                  <MetricGauge
+                    label="N uptake"
+                    value={Math.round(row.uptakeFraction * 100)}
+                    max={100}
+                    unit="%"
+                    tone={
+                      row.uptakeStatus === 'deficient' ? 'warning' : 'default'
+                    }
+                  />
+                  {row.uptakeStatus === undefined ? null : (
+                    <Badge variant="outline">{row.uptakeStatus}</Badge>
+                  )}
+                </>
+              )}
+              {row.actualUptakeKgHa === undefined ||
+              row.potentialUptakeKgHa === undefined ? null : (
+                <p className={`tabular-nums ${MUTED}`}>
+                  Uptake {round(row.actualUptakeKgHa)} of{' '}
+                  {round(row.potentialUptakeKgHa)} kg/ha potential
+                </p>
+              )}
+              {pool.length === 0 ? null : (
+                <p className={`tabular-nums ${MUTED}`}>
+                  Soil pool kg/ha · {pool.join(' · ')}
+                </p>
+              )}
+              {row.mrtn === undefined ? null : (
+                <p className="tabular-nums">
+                  MRTN {row.mrtn.lowLbAc}–{row.mrtn.highLbAc} lb N/ac · apply{' '}
+                  {row.mrtn.rateLbAc} lb/ac after {row.mrtn.previousCropId}
+                </p>
+              )}
+              {credits.length === 0 ? null : (
+                <p className={`tabular-nums ${MUTED}`}>
+                  Credits
+                  {row.credits?.totalLbAc === undefined
+                    ? ''
+                    : ` ${round(row.credits.totalLbAc)} lb N/ac`}{' '}
+                  · {credits.join(' · ')}
+                </p>
+              )}
+              {flux.length === 0 ? null : (
+                <p
+                  className={`tabular-nums ${
+                    row.leachingKgHa === undefined || row.leachingKgHa <= 0
+                      ? MUTED
+                      : 'text-warning'
+                  }`}
+                >
+                  Daily N flux kg/ha · {flux.join(' · ')}
+                  {row.leachingKgHa === undefined || row.leachingKgHa <= 0
+                    ? ''
+                    : ' · N is leaving the root zone; a split application keeps it for peak demand.'}
+                </p>
+              )}
+              {row.fertilizerPriceCentsPerLb === undefined ? null : (
+                <p className="tabular-nums">
+                  N price {money(row.fertilizerPriceCentsPerLb)}/lb
+                  {row.mrtnCostCents === undefined
+                    ? ''
+                    : ` · MRTN rate ≈ ${money(row.mrtnCostCents)}/ac (estimate)`}
+                </p>
+              )}
+              <p className={`text-[10px] ${MUTED}`}>
+                Soil N is the engine&apos;s reading; MRTN and credits are
+                advisory. Split staging is decided in the fertilize work order
+                and its preview reports the split discount. Projected grain
+                protein is on the barley field read, not this view.
+              </p>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
   );
 }
 
@@ -1901,6 +2046,8 @@ export function CropDesk({ context, actions, onOpenAction }: DeskProps) {
       </Card>
 
       <FieldStandCard context={context} onOpenAction={onOpenAction} />
+
+      <NurseryCard context={context} onOpenAction={onOpenAction} />
 
       <FieldPerformanceCard context={context} />
 

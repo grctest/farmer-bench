@@ -141,3 +141,22 @@ Legend: yes = fully served today; partial = some of it is visible or doable, but
 - Sensor noise multipliers are engine-owned; the shop shows the marginal effect the engine publishes.
 - Signal-reference validation is dispatcher behavior; the UI renders the rejection.
 - If the engine does not publish a band for a crop, the card shows "Band unavailable" rather than a guess.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-16-testing-probes.md`.
+- **Delivered since the report:** proof receipt; envelope witness; call-id replay/conflict ledger; integrity "Try it" drawer with findings; provenance seal; honesty formatters. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - The advice card shows an expiry day but not the age in days; "stale" appears only as a suffix after `currentDay > expiresDay` (`market-depth.tsx:512-520`), so there is no warning at the edge.
+  - The card has no crop, direction, source accuracy explanation or the line "This is an estimate with an error band, not a price"; the word "estimate" is a small uppercase tag (`market-depth.tsx:501-511`).
+  - The sale dialog ignores advice completely: no cap, no cap meter, no market comparison (`grain-sale-wizard.tsx:55-170`), even though `sell_spot` accepts a `signalRef` (`action-catalog.ts:471-477`).
+  - `STALE_ADVICE` has no player sentence (`language.ts:3-38`), and the rejection does not offer the nearest fresh signal.
+  - The sensor purchase experience is a generic product list: no marginal noise reduction per tier, no cumulative multiplier and no floor note, though the engine publishes `noiseMultiplier` per sensor (`info-sensors.ts:22-104`).
+  - The Info desk shows sensors and a coverage matrix (`info-desk.tsx:232-233, 471-540`) but not the effect of one more tier on the advice band.
+  - There is no band history strip, so the non-convergence lesson - the heart of the prompt - has no visual.
+  - There is no cap meter on the price slider or in the field, so the player cannot see the ceiling before committing.
+  - There is no probe ledger, so a suspiciously narrow band or a recovered exact value is not flagged.
+  - There is no advice empty state; with no marketing slice the whole card disappears (`market-depth.tsx:472-479`).
+  - The glossary has no "estimate", "error band" or "stale" entry.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

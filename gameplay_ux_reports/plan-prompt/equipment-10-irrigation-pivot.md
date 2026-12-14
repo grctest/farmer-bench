@@ -131,3 +131,23 @@ Legend: yes = a dedicated player-facing surface; partial = reachable through a g
 - Whether the pump consumes fuel from a buffer, and any yard-tank reserve behaviour, must come from the engine; do not invent a fuel gauge the simulation cannot honour.
 - If irrigation calibration or a cold-start penalty is not live in a given build, hide the control rather than showing a dead dial.
 - Auction commission, transport fees and depreciation floors are engine economics; the UI displays the final numbers.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-08-equipment-fleet.md`):
+  - dealer browser/compare
+  - machine identity page
+  - calibration state
+- **Still open** (this report's own Gaps):
+  - **No moisture-band planner.** The wizard's only water control is a depth slider; wilting point, field capacity and saturation are neither drawn nor explained, even though the field observation already publishes `fieldCapacityMm` and water-filled pore space (`observe-views.ts:3045`; `field-desk.tsx:83-86`). - still open
+  - **No deficit headline or Water card.** A thirsty field is not announced on the field card; the player must open the Water desk or read generic hints. - still open
+  - **Bound field is invisible.** `installedFieldId` is projected (`observation.ts:938-940`) but the planner never shows which field a pivot serves, and there is no reinstallation flow. - still open
+  - **No pivot asset page.** The equipment dossier is generic; the pivot panel shows only uniformity and source status (`water-desk.tsx:830-888`), with no water-balance chart or winterised badge. - still open
+  - **Winterisation is a text line, not a deadline.** There is no 14-day/3-day amber-to-red chip, and the action falls through to the generic form because it is a specialist tool. - still open
+  - **Burst recovery is unresolved.** The alert picks any action matching `/burst|repair/` (`water-desk.tsx:389-393`) instead of a quoted repair card with downtime and a contractor fallback. - still open
+  - **Shop compare is absent.** The equipment tab is a single Buy machinery button (`shop-dialog.tsx:124-133`); `shopCompare()` reads repair quotes only (`machine-dossier.ts:821-848`), so new/used/lease and lead time are never compared. - _likely addressed - verify_ (wave: "dealer browser/compare")
+  - **No contractor fallback from irrigation.** `hire_contractor` exists elsewhere in the tool index, but the planner or a broken pivot never offers it. - still open
+  - **The post-run summary is not inspectable evidence.** The pivot log is the browser-local journal, not a server record, and there is no after-run stress or moisture readout. - still open
+  - **Controller policy is read-only.** The rule drawer displays a rule (`equipment-desk.tsx:1409-1425`) but the player cannot set it, and automatic runs are not itemised. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

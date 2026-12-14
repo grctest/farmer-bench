@@ -130,3 +130,19 @@ Legend: yes = a dedicated working surface; partial = a generic or read-only surf
 
 - Multi-year transition accounting, audit randomness and premium proration at settlement are core-owned (`certifications.ts:80-156,1034-1069`, `elevator.ts:888-1031`); the UI can only display status and eligibility honestly.
 - Whether certification carries into a later run or season is a runner/persistence decision; the UI should show carryover when it exists and say so when it does not.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-11-finance-programs-land-and-competitors.md`):
+  - certification/program matching
+- **Still open** (this report's own Gaps):
+  - The hub does not list the thing it exists for: application records have kind `application` (`records.ts:80-118`), while `CERT_KIND` matches `certif|audit|organic|...` (`certification-desk.tsx:14-15`). The Programs desk, whose regex includes `application` (`programs-desk.tsx:29-30`), is where they actually appear. - _likely addressed - verify_ (wave: "certification/program matching")
+  - The catalog is not in the client. Transition years, premium, fee per acre and audit chance live in `certifications.json` and reach the UI only inside a tool result (`get_certifications`, `certification.ts:391-520`), not as `TurnContext` data (`protocol.ts:1191-1219`). - _likely addressed - verify_ (wave: "certification/program matching")
+  - The three-year wall is not stated where the decision is made. The wizard preview has no transition line (`program-application-wizard.tsx:65-78`, `program-plan.ts:112-198`), and the engine only says it after the submit as a `CONFIRM_REQUIRED` envelope (`certification.ts:163-180`). - _likely addressed - verify_ (wave: "certification/program matching")
+  - There is no timeline: year blocks, "Year 1 of 3", current-year records and audit status do not exist as UI. - still open
+  - There is no buyer eligibility list and no certification column at sale, even though the catalog carries `requires_certification` (`schemas.ts:435-436`) and the premium is computed in `certificationPremiumPct` (`certifications.ts:234-280`). - still open
+  - Record keeping is a raw form. Nothing shows expected vs filed records with a completeness meter, and a blocked sale cannot pre-fill the missing record (`certification.ts:260-330`). - still open
+  - Audit information is buried: the 25% chance, next audit day, last result and suspension are engine data (`certification.ts:391-520`) with no countdown card or persistent banner. - still open
+  - Error copy is missing for `ALREADY_ENROLLED`, `CONFIRM_REQUIRED`, `FIELD_PRACTICE_INELIGIBLE` and suspension (`language.ts:5-31`). - still open
+- **Verification:** 2026-12-13 wave audit; spot-checked in source: the Certification desk now reads a bounded credentials slice with premium %, fee/acre, audit chance and transition years per program, shows audit deadlines, and matches certification applications by reference (`certification-desk.tsx:16-36,100-150,305-325,602-620,846`). The three-year wall in the wizard preview, buyer eligibility at sale and the missing error copy were not verified as addressed.

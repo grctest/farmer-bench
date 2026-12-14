@@ -121,3 +121,19 @@ Legend: yes = the mode has the surface and the evidence behind it; partial = the
 - Availability gating and scheduler assignment are engine behaviour; the UI shows the verdict.
 - Wage and ledger effects are finance-system settlement; the UI reconciles them.
 - Worker injuries beyond the operational staffing scope (owner illness, household, succession) are out of scope.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-16-testing-probes.md`.
+- **Delivered since the report:** proof receipt; envelope witness; call-id replay/conflict ledger; integrity "Try it" drawer with findings; provenance seal; honesty formatters. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - No absence record. The roster's Ill badge (`people-desk.tsx:211`) carries no onset, duration, expected return or source; `coverageGaps` knows the days remaining (`crew-plan.ts:505-511`) but it is a one-line detail inside a gap list, not a durable record.
+  - The picker is not honest about availability. `workerChoices` (`worker-plan.ts:13-46`) returns flags but no availability boolean, and `worker-task-wizard.tsx:140-192` renders every hand as selectable; only the engine refusal stops the assignment, after the fact.
+  - The refusal is generic. `NO_CREW` is explained in `language.ts:27`, but nothing says "Jordan is sick until day 22; the order was not changed".
+  - Reassignment does not exist as a verb. `absenceHints` marks the task `reassignable: true` (`crew-plan.ts:390`), yet no catalog action or wizard moves an order to another hand; the player must cancel and re-issue, which is exactly the duplicate/lost-progress risk the prompt names.
+  - No progress-carry statement. There is no preview that says "remaining work carries over; no second completion".
+  - No recovery notice. When an illness expires, the Ill badge simply disappears on the next context refresh; nothing is announced, and the day recap cannot mention it because `FarmDelta` tracks only cash, inbox, alerts, deadlines, day and phase (`feedback.ts:5-20`).
+  - Two data shapes are read inconsistently: the crew plan understands an `illness` object with `daysRemaining`, while the task wizard and the main-screen Crew panel only understand `ill === true` (`worker-plan.ts:23-24`, `workforce-panel.tsx:99-103`), so a hand can look healthy in one place and absent in another.
+  - The main-screen Crew panel uses raw tool names as buttons (`workforce-panel.tsx:12-17`, `:131-142`), which fails the "no tool name" bar before illness is even involved.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

@@ -136,3 +136,20 @@ Legend: yes = the mode exposes the task end to end; partial = something exists b
 - Credit pricing, standing factors and covenant evaluation live in the engine (`credit.ts:769-783`, `lender.ts:470-529`).
 - Entity-specific seed evidence for interest is still thin; the UI reconciles against the ledger rather than assuming.
 - Refinancing duplicate-id protection is shared with term loans and is a core guard.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-11-finance-programs-land-and-competitors.md`):
+  - lender/tax cards
+- **Still open** (this report's own Gaps):
+  - No rate anywhere: the line has a lender-set rate built from prime and standing (`credit.ts:769-783`) but the desk shows only limit, drawn and utilisation (`finance-desk.tsx:538-578`). - _likely addressed - verify_ (wave: "lender/tax cards")
+  - Standing is invisible by construction: `records.ts:17-27` skips `reputation`, so the asset that changes terms cannot be inspected, let alone connected to the rate. - still open
+  - The draw is blind: the confirmation shows the generic form, and the tool's result carries only `amountCents`, `consentRequested`, `consentGranted` and `limitCents` (`registry/finance.ts:452-469`). No fee, interest or next payment. - still open
+  - The draw silently marks the `no_new_debt` covenant unless lender consent is granted (`registry/finance.ts:414-450`); a player can trigger a covenant consequence from a form that never mentions it. - _likely addressed - verify_ (wave: "lender/tax cards")
+  - There is no next payment or line deadline on the line card; obligations are generic deadlines (`finance-desk.tsx:1020-1045`). - still open
+  - Covenant status is derived from whatever fields the record happens to carry (`finance-plan.ts:276-355`); the published thresholds and the day-306 check (`lender.ts:89-98`) are not guaranteed to appear, and the 7-day cure window (`lender.ts:98-102`) is never explained. - _likely addressed - verify_ (wave: "lender/tax cards")
+  - The emergency micro-loan is a raw tool entry with a cap (`credit.ts:94`) and a distress gate (`credit.ts:138-142`) that the player cannot see before opening it. - still open
+  - No line ledger: draws, payments and fees cannot be reconciled to a running balance in one place. - still open
+  - The balance chart in the prompt has no data source in `FinanceView` (`protocol.ts:629-634`). - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

@@ -145,3 +145,20 @@ Legend: yes = the surface does the job today; partial = some raw or adjacent sup
 - Negotiation profiles, rent settlement, clawback and standing math are engine rules; the UX visualizes them.
 - The named lessor catalog entry is catalog data; the UX reads it.
 - No social or home-life relationship with the lessor is simulated.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-10-people-and-contractors.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: crew readiness + worker cards, counterparty standing, contractor shelf/peak marker, consult reply card, delegation board.
+- **Still open** (this report's own Gaps):
+  - `src/farmbench/engine/scenario.ts:576` gives the starting lease `landlordId: NAMED_LANDLORD_ID`, and `:808` seeds `landlord-hansen` reputation, but `records.ts:17-30` skips the reputation block and `desks.community` (`protocol.ts:937-942`) carries only the observation's reputation array, so no screen presents Hansen's standing as a landlord. - still open
+  - `src/_astro/src/components/game/neighbours-desk.tsx:282-284` renders `scalars(asRecord(community['reputation']))`; `reputation` is an array of `{counterpartyId, score, band}` (`observe.ts:2425-2429`), so the Reputation panel always says "No reputation reported" even when Hansen's score exists. - still open
+  - `src/_astro/src/game/lease-plan.ts:121-190` builds lines from flat lease fields; `installments` is an array and `conservationRestriction` is an object, so both are invisible in records (`records.ts:149-165`) and neither the rent schedule nor the clawback can be shown from them. - still open
+  - `src/_astro/src/components/game/lease-renewal-wizard.tsx:44-52` picks the first action matching /lease|renew|renegoti|sign|terminate|rent/, so the "Guided renewal" can open a negotiation, a termination or a lease creation form depending on catalog order; the wizard never names the lessor or the field. - still open
+  - `src/_astro/src/components/game/land-desk.tsx:227-251` counts parcels, acres and obligations, but no card names Hansen as the lessor behind the leased acres; `land-plan.ts:140-158` reads an `owner` field that the parcel state does not carry. - still open
+  - `src/farmbench/engine/lease-engine.ts:705-727` refuses renewal below standing 15 and discounts rent above 60, but nothing in the dashboard shows the score, the threshold or the resulting rent before the form. - still open
+  - A missed notice auto-renews at `lease-engine.ts:355-365` with `MISSED_NOTICE_RENT_UPLIFT_PCT = 5`, yet no alert, card or journal entry reports the uplift or offers `request_rent_renegotiation` as recovery. - still open
+  - `src/farmbench/engine/lease-engine.ts:1718-1805` posts a conservation clawback against the persisted restriction, but the restriction never reaches the client and no payment-plan surface exists. - still open
+  - `src/_astro/src/game/language.ts:3-30` has no text for `UNKNOWN_LEASE`, `LEASE_TERMINATED`, `UNAUTHORIZED_BINDING` or `UNKNOWN_LANDLORD`, so the banner shows the generic code words (`outcome-banner.tsx:179-191`). - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

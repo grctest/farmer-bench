@@ -135,3 +135,20 @@ Legend: `yes` = the surface exists and is usable; `partial` = some evidence or o
 - The advice accuracy/bias draw and the conflict representation (`info-network.ts:54-135`).
 - The equipment-loan pricing and settlement engine (`dealer_financing`, `credit.ts`).
 - Auction/relist fee rules and the scheduler's work-order binding.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-10-people-and-contractors.md`):
+  - consult reply card
+- **Still open** (this report's own Gaps):
+  - The Shop's Equipment tab promises "Dealer inventory, financing, and delivery" but only opens the generic buy form (`shop-dialog.tsx:124-133`). - still open
+  - The dealer's advice is never framed as a dealer: the Info desk shows a monospace `sourceId` and an error band, not accuracy, lag, owner-hours or a second-opinion link (`info-desk.tsx:653-685`). - still open
+  - `buy_machine` publishes new/used prices, repair quote, relist fee and financing terms (`quote.ts:92-117`), but the dashboard only shows whatever `PreviewResult.details` happens to carry (`action-dialog.tsx:249-336`). - still open
+  - Delivery is a per-machine date window with no reference to the work orders it must serve (`equipment-desk.tsx:901-931` versus `1146-1190`). - still open
+  - Used machines are a checkbox, not a trade-off the student can see (`machinery.ts:875-876`). - still open
+  - The auction check names dependents but not the expected sale range, fee or net proceeds (`equipment-desk.tsx:1281-1322`). - still open
+  - Repair and replace are never compared, even though repair quote, resale value and full-condition value are all available (`machine-dossier.ts`). - still open
+  - A late-delivery refusal (`LEAD_TIME_EXCEEDS_HORIZON`, `machinery.ts:1002-1013`) arrives only after submit, not at the quote step. - still open
+  - No empty state teaches where the dealer comes from when the fleet is empty. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

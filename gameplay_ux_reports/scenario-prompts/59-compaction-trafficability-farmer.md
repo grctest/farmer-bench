@@ -134,3 +134,19 @@ Legend: yes = a named dashboard surface covers it; partial = a raw record, gener
 - Tile drainage, outlet retention and blowout probability are engine rules.
 - Compaction uplift and yield drag are engine models; the UI never turns them into prices.
 - Work-window assessment, machine wear and fuel are engine/Night authority.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): field-card primitive; workspace tabs; ~75 code sentences.
+- **Still open:**
+  - There is no ground card. Trafficability is a single hint row in the record details (`field-desk.tsx:172-182`) and a chip only when blocked (`crop-plan.ts:99-109`); WFPS (`observe-views.ts:2926`) and the reason (`observe-views.ts:2939`) are never combined into a moisture state.
+  - The engine publishes a weather-level trafficability read per field (`trafficabilityByFieldId`, `worstCase`) and per-operation work windows (`observe.ts:2572-2610`), but no Guided component reads either; only the Manual weather card shows today's spray/harvest/outdoor statuses (`weather-card.tsx:137-160`).
+  - The override is not a control. `trafficOverride` and `frostOverride` are optional args (`field-work.ts:295`, `:650`) and `deriveInputs` hides optional args for mapped actions (`action-catalog.ts:1157-1186`), so a player can only force a pass through the raw JSON editor (`action-dialog.tsx:200-210`) or the Manual form.
+  - The drainage state of a field is published but not shown: `tileInstalled`, `tileBlowout`, `outletBlocked`, `outletControl`, `effectiveDrainageMmPerDay` and `waterwayConditionPct` (`observe-views.ts:3009-3028`) have no card. The Water desk card lists drainage records and infrastructure assets (`water-desk.tsx:1143-1205`), but the field drainage object has no id and is not collected as a record (`records.ts:178-231`).
+  - There is no drainage action flow: `install_tile` (`field-work.ts:1381`), `manage_water_ops` (`water-operations.ts:89`) and `repair_tile` (`infrastructure.ts:1002`) are specialist actions buried in More tools.
+  - There is no tillage planner. `Set tillage system` is one form (`action-catalog.ts:190`) and the current system is one muted chip (`crop-plan.ts:161-164`); no residue, erosion or relief consequence is shown.
+  - Compaction is a bare number chip (`crop-plan.ts:149-159`); the yield effect (`soil-grading.ts:528-560`) is never projected, so the player cannot separate effect from cost.
+  - `hints.ts:3-32` has a tillage hint but nothing for waiting, drainage or compaction; `suggestions.ts:97-341` never suggests draining or waiting; `tutorial.ts:70-107` has no trafficability objective.
+  - The glossary defines Trafficable (`glossary.ts:71-76`) but not WFPS, compaction, controlled drainage or a work window.
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

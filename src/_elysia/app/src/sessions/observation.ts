@@ -1,21 +1,81 @@
+import { enterpriseCapabilityReport } from '../../../../farmbench/engine/active-domains.ts';
+import {
+  CROP_PROTECTION_LABELS,
+  CROP_STAGE_LADDER,
+  protectionProductLabel,
+} from '../../../../farmbench/engine/application-constraints.ts';
+import { buyerStandingBlock } from '../../../../farmbench/engine/buyer-standing.ts';
+import { negotiatedSaleBand } from '../../../../farmbench/engine/negotiation.ts';
+import {
+  PROFIT_OPPORTUNITIES,
+  visibleValidatedProfitOpportunities,
+} from '../../../../farmbench/engine/profit-opportunities.ts';
+import {
+  assertCoverageInvariants,
+  MAX_COVERAGE_COLS,
+  WORK_ORDER_MASK_CELL_CAP,
+  WORK_ORDER_MASK_RUN_CAP,
+} from '../../../../farmbench/engine/scheduler/work-orders.ts';
+import {
+  GRID_ESTIMATE_LAYERS,
+  gridLiveChecksum,
+  gridMemoryMBForEstimate,
+  zoneStripsForField,
+} from '../../../../farmbench/engine/spatial/grid-tick.ts';
+import { DEFAULT_SENSITIVITIES } from '../../../../farmbench/engine/spatial/kernels.ts';
+import {
+  DEFAULT_ADVANCED_LAYERS,
+  fieldMean,
+  LAYER_NAMES,
+  LAYER_UNITS,
+  layerExtent,
+  QUALITY_CHANNELS,
+  QUALITY_LAYER,
+} from '../../../../farmbench/engine/spatial/layers.ts';
+import { spatialNutrientSprayThresholdTable } from '../../../../farmbench/engine/spatial-nutrients-spray-health.ts';
+import {
+  SPECIALTY_PROGRAMME_TERMS,
+  seedSkuGateMet,
+  specialtyProgrammePremiumCentsPerBu,
+  specialtyProgrammeUnit,
+  specialtyShortfallCents,
+} from '../../../../farmbench/engine/specialty-contracts.ts';
+import {
+  changeoverReason,
+  CLEANOUT_COST_CENTS,
+  CLEANOUT_LABOUR_HOURS,
+  CLEANOUT_WATER_LITRES,
+  contaminationFactor,
+  ILLEGAL_RINSATE_FINE_CENTS,
+  POLLINATOR_NOTICE_VALID_DAYS,
+  RINSATE_DETECTION_PROBABILITY,
+  RINSATE_DISPOSAL_COST_CENTS,
+  storageEfficacyFactor,
+} from '../../../../farmbench/engine/sprayer-hygiene.ts';
+import { REI_OVERRIDE_MODES } from '../../../../farmbench/engine/state/foundation-seams.ts';
 import {
   accountBalanceCents,
   advancePhase,
   bankruptcyReason,
   buildObservation,
   CALIBRATION_INTERVAL_DAYS,
-  calendarDateFromRunDay,
   CHART_OF_ACCOUNTS,
+  calendarDateFromRunDay,
   dailyWeather,
   eventOfferReadouts,
   futuresQuoteCents,
+  isolationDistanceMet,
   knowledgeFlagReadouts,
   marketCrop,
+  offTypeToleranceMet,
   PEST_PROFILES,
   PHASE_WINDOWS,
+  REFUGE_REQUIRED_PCT,
+  refugeComplianceMet,
   rotationAcceptance,
   rotationDiversityAdvisory,
   seasonForRunDay,
+  stewardshipAudit,
   type ToolSession,
   terminalNavCents,
   townBoardRumours,
@@ -31,17 +91,18 @@ import type {
   CapacityView,
   CashFlowView,
   ContextBuiltAtView,
+  ContractCardView,
   ContractorBookingView,
   ContractorDeskView,
   ContractorServiceQuoteView,
   ContractorWeekQuoteView,
-  ContractCardView,
   ContractTermsView,
   CounterpartyStandingView,
   CustomHireDeskView,
   CustomHireOfferView,
   DealerMachineView,
   DeskViews,
+  DomainCoverageView,
   DryerAssetView,
   ElevatorOwnerUnitsView,
   ElevatorSlotView,
@@ -51,10 +112,10 @@ import type {
   FeeBandView,
   FieldHistoryView,
   FinanceView,
+  FinishedGoodView,
   FlowerEnterpriseView,
   ForageLotView,
   ForageWindrowView,
-  FinishedGoodView,
   ForecastView,
   FuelDeskView,
   FuturesCurveView,
@@ -71,10 +132,10 @@ import type {
   LedgerDeskView,
   LenderDeskView,
   MachineCalibrationView,
+  MachineView,
   ManureApplicationView,
   ManureDeskView,
   ManureWindrowView,
-  MachineView,
   MarketCloseView,
   MarketEventView,
   MarketingView,
@@ -84,13 +145,14 @@ import type {
   NegotiationSessionView,
   NightCloseView,
   NoticeView,
+  OpportunityView,
   OptionPositionView,
-  PendingInputView,
   ParlourCrewView,
   PastureDeskView,
   PastureLeaseView,
   PasturePaddockView,
   PastureStockingView,
+  PendingInputView,
   PestDeskView,
   Phase,
   PledgedLotView,
@@ -103,12 +165,15 @@ import type {
   ReceivableView,
   SaleableLotView,
   SalesDeskView,
+  SeedDeskView,
   SessionView,
   SettlementReceiptBoardView,
   SettlementReceiptView,
   SpatialFieldView,
   SpatialView,
   SpeciesChoreView,
+  SprayerContaminationView,
+  SprayerHygieneView,
   StorageAlertView,
   StorageDeskView,
   StorageLotView,
@@ -116,13 +181,18 @@ import type {
   SupplyShockView,
   TaxDeskView,
   ToolView,
-  ValueAddedDeskView,
+  TransplantDeskView,
   TurnContext,
+  ValueAddedDeskView,
   WeatherDayBandView,
   WeatherDayView,
   WeatherView,
   WorkOrderView,
 } from '../protocol.ts';
+import {
+  availableToolsForState,
+  listTools,
+} from '../../../../farmbench/tools/registry.ts';
 import { memoryDeskView } from './memory-desk.ts';
 import { collectEntityRecords } from './records.ts';
 import { listToolViews } from './tools.ts';
@@ -404,9 +474,15 @@ const STORAGE_LOT_KEYS = [
   'clampCondition',
   'flowerGrade',
   'vaseLifeDaysRemaining',
+  'initialVaseLifeDays',
   'turgorPct',
   'damagePct',
+  'stemLengthCm',
+  'bloomCount',
   'flowerUnit',
+  'fieldId',
+  'zoneId',
+  'cutNumber',
 ] as const;
 const STORAGE_ALERT_KEYS = ['id', 'code', 'message', 'enablingTool'] as const;
 
@@ -597,9 +673,11 @@ function receivableViews(
 /**
  * Negotiation sessions with the hidden walk-away price withheld. Offers keep
  * the farmer's own rounds plus the latest counterparty round, the same subset
- * the negotiation tool publishes.
+ * the negotiation tool publishes. The engine mark and its published
+ * settlement band are projected; the reservation price never is.
  */
 function negotiationSessionViews(
+  state: RunState,
   sessions: readonly NegotiationSession[],
 ): NegotiationSessionView[] {
   return sessions.slice(0, MAX_DESK_ARRAY).map((session) => {
@@ -612,6 +690,10 @@ function negotiationSessionViews(
       session.status === 'accepted'
         ? [...session.offers].reverse().find((offer) => offer.by === 'farmer')
         : undefined;
+    const markCents = (session as { readonly fairPriceCents?: number })
+      .fairPriceCents;
+    const band = markCents === undefined ? null : negotiatedSaleBand(markCents);
+    const tradeBlock = buyerStandingBlock(state, session.counterpartyId);
     return {
       id: session.id,
       counterpartyId: session.counterpartyId,
@@ -638,6 +720,16 @@ function negotiationSessionViews(
           .relationshipFactor;
         return typeof factor === 'number' ? { relationshipFactor: factor } : {};
       })(),
+      ...(markCents === undefined || band === null
+        ? {}
+        : {
+            markCents,
+            bandMinCents: band.minCents,
+            bandMaxCents: band.maxCents,
+            bandMinMultiple: band.minMultiple,
+            bandMaxMultiple: band.maxMultiple,
+          }),
+      ...(tradeBlock === null ? {} : { tradeBlock }),
       offers: session.offers
         .filter(
           (offer) =>
@@ -672,6 +764,7 @@ function contractsView(
   const cards = contractCardViews(book);
   const receivables = receivableViews(book);
   const negotiations = negotiationSessionViews(
+    state,
     state.negotiation?.sessions ?? [],
   );
   if (
@@ -987,12 +1080,22 @@ function manureDeskView(
   const filings = plan?.filings ?? [];
   const latest = filings[filings.length - 1];
   const enablingTool = str(mmpRaw['enablingTool']);
+  const riderRaw = asRecord(manure['pollutionRider']);
+  const pollutionRider =
+    Object.keys(riderRaw).length === 0
+      ? undefined
+      : {
+          active: riderRaw['active'] === true,
+          capCents: numberOr(riderRaw['capCents'], 0),
+          premiumCents: numberOr(riderRaw['premiumCents'], 0),
+        };
   return {
     facilities,
     storageKinds,
     windrows,
     applications,
     ...(massLedger === undefined ? {} : { massLedger }),
+    ...(pollutionRider === undefined ? {} : { pollutionRider }),
     mmp: {
       planFiled: mmpRaw['planFiled'] === true,
       annualUpdateDue: mmpRaw['annualUpdateDue'] === true,
@@ -1120,7 +1223,9 @@ function valueAddedDeskView(raw: unknown): ValueAddedDeskView | undefined {
     lines: asArray(valueAdded['lines'])
       .slice(0, MAX_DESK_ARRAY)
       .map((entry) => withAliases(entry, PROCESSING_LINE_KEYS))
-      .filter((entry) => typeof entry.id === 'string') as unknown as ProcessingLineView[],
+      .filter(
+        (entry) => typeof entry.id === 'string',
+      ) as unknown as ProcessingLineView[],
     batches: list<ProcessingBatchView>(
       valueAdded['batches'],
       PROCESSING_BATCH_KEYS,
@@ -1257,6 +1362,10 @@ function contractorView(raw: unknown): ContractorDeskView | undefined {
   const till = contractorServiceQuote(quotes['till']);
   const drill = contractorServiceQuote(quotes['drill']);
   const plant = contractorServiceQuote(quotes['plant']);
+  const hauling = contractorServiceQuote(quotes['hauling']);
+  const tiling = contractorServiceQuote(quotes['tiling']);
+  const baling = contractorServiceQuote(quotes['baling']);
+  const trucking = contractorServiceQuote(quotes['trucking']);
   const score = contractor['contractorScore'];
   const band = contractor['contractorBand'];
   const allocationFactor = contractor['contractorAllocationFactor'];
@@ -1271,7 +1380,11 @@ function contractorView(raw: unknown): ContractorDeskView | undefined {
     combine === undefined &&
     till === undefined &&
     drill === undefined &&
-    plant === undefined
+    plant === undefined &&
+    hauling === undefined &&
+    tiling === undefined &&
+    baling === undefined &&
+    trucking === undefined
       ? {}
       : {
           quotes: {
@@ -1280,6 +1393,10 @@ function contractorView(raw: unknown): ContractorDeskView | undefined {
             ...(till === undefined ? {} : { till }),
             ...(drill === undefined ? {} : { drill }),
             ...(plant === undefined ? {} : { plant }),
+            ...(hauling === undefined ? {} : { hauling }),
+            ...(tiling === undefined ? {} : { tiling }),
+            ...(baling === undefined ? {} : { baling }),
+            ...(trucking === undefined ? {} : { trucking }),
           },
         }),
     ...(typeof score === 'number' ? { contractorScore: score } : {}),
@@ -1592,6 +1709,14 @@ function pastureDeskView(
       ...(agreement.renewalYearIndex === undefined
         ? {}
         : { renewalYearIndex: agreement.renewalYearIndex }),
+      ...(agreement.conservationRestriction === undefined
+        ? {}
+        : {
+            conservationCode: agreement.conservationRestriction.code,
+            conservationNoticeDay: agreement.conservationRestriction.noticeDay,
+            conservationClawbackCents:
+              agreement.conservationRestriction.clawbackCents,
+          }),
     }));
   if (
     paddocks.length === 0 &&
@@ -1608,6 +1733,13 @@ function pastureDeskView(
     leases,
     pastureAcres,
     acresPerAum,
+    // Same capacity rule the lease AUM clamp applies: whole animal-unit
+    // months the acres carry at sustainable stocking, at least one when any
+    // grazing acre exists.
+    grazingCapacityAum:
+      pastureAcres > 0 && acresPerAum > 0
+        ? Math.max(1, Math.floor(pastureAcres / acresPerAum))
+        : 0,
     ...(graze.length > paddocks.length ? { truncated: true } : {}),
     enablingTool: 'manage_pasture',
   };
@@ -1664,7 +1796,10 @@ function farmPlanDeskView(raw: unknown): FarmPlanDeskView | undefined {
 function negotiationDeskView(
   state: ToolSession['run']['state'],
 ): NegotiationDeskView | undefined {
-  const sessions = negotiationSessionViews(state.negotiation?.sessions ?? []);
+  const sessions = negotiationSessionViews(
+    state,
+    state.negotiation?.sessions ?? [],
+  );
   if (sessions.length === 0) return undefined;
   return {
     sessions,
@@ -1672,7 +1807,12 @@ function negotiationDeskView(
       {
         field: 'reservationPriceCents',
         reason:
-          'The counterparty walk-away price is hidden by design; only the offer history is published.',
+          'The counterparty walk-away price is hidden by design; only the offer history and the accepted band around the engine mark are published.',
+      },
+      {
+        field: 'declaredConflicts',
+        reason:
+          'The engine keeps no declared-conflict record for a negotiation; a standing trade block is shown when the counterparty authority publishes one.',
       },
     ],
   };
@@ -1863,6 +2003,8 @@ function infrastructurePowerView(
     ...(cause === undefined ? {} : { cause }),
     outageDaysRemaining: numberOr(power['outageDaysRemaining'], 0),
     generatorFuelL: numberOr(power['generatorFuelL'], 0),
+    generatorKw: numberOr(power['generatorKw'], 0),
+    autoTransfer: power['autoTransfer'] === true,
     installedAutomationLoadKw: numberOr(power['installedAutomationLoadKw'], 0),
     generatorReserveHours: numberOr(power['generatorReserveHours'], 0),
     pausedAutomation,
@@ -1912,8 +2054,42 @@ function automationDeskView(raw: unknown): AutomationDeskView | undefined {
   const labour = asRecord(automation['labour']);
   const lastNight = asRecord(automation['lastNight']);
   const lastNightDay = asNumber(lastNight['day']);
+  const rules = asArray(automation['rules'])
+    .slice(0, MAX_DESK_ARRAY)
+    .flatMap((entry) => {
+      const rule = asRecord(entry);
+      const ruleId = str(rule['ruleId']);
+      const kind = str(rule['kind']);
+      if (ruleId === undefined || kind === undefined) return [];
+      const fieldId = str(rule['fieldId']);
+      const herdId = str(rule['herdId']);
+      const assetId = str(rule['assetId']);
+      const triggerPct = asNumber(rule['triggerPct']);
+      const amount = asNumber(rule['amount']);
+      const createdYearIndex = asNumber(rule['createdYearIndex']);
+      const createdDay = asNumber(rule['createdDay']);
+      return [
+        {
+          ruleId,
+          kind,
+          enabled: rule['enabled'] === true,
+          ...(fieldId === undefined ? {} : { fieldId }),
+          ...(herdId === undefined ? {} : { herdId }),
+          ...(assetId === undefined ? {} : { assetId }),
+          ...(triggerPct === undefined ? {} : { triggerPct }),
+          ...(amount === undefined ? {} : { amount }),
+          ...(createdYearIndex === undefined ? {} : { createdYearIndex }),
+          ...(createdDay === undefined ? {} : { createdDay }),
+        },
+      ];
+    });
   return {
     assets,
+    rules,
+    ruleCount: numberOr(automation['ruleCount'], rules.length),
+    ruleKinds: asArray(automation['ruleKinds'])
+      .slice(0, MAX_DESK_ARRAY)
+      .flatMap((kind) => (typeof kind === 'string' ? [kind] : [])),
     totalLoadKw: numberOr(automation['totalLoadKw'], 0),
     backupCapacityKw: numberOr(automation['backupCapacityKw'], 0),
     loadWithinBackup: automation['loadWithinBackup'] === true,
@@ -2062,6 +2238,10 @@ function infrastructureDeskView(
       if (id === undefined) return [];
       const cause = str(structure['cause']);
       const enablingTool = str(structure['enablingTool']);
+      const protectedThroughDay = asNumber(
+        structure['floodProtectedThroughDay'],
+      );
+      const protectedYearIndex = asNumber(structure['floodProtectedYearIndex']);
       return [
         {
           id,
@@ -2069,6 +2249,13 @@ function infrastructureDeskView(
           resaleValueCents: numberOr(structure['resaleValueCents'], 0),
           stormDamagePct: numberOr(structure['stormDamagePct'], 0),
           floodProtected: structure['floodProtected'] === true,
+          coldStore: structure['coldStore'] === true,
+          ...(protectedThroughDay === undefined
+            ? {}
+            : { floodProtectedThroughDay: protectedThroughDay }),
+          ...(protectedYearIndex === undefined
+            ? {}
+            : { floodProtectedYearIndex: protectedYearIndex }),
           cause: cause ?? null,
           ...(enablingTool === undefined ? {} : { enablingTool }),
         },
@@ -2080,6 +2267,8 @@ function infrastructureDeskView(
       const asset = asRecord(entry);
       const id = str(asset['id']);
       if (id === undefined) return [];
+      const protectedThroughDay = asNumber(asset['floodProtectedThroughDay']);
+      const protectedYearIndex = asNumber(asset['floodProtectedYearIndex']);
       return [
         {
           id,
@@ -2087,6 +2276,13 @@ function infrastructureDeskView(
           conditionPct: numberOr(asset['conditionPct'], 0),
           dueDay: numberOr(asset['dueDay'], 0),
           failed: asset['failed'] === true,
+          floodProtected: asset['floodProtected'] === true,
+          ...(protectedThroughDay === undefined
+            ? {}
+            : { floodProtectedThroughDay: protectedThroughDay }),
+          ...(protectedYearIndex === undefined
+            ? {}
+            : { floodProtectedYearIndex: protectedYearIndex }),
         },
       ];
     });
@@ -2237,6 +2433,586 @@ function herdWorkDeskView(raw: unknown): HerdWorkDeskView | undefined {
   };
 }
 
+/**
+ * Sprayer care card. Residue, storage, notices, rinsate and contamination are
+ * copied from persisted hygiene state; expiry, notice windows and efficacy are
+ * the engine's own pure functions, never a client guess. The label pre-flight
+ * rows come from the observation's published `v6.labelGateInputs`.
+ */
+function sprayerHygieneView(
+  record: Record<string, unknown>,
+  state: ToolSession['run']['state'],
+): SprayerHygieneView | undefined {
+  const hygiene = state.extendedSystems?.sprayerHygiene;
+  if (hygiene === undefined) return undefined;
+  const now = state.clock.yearIndex * 365 + state.clock.day;
+  const storedProductIds = hygiene.storage.map((item) => item.productId);
+  const machines = hygiene.machines.slice(0, MAX_DESK_ARRAY).map((machine) => ({
+    machineId: machine.machineId,
+    ...(machine.residueProductId === undefined
+      ? {}
+      : { residueProductId: machine.residueProductId }),
+    ...(machine.residueMode === undefined
+      ? {}
+      : { residueMode: machine.residueMode }),
+    ...(machine.loggedYearIndex === undefined
+      ? {}
+      : { loggedYearIndex: machine.loggedYearIndex }),
+    ...(machine.loggedDay === undefined
+      ? {}
+      : { loggedDay: machine.loggedDay }),
+    ...(machine.lastCleanoutYearIndex === undefined
+      ? {}
+      : { lastCleanoutYearIndex: machine.lastCleanoutYearIndex }),
+    ...(machine.lastCleanoutDay === undefined
+      ? {}
+      : { lastCleanoutDay: machine.lastCleanoutDay }),
+    changeoverRequirement:
+      storedProductIds
+        .map((productId) =>
+          changeoverReason(state, machine.machineId, productId),
+        )
+        .find((code) => code !== undefined) ?? null,
+  }));
+  const storage = hygiene.storage.slice(0, MAX_DESK_ARRAY).map((item) => {
+    const expiry = item.expiryYearIndex * 365 + item.expiryDay;
+    return {
+      productId: item.productId,
+      quantityL: item.quantityL,
+      expiryYearIndex: item.expiryYearIndex,
+      expiryDay: item.expiryDay,
+      daysToExpiry: expiry - now,
+      expired: now > expiry,
+      efficacy: storageEfficacyFactor(state, item.productId, state.clock),
+    };
+  });
+  const notices = hygiene.notices.slice(0, MAX_DESK_ARRAY).map((notice) => {
+    const issued = notice.yearIndex * 365 + notice.day;
+    const ageDays = Math.max(0, now - issued);
+    const expired =
+      notice.yearIndex !== state.clock.yearIndex ||
+      ageDays > POLLINATOR_NOTICE_VALID_DAYS;
+    return {
+      id: notice.id,
+      fieldId: notice.fieldId,
+      apiaryId: notice.apiaryId,
+      issuedYearIndex: notice.yearIndex,
+      issuedDay: notice.day,
+      ageDays,
+      daysRemaining: expired ? 0 : POLLINATOR_NOTICE_VALID_DAYS - ageDays,
+      expired,
+    };
+  });
+  const rinsate = hygiene.rinsate.slice(0, MAX_DESK_ARRAY).map((row) => ({
+    id: row.id,
+    machineId: row.machineId,
+    yearIndex: row.yearIndex,
+    day: row.day,
+    legal: row.legal,
+    detected: row.detected,
+    costCents: row.costCents,
+    fineCents: row.fineCents,
+  }));
+  const contamination: SprayerContaminationView[] = [
+    ...Object.keys(hygiene.contaminationByField).map((fieldId) => ({
+      fieldId,
+      efficacyDebit: contaminationFactor(state, fieldId),
+    })),
+    ...Object.entries(hygiene.contaminationByMachine ?? {}).flatMap(
+      ([machineId, fields]) =>
+        Object.keys(fields).map((fieldId) => ({
+          fieldId,
+          machineId,
+          efficacyDebit: contaminationFactor(state, fieldId, machineId),
+        })),
+    ),
+  ].slice(0, MAX_DESK_ARRAY);
+  const boomSpills = (hygiene.boomSpills ?? [])
+    .slice(0, MAX_DESK_ARRAY)
+    .map((spill) => ({
+      id: spill.id,
+      machineId: spill.machineId,
+      fieldId: spill.fieldId,
+      yearIndex: spill.yearIndex,
+      day: spill.day,
+      contained: spill.contained,
+      ...(spill.containedYearIndex === undefined
+        ? {}
+        : { containedYearIndex: spill.containedYearIndex }),
+      ...(spill.containedDay === undefined
+        ? {}
+        : { containedDay: spill.containedDay }),
+    }));
+  const labelGate = asRecord(asRecord(record['v6'])['labelGateInputs']);
+  const labelCheck =
+    Object.keys(labelGate).length === 0
+      ? undefined
+      : {
+          ...(typeof labelGate['stage'] === 'string'
+            ? { stage: labelGate['stage'] }
+            : {}),
+          ...(typeof labelGate['productId'] === 'string'
+            ? { productId: labelGate['productId'] }
+            : {}),
+          rateLbPerAcre: numberOr(labelGate['rateLbPerAcre'], 0),
+          annualAppliedLbPerAcre: numberOr(
+            labelGate['annualAppliedLbPerAcre'],
+            0,
+          ),
+          ...(typeof labelGate['distanceToSensitiveM'] === 'number'
+            ? { distanceToSensitiveM: labelGate['distanceToSensitiveM'] }
+            : {}),
+          bufferM: numberOr(labelGate['bufferM'], 0),
+          ...(typeof labelGate['harvestDay'] === 'number'
+            ? { harvestDay: labelGate['harvestDay'] }
+            : {}),
+          ...(typeof labelGate['hoursSinceApplication'] === 'number'
+            ? { hoursSinceApplication: labelGate['hoursSinceApplication'] }
+            : {}),
+          ...(typeof labelGate['plantBackElapsedDays'] === 'number'
+            ? { plantBackElapsedDays: labelGate['plantBackElapsedDays'] }
+            : {}),
+          ...(typeof labelGate['plantBackRequiredDays'] === 'number'
+            ? { plantBackRequiredDays: labelGate['plantBackRequiredDays'] }
+            : {}),
+          ...(typeof labelGate['modeOfAction'] === 'string'
+            ? { modeOfAction: labelGate['modeOfAction'] }
+            : {}),
+          strict: labelGate['strict'] === true,
+          reasons: stringList(labelGate['reasons']),
+          enablingTool:
+            str(labelGate['enablingTool']) ?? 'get_spray_stop_status',
+        };
+  return {
+    machines,
+    storage,
+    notices,
+    rinsate,
+    contamination,
+    boomSpills,
+    ...(labelCheck === undefined ? {} : { labelCheck }),
+    cleanoutCostCents: CLEANOUT_COST_CENTS,
+    cleanoutLabourHours: CLEANOUT_LABOUR_HOURS,
+    cleanoutWaterLitres: CLEANOUT_WATER_LITRES,
+    rinsateDisposalCostCents: RINSATE_DISPOSAL_COST_CENTS,
+    illegalRinsateFineCents: ILLEGAL_RINSATE_FINE_CENTS,
+    rinsateDetectionProbability: RINSATE_DETECTION_PROBABILITY,
+    noticeValidDays: POLLINATOR_NOTICE_VALID_DAYS,
+    enablingTool: 'manage_sprayer',
+    unpublished: [
+      {
+        field: 'Label pre-flight',
+        reason:
+          labelCheck === undefined
+            ? 'The observation publishes no label check for the farm, so rate, buffer, wind, REI, PHI, plant-back and resistance rows cannot be shown before the pass.'
+            : "The observation publishes only the first field's label inputs; per-pass rate, buffer, wind, REI, PHI, plant-back and resistance are enforced when the spray is submitted.",
+      },
+      {
+        field: 'Stored product versus purchased inventory',
+        reason:
+          'Storage records are the pesticide store, not inventory: only buying adds stock, and the store does not carry an inventory lot id.',
+      },
+    ],
+  };
+}
+
+/**
+ * Seed board. Lot identity, purity, isolation, refuge and licence state are
+ * copied from the persisted seed lot and its filed specialty record; the gate
+ * verdicts call the engine's own published helpers. Ticket lines and breach
+ * consequences are decided at settlement and are reported as unpublished.
+ */
+function seedDeskView(
+  state: ToolSession['run']['state'],
+): SeedDeskView | undefined {
+  const seedLotsInState = state.inventory.filter(
+    (lot) => lot.seedLot !== undefined,
+  );
+  if (seedLotsInState.length === 0) return undefined;
+  const fieldBySeedLot = new Map<string, string>();
+  for (const order of state.workOrders) {
+    const effect = order.effectData;
+    if (effect?.kind !== 'plant_crop' || effect.seedLotId === undefined) {
+      continue;
+    }
+    fieldBySeedLot.set(effect.seedLotId, order.fieldId);
+  }
+  const lots = seedLotsInState.slice(0, MAX_DESK_ARRAY).map((lot) => {
+    const seedLot = lot.seedLot as NonNullable<typeof lot.seedLot>;
+    const identity = lot.specialtyIdentity;
+    const savedSeed = seedLot.traitLicensed === false;
+    const audit = stewardshipAudit(savedSeed);
+    const isolationMeasuredM = identity?.isolationDistanceM;
+    const isolationRequiredM = identity?.isolationRequiredM;
+    const refugeAcres = identity?.refugeAcres;
+    const refugeTotalAcres = identity?.refugeTotalAcres;
+    const offTypePct = identity?.offTypePct;
+    const receipt = asRecord(identity)['licensingReceipt'];
+    const fieldId =
+      fieldBySeedLot.get(seedLot.lotKey) ??
+      (lot.seedLotId === undefined
+        ? undefined
+        : fieldBySeedLot.get(lot.seedLotId));
+    return {
+      lotId: lot.id,
+      productId: lot.productId,
+      quantity: lot.quantity,
+      unit: lot.unit,
+      valueCents: lot.valueCents,
+      seedLotKey: seedLot.lotKey,
+      ...(identity?.variety === undefined ? {} : { variety: identity.variety }),
+      ...(identity?.approvedSkuId === undefined
+        ? {}
+        : { approvedSkuId: identity.approvedSkuId }),
+      ...(identity?.varietyApproved === undefined
+        ? {}
+        : { varietyApproved: identity.varietyApproved }),
+      ...(identity?.programmeId === undefined &&
+      identity?.approvedSkuId === undefined
+        ? {}
+        : {
+            skuApproved: seedSkuGateMet(
+              identity?.programmeId,
+              identity?.approvedSkuId,
+            ),
+          }),
+      ...(seedLot.purity === undefined ? {} : { purity: seedLot.purity }),
+      ...(seedLot.germinationPct === undefined
+        ? {}
+        : { germinationPct: seedLot.germinationPct }),
+      ...(seedLot.vigor === undefined ? {} : { vigor: seedLot.vigor }),
+      ...(seedLot.certified === undefined
+        ? {}
+        : { certified: seedLot.certified }),
+      contaminationKind: seedLot.contamination?.kind ?? 'clean',
+      contaminationSharePct: seedLot.contamination?.sharePct ?? 0,
+      ...(isolationMeasuredM === undefined ? {} : { isolationMeasuredM }),
+      ...(isolationRequiredM === undefined ? {} : { isolationRequiredM }),
+      ...(isolationMeasuredM === undefined || isolationRequiredM === undefined
+        ? {}
+        : {
+            isolationMet: isolationDistanceMet(
+              isolationMeasuredM,
+              isolationRequiredM,
+            ),
+          }),
+      ...(refugeAcres === undefined ? {} : { refugeAcres }),
+      ...(refugeTotalAcres === undefined ? {} : { refugeTotalAcres }),
+      refugeRequiredPct: REFUGE_REQUIRED_PCT,
+      ...(refugeAcres === undefined ||
+      refugeTotalAcres === undefined ||
+      refugeTotalAcres <= 0
+        ? {}
+        : { refugeMet: refugeComplianceMet(refugeAcres, refugeTotalAcres) }),
+      ...(offTypePct === undefined ? {} : { offTypePct }),
+      ...(offTypePct === undefined
+        ? {}
+        : { offTypeMet: offTypeToleranceMet(offTypePct) }),
+      traitLicensed: seedLot.traitLicensed !== false,
+      savedSeed,
+      stewardshipBlocked: audit.blocked,
+      fineCents: audit.fineCents,
+      ...(typeof receipt === 'string' ? { licensingReceipt: receipt } : {}),
+      ...(identity?.cleanoutHoursLogged === undefined
+        ? {}
+        : { cleanoutHoursLogged: identity.cleanoutHoursLogged }),
+      ...(identity?.cleanoutHoursRequired === undefined
+        ? {}
+        : { cleanoutHoursRequired: identity.cleanoutHoursRequired }),
+      ...(fieldId === undefined ? {} : { fieldId }),
+      ...(identity?.programmeId === undefined
+        ? {}
+        : { programmeId: identity.programmeId }),
+      ...(identity?.sampledYearIndex === undefined
+        ? {}
+        : { sampledYearIndex: identity.sampledYearIndex }),
+      ...(identity?.sampledDay === undefined
+        ? {}
+        : { sampledDay: identity.sampledDay }),
+    };
+  });
+  const seedProgrammeIds = new Set(
+    SPECIALTY_PROGRAMME_TERMS.filter(
+      (terms) => terms.approvedSkuIds.length > 0,
+    ).map((terms) => terms.programmeId),
+  );
+  const tickets = (
+    state.extendedSystems?.signedSpecialtyContracts?.contracts ?? []
+  )
+    .filter((contract) => seedProgrammeIds.has(contract.programmeId))
+    .slice(0, MAX_DESK_ARRAY)
+    .map((contract) => {
+      const shortfallPenaltyCentsPerUnit = specialtyShortfallCents(
+        contract.programmeId,
+        1,
+      );
+      return {
+        contractId: contract.id,
+        programmeId: contract.programmeId,
+        status: contract.status,
+        ...(contract.committedQuantity === undefined
+          ? {}
+          : { committedQuantity: contract.committedQuantity }),
+        unit: specialtyProgrammeUnit(contract.programmeId),
+        premiumCentsPerBu: specialtyProgrammePremiumCentsPerBu(
+          contract.programmeId,
+        ),
+        ...(contract.deliveryDay === undefined
+          ? {}
+          : { deliveryDay: contract.deliveryDay }),
+        ...(contract.deliveryYearIndex === undefined
+          ? {}
+          : { deliveryYearIndex: contract.deliveryYearIndex }),
+        ...(typeof contract.deliverySlot === 'string' &&
+        contract.deliverySlot.length > 0
+          ? { deliverySlot: contract.deliverySlot }
+          : {}),
+        ...(shortfallPenaltyCentsPerUnit <= 0
+          ? {}
+          : { shortfallPenaltyCentsPerUnit }),
+        settledLots: contract.settledLotIds.length,
+        enablingTool: 'settle_specialty_contract',
+      };
+    });
+  return {
+    lots,
+    tickets,
+    savedSeedHolds: lots.filter((row) => row.savedSeed).length,
+    purityBreaches: lots.filter(
+      (row) =>
+        row.isolationMet === false ||
+        row.refugeMet === false ||
+        row.offTypeMet === false,
+    ).length,
+    fineCents: lots.reduce((sum, row) => sum + row.fineCents, 0),
+    enablingTool: lots.some((row) => row.savedSeed)
+      ? 'relicense_seed'
+      : lots.some((row) => row.isolationMet === false)
+        ? 'record_isolation'
+        : 'settle_specialty_contract',
+    unpublished: [
+      {
+        field: 'Seed ticket lines',
+        reason:
+          'Base price, premium, fees and net are settled when a lot is delivered; the persisted lot stores only its book value.',
+      },
+      {
+        field: 'Purity grade',
+        reason:
+          'The specialty grade is assigned at settlement from the programme gates; it is not stored on the lot.',
+      },
+      {
+        field: 'Breach consequence',
+        reason:
+          'Whether a failed gate downgrades or blocks the lot is decided at settlement; the lot record carries the gate values only.',
+      },
+      {
+        field: 'Approved SKU list',
+        reason:
+          'The programme terms hold the approved SKUs; a lot shows only the SKU recorded on it.',
+      },
+      ...(lots.some((row) => row.isolationRequiredM === undefined)
+        ? [
+            {
+              field: 'Isolation required',
+              reason:
+                'No isolation record has been filed for every lot, so the required distance is not stored for those lots.',
+            },
+          ]
+        : []),
+    ],
+  };
+}
+
+/**
+ * Nursery slice: batches, their readiness window and the engine's night-cold
+ * establishment estimate. Every number is read from the engine transplant
+ * view; a missing night field stays absent so the card can say why.
+ */
+function transplantDeskView(raw: unknown): TransplantDeskView | undefined {
+  const transplants = asRecord(raw);
+  if (transplants['batchCount'] === undefined) return undefined;
+  const nightMinC = asNumber(transplants['nightMinC']);
+  const weatherFactor = asNumber(transplants['weatherFactor']);
+  const establishmentBasis = str(transplants['establishmentBasis']);
+  const batches = asArray(transplants['batches'])
+    .slice(0, MAX_DESK_ARRAY)
+    .flatMap((entry) => {
+      const batch = asRecord(entry);
+      const batchId = str(batch['batchId']);
+      const cropId = str(batch['cropId']);
+      if (batchId === undefined || cropId === undefined) return [];
+      const batchNightMinC = asNumber(batch['nightMinC']);
+      const nightWeatherFactor = asNumber(batch['nightWeatherFactor']);
+      const expectedEstablishmentPct = asNumber(
+        batch['expectedEstablishmentPct'],
+      );
+      const frostFailedStandRisk = asNumber(batch['frostFailedStandRisk']);
+      const frostWarnings = stringList(batch['frostWarnings']);
+      const frostBasis = str(batch['frostBasis']);
+      const windowForecast = asArray(batch['windowForecast'])
+        .slice(0, 8)
+        .flatMap((nightEntry) => {
+          const night = asRecord(nightEntry);
+          const nightMin = asNumber(night['nightMinC']);
+          const nightFactor = asNumber(night['weatherFactor']);
+          const nightEstablishment = asNumber(
+            night['expectedEstablishmentPct'],
+          );
+          if (
+            nightMin === undefined ||
+            nightFactor === undefined ||
+            nightEstablishment === undefined
+          ) {
+            return [];
+          }
+          return [
+            {
+              dayOffset: numberOr(night['dayOffset'], 0),
+              yearIndex: numberOr(night['yearIndex'], 0),
+              day: numberOr(night['day'], 0),
+              nightMinC: nightMin,
+              weatherFactor: nightFactor,
+              expectedEstablishmentPct: nightEstablishment,
+              frostGated: night['frostGated'] === true,
+              frostRequiresOverride: night['frostRequiresOverride'] === true,
+              frostFailedStandRisk: numberOr(night['frostFailedStandRisk'], 0),
+            },
+          ];
+        });
+      return [
+        {
+          batchId,
+          cropId,
+          nurseryFieldId: str(batch['nurseryFieldId']) ?? '',
+          cells: numberOr(batch['cells'], 0),
+          healthPct: numberOr(batch['healthPct'], 100),
+          readyYearIndex: numberOr(batch['readyYearIndex'], 0),
+          readyDay: numberOr(batch['readyDay'], 0),
+          readyThroughYearIndex: numberOr(batch['readyThroughYearIndex'], 0),
+          readyThroughDay: numberOr(batch['readyThroughDay'], 0),
+          readyNow: batch['readyNow'] === true,
+          daysToReady: numberOr(batch['daysToReady'], 0),
+          windowDaysRemaining: numberOr(batch['windowDaysRemaining'], 0),
+          ...(batchNightMinC === undefined
+            ? {}
+            : { nightMinC: batchNightMinC }),
+          ...(nightWeatherFactor === undefined ? {} : { nightWeatherFactor }),
+          ...(expectedEstablishmentPct === undefined
+            ? {}
+            : { expectedEstablishmentPct }),
+          ...(batch['frostGated'] === undefined
+            ? {}
+            : { frostGated: batch['frostGated'] === true }),
+          ...(batch['frostRequiresOverride'] === undefined
+            ? {}
+            : {
+                frostRequiresOverride: batch['frostRequiresOverride'] === true,
+              }),
+          ...(frostFailedStandRisk === undefined
+            ? {}
+            : { frostFailedStandRisk }),
+          ...(frostWarnings.length === 0 ? {} : { frostWarnings }),
+          ...(frostBasis === undefined ? {} : { frostBasis }),
+          ...(windowForecast.length === 0 ? {} : { windowForecast }),
+        },
+      ];
+    });
+  const alerts = asArray(transplants['alerts'])
+    .slice(0, MAX_DESK_ARRAY)
+    .flatMap((entry) => {
+      const alert = asRecord(entry);
+      const id = str(alert['id']);
+      const message = str(alert['message']);
+      if (id === undefined || message === undefined) return [];
+      const severity = alert['severity'];
+      const severityBand: 'low' | 'medium' | 'high' =
+        severity === 'high' || severity === 'medium' || severity === 'low'
+          ? severity
+          : 'low';
+      return [
+        {
+          id,
+          kind: str(alert['kind']) ?? 'event',
+          message,
+          severity: severityBand,
+          requires: str(alert['requires']) ?? '',
+          enablingTool: str(alert['enablingTool']) ?? '',
+          deadlineDay: numberOr(alert['deadlineDay'], 0),
+          freshAsOfDay: numberOr(alert['freshAsOfDay'], 0),
+        },
+      ];
+    });
+  return {
+    batchCount: numberOr(transplants['batchCount'], 0),
+    readyBatches: numberOr(transplants['readyBatches'], 0),
+    ...(nightMinC === undefined ? {} : { nightMinC }),
+    ...(weatherFactor === undefined ? {} : { weatherFactor }),
+    ...(establishmentBasis === undefined ? {} : { establishmentBasis }),
+    batches,
+    alerts,
+  };
+}
+
+/**
+ * Per-enterprise capability report: engine activation and state evidence,
+ * joined with the registry's tool tags and the engine's visible levers. The
+ * UI renders these rows; it never re-derives a domain from farm state.
+ */
+function domainCoverageView(
+  state: ToolSession['run']['state'],
+): DomainCoverageView {
+  const available = availableToolsForState(state, state.clock.phase);
+  const toolCounts = new Map<string, number>();
+  for (const tool of available) {
+    for (const domain of new Set(
+      tool.prerequisite === undefined
+        ? [tool.domain]
+        : [tool.domain, tool.prerequisite],
+    )) {
+      toolCounts.set(domain, (toolCounts.get(domain) ?? 0) + 1);
+    }
+  }
+  const toolDomainByName = new Map(
+    listTools().map((tool) => [tool.name, tool.domain] as const),
+  );
+  const opportunityCounts = new Map<string, number>();
+  for (const opportunity of visibleValidatedProfitOpportunities(state)) {
+    const domain = toolDomainByName.get(opportunity.tool);
+    if (domain === undefined) continue;
+    opportunityCounts.set(domain, (opportunityCounts.get(domain) ?? 0) + 1);
+  }
+  const rows = enterpriseCapabilityReport(state).map((row) => ({
+    domain: row.domain,
+    active: row.active,
+    state: row.active
+      ? row.present
+        ? ('present' as const)
+        : ('missing' as const)
+      : ('inactive' as const),
+    note: row.note,
+    tools: toolCounts.get(row.domain) ?? 0,
+    opportunities: opportunityCounts.get(row.domain) ?? 0,
+  }));
+  return {
+    rows,
+    activeCount: rows.filter((row) => row.active).length,
+    toolsBasis: `available tools in the ${state.clock.phase} phase, by registry domain tag or prerequisite`,
+    unpublished: [
+      {
+        field: 'checked',
+        reason:
+          'the shared invariant hub runs on every validated tick and publishes no per-domain pass row',
+      },
+      {
+        field: 'overnight chores',
+        reason:
+          'automation rules are not grouped by enterprise in the observation',
+      },
+    ],
+  };
+}
+
 function buildDesks(
   record: Record<string, unknown>,
   state: ToolSession['run']['state'],
@@ -2251,6 +3027,7 @@ function buildDesks(
     const next = bounded(value);
     if (next !== undefined) views[key] = next;
   };
+  putBounded('domainCoverage', domainCoverageView(state));
   put('sales', salesView(record['sales'], state));
   put('storage', storageDeskView(record['storage']));
   put('contractor', contractorView(record['contractor']));
@@ -2262,6 +3039,8 @@ function buildDesks(
   put('tax', taxDeskView(record['tax']));
   put('pasture', pastureDeskView(record, state));
   put('herdWork', herdWorkDeskView(asRecord(record['v6'])['herdWork']));
+  put('sprayerHygiene', sprayerHygieneView(record, state));
+  put('seed', seedDeskView(state));
   put('infrastructure', infrastructureDeskView(record['infrastructure']));
   put('negotiation', negotiationDeskView(state));
   put(
@@ -2300,6 +3079,7 @@ function buildDesks(
   ]) {
     putBounded(key, record[key]);
   }
+  put('transplants', transplantDeskView(record['transplants']));
   const externalities = asRecord(record['externalities']);
   if (record['taskKindMinSkill'] !== undefined) {
     views['readiness'] = {
@@ -2357,6 +3137,7 @@ function buildDesks(
     };
   }
   putBounded('incidents', externalities['incidents']);
+  putBounded('disaster', externalities['disaster']);
   putBounded('floodProtected', externalities['floodProtected']);
   return views as unknown as DeskViews;
 }
@@ -2434,7 +3215,9 @@ function flowerEnterpriseView(raw: unknown): FlowerEnterpriseView | undefined {
           const cost = asRecord(line);
           const label = str(cost['line']);
           if (label === undefined) return [];
-          return [{ line: label, amountCents: numberOr(cost['amountCents'], 0) }];
+          return [
+            { line: label, amountCents: numberOr(cost['amountCents'], 0) },
+          ];
         });
       return {
         cropId: str(row['cropId']) ?? 'flower',
@@ -2462,6 +3245,14 @@ function flowerEnterpriseView(raw: unknown): FlowerEnterpriseView | undefined {
       return text === undefined ? [] : [text];
     })
     .slice(0, MAX_DESK_KEYS);
+  const gradeLadder = asArray(flower['gradeLadder'])
+    .slice(0, MAX_DESK_ARRAY)
+    .flatMap((entry) => {
+      const row = asRecord(entry);
+      const grade = str(row['grade']);
+      if (grade === undefined) return [];
+      return [{ grade, haircutPct: numberOr(row['haircutPct'], 0) }];
+    });
   return {
     revenueCents: numberOr(flower['revenueCents'], 0),
     labourCents: numberOr(flower['labourCents'], 0),
@@ -2475,6 +3266,7 @@ function flowerEnterpriseView(raw: unknown): FlowerEnterpriseView | undefined {
     settledBunches: numberOr(flower['settledBunches'], 0),
     headroomBunches: numberOr(flower['headroomBunches'], 0),
     ...(enablingTools.length === 0 ? {} : { enablingTools }),
+    ...(gradeLadder.length === 0 ? {} : { gradeLadder }),
     byCrop,
   };
 }
@@ -2578,8 +3370,7 @@ function fuelDeskView(raw: unknown): FuelDeskView | undefined {
   const yardCapacityL = fuel['yardCapacityL'];
   const quoteCentsPerL = fuel['quoteCentsPerL'];
   const deliveryFeeCentsPerL = fuel['deliveryFeeCentsPerL'];
-  const elevatorPumpPremiumCentsPerL =
-    fuel['elevatorPumpPremiumCentsPerL'];
+  const elevatorPumpPremiumCentsPerL = fuel['elevatorPumpPremiumCentsPerL'];
   const bulkTiers = asArray(fuel['bulkTiers']).flatMap((entry) => {
     const tier = asRecord(entry);
     const minLitres = tier['minLitres'];
@@ -2739,7 +3530,50 @@ function pestDeskView(
   fields: ToolSession['run']['state']['fields'],
 ): PestDeskView {
   const profiles = Object.values(PEST_PROFILES);
+  const labels = Object.entries(CROP_PROTECTION_LABELS)
+    .slice(0, MAX_DESK_ARRAY)
+    .map(([productId, label]) => {
+      const product = protectionProductLabel(productId, label);
+      return {
+        productId,
+        maxRateLPerAcre: label.maxRateLPerAcre,
+        ...(label.annualMaxRateLPerAcre === undefined
+          ? {}
+          : { annualMaxRateLPerAcre: label.annualMaxRateLPerAcre }),
+        maxWindMs: label.maxWindMs,
+        maxWindMph: Math.round(product.maxWindMph * 10) / 10,
+        phiDays: product.phiDays,
+        reiHours: product.reiHours,
+        rainfastHours: product.rainfastHours,
+        bufferM: product.bufferM,
+        ...(product.plantBackDays === undefined
+          ? {}
+          : { plantBackDays: product.plantBackDays }),
+        ...(product.stageCutoffStage === undefined
+          ? {}
+          : { stageCutoffStage: product.stageCutoffStage }),
+        ...(product.stageWindow === undefined
+          ? {}
+          : { stageWindow: [...product.stageWindow] }),
+        ...(product.restrictedUse === undefined
+          ? {}
+          : { restrictedUse: product.restrictedUse }),
+        bloomRestricted: label.bloomRestricted,
+        ...(product.crops === undefined ? {} : { crops: [...product.crops] }),
+        ...(product.minTemperatureF === undefined
+          ? {}
+          : { minTemperatureF: product.minTemperatureF }),
+        ...(product.maxTemperatureF === undefined
+          ? {}
+          : { maxTemperatureF: product.maxTemperatureF }),
+      };
+    });
   return {
+    labels,
+    stageLadder: [...CROP_STAGE_LADDER],
+    reiModes: [...REI_OVERRIDE_MODES],
+    labelBasis:
+      'provisional engine label magnitudes in application-constraints.ts',
     fieldPests: fields
       .flatMap((field) => {
         const stand = field.cropStand;
@@ -2769,8 +3603,7 @@ function pestDeskView(
             ...(profile.leafWetnessThresholdHours === undefined
               ? {}
               : {
-                  leafWetnessThresholdHours:
-                    profile.leafWetnessThresholdHours,
+                  leafWetnessThresholdHours: profile.leafWetnessThresholdHours,
                 }),
           }));
         return rows.length === 0
@@ -2885,6 +3718,13 @@ function machineView(
       ? {}
       : { attachmentId: machine.attachmentId }),
     ...(machine.headerId === undefined ? {} : { headerId: machine.headerId }),
+    ...(machine.configure?.installedOptions === undefined
+      ? {}
+      : {
+          installedOptions: machine.configure.installedOptions
+            .map((option) => option.slice(0, MAX_DESK_STRING))
+            .slice(0, MAX_DESK_ARRAY),
+        }),
     ...(machine.installedFieldId === undefined
       ? {}
       : { installedFieldId: machine.installedFieldId }),
@@ -2923,6 +3763,19 @@ function machineView(
       ? {}
       : { odometerKm: machine.odometerKm }),
     ...(machine.laidUp === true ? { laidUp: true } : {}),
+    ...(machine.floodSafe === true ? { floodSafe: true } : {}),
+    ...(machine.floodProtectedThroughDay === undefined
+      ? {}
+      : { floodProtectedThroughDay: machine.floodProtectedThroughDay }),
+    ...(machine.floodProtectedYearIndex === undefined
+      ? {}
+      : { floodProtectedYearIndex: machine.floodProtectedYearIndex }),
+    ...(machine.lastFloodDamageEventId === undefined
+      ? {}
+      : { lastFloodDamageEventId: machine.lastFloodDamageEventId }),
+    ...(machine.lastFloodDamageYearIndex === undefined
+      ? {}
+      : { lastFloodDamageYearIndex: machine.lastFloodDamageYearIndex }),
     ...(calibration.length === 0 ? {} : { calibration }),
   };
 }
@@ -2993,6 +3846,121 @@ function zoneQualityMap(value: unknown): Record<string, number> | undefined {
 }
 
 /**
+ * True when a grid entry carries a complete raster. A partial entry (a test
+ * stub or a field mid-allocation) still has geometry, but hashing or averaging
+ * its layers would read undefined arrays, so those reads are skipped.
+ */
+function rasterComplete(field: unknown): boolean {
+  const source = asRecord(field);
+  const layers = asRecord(source['layers']);
+  const running = asRecord(source['runningDayQ']);
+  return (
+    LAYER_NAMES.every((name) => layers[name] instanceof Float32Array) &&
+    QUALITY_CHANNELS.every(
+      (channel) => running[channel] instanceof Float32Array,
+    ) &&
+    source['tickWeight'] instanceof Float32Array &&
+    source['tickWeightThermal'] instanceof Float32Array &&
+    source['qDay'] instanceof Float32Array
+  );
+}
+
+/** Field-wide mean per named soil layer, or undefined without a full raster. */
+function layerMeansFor(field: unknown): Record<string, number> | undefined {
+  const layers = asRecord(asRecord(field)['layers']);
+  if (!LAYER_NAMES.every((name) => layers[name] instanceof Float32Array)) {
+    return undefined;
+  }
+  const grid = field as Parameters<typeof fieldMean>[0];
+  return Object.fromEntries(
+    LAYER_NAMES.map((name) => [
+      name,
+      Math.round(fieldMean(grid, name) * 1000) / 1000,
+    ]),
+  );
+}
+
+/**
+ * Bounded min/mean/max per named layer and quality channel from the live
+ * rasters: one row per name, never a per-cell array. Means come from the
+ * engine's `fieldMean`; the extent is the engine's `layerExtent`.
+ */
+function layerRangesFor(
+  field: unknown,
+): Record<string, { min: number; mean: number; max: number }> | undefined {
+  const source = asRecord(field);
+  const layers = asRecord(source['layers']);
+  if (!LAYER_NAMES.every((name) => layers[name] instanceof Float32Array)) {
+    return undefined;
+  }
+  const grid = field as Parameters<typeof fieldMean>[0];
+  const round = (value: number): number => Math.round(value * 1000) / 1000;
+  const rows: Record<string, { min: number; mean: number; max: number }> = {};
+  for (const name of LAYER_NAMES) {
+    const extent = layerExtent(grid.layers[name]);
+    rows[name] = {
+      min: round(extent.min),
+      mean: round(fieldMean(grid, name)),
+      max: round(extent.max),
+    };
+  }
+  return rows;
+}
+
+/** Rows, cells and strip ranges for one field's zones, from the live grid. */
+function zoneStripRows(
+  field: {
+    readonly acres: number;
+    readonly zones?: readonly { readonly id: string; readonly acres: number }[];
+  },
+  strips: Readonly<
+    Record<
+      string,
+      readonly {
+        readonly startRow: number;
+        readonly startCol: number;
+        readonly rows: number;
+        readonly cols: number;
+      }[]
+    >
+  >,
+): {
+  readonly rows: readonly Record<string, unknown>[];
+  readonly zoneCells: number;
+  readonly zoneRows: number;
+} {
+  const rows = (field.zones ?? []).map((zone) => {
+    const zoneStrips = strips[zone.id] ?? [];
+    const zoneRowCount = zoneStrips.reduce((sum, strip) => sum + strip.rows, 0);
+    const cells = zoneStrips.reduce(
+      (sum, strip) => sum + strip.rows * strip.cols,
+      0,
+    );
+    return {
+      zoneId: zone.id,
+      acres: zone.acres,
+      ...(field.acres > 0
+        ? { sharePct: Math.round((zone.acres / field.acres) * 1000) / 10 }
+        : {}),
+      rows: zoneRowCount,
+      cells,
+      strips: zoneStrips.map((strip) => ({
+        startRow: strip.startRow,
+        startCol: strip.startCol,
+        rows: strip.rows,
+        cols: strip.cols,
+      })),
+      neutral: zoneRowCount === 0,
+    };
+  });
+  return {
+    rows,
+    zoneCells: rows.reduce((sum, row) => sum + row.cells, 0),
+    zoneRows: rows.reduce((sum, row) => sum + row.rows, 0),
+  };
+}
+
+/**
  * Live grid telemetry from the run-scoped world. Reads the session's own grid
  * entries, the world's last tick stats and the settled quality seam; it never
  * re-derives LOD, quality or a cache version. The world's identity is its
@@ -3009,11 +3977,26 @@ export function spatialView(session: ToolSession): SpatialView | undefined {
     byField.set(fieldId, next);
     return next;
   };
-  for (const entry of world.store.values()) {
-    const target = row(entry.field.grid.fieldId);
+  const storeEntries = [...world.store.values()];
+  const entriesByField = new Map<string, (typeof storeEntries)[number]>();
+  const liveChecksum = storeEntries.every((entry) =>
+    rasterComplete(entry.field),
+  )
+    ? gridLiveChecksum(world)
+    : undefined;
+  for (const entry of storeEntries) {
+    const fieldId = entry.field.grid.fieldId;
+    entriesByField.set(fieldId, entry);
+    const target = row(fieldId);
     target['cellM'] = entry.cellM;
     target['cells'] = entry.field.grid.cells;
     target['checksum'] = entry.checksum;
+    target['estimateMB'] =
+      Math.round(gridMemoryMBForEstimate(entry.field.grid.cells) * 1000) / 1000;
+    const means = layerMeansFor(entry.field);
+    if (means !== undefined) target['layerMeans'] = means;
+    const ranges = layerRangesFor(entry.field);
+    if (ranges !== undefined) target['layerRanges'] = ranges;
     if (entry.lodWarning !== null) {
       target['lodDegraded'] = true;
       target['lodWarning'] = entry.lodWarning;
@@ -3029,19 +4012,30 @@ export function spatialView(session: ToolSession): SpatialView | undefined {
     target['chunks'] = stat.chunks;
     target['lodDegraded'] = stat.lodDegraded;
     target['lodPhase'] = stat.phase;
-    if (target['qDay'] === undefined) target['qDay'] = stat.fieldQDay;
+    target['lastTickPhase'] = stat.phase;
+    target['dirtyBefore'] = stat.dirtyBefore;
+    target['closedChunks'] = stat.dirtyClosed;
+    if (target['qDay'] === undefined) {
+      target['qDay'] = stat.fieldQDay;
+      target['qualitySource'] = 'last-tick';
+    }
     if (target['checksum'] === undefined) target['checksum'] = stat.checksum;
     const zones = zoneQualityMap(stat.qDayByZone);
     if (zones !== undefined && target['qDayByZone'] === undefined) {
       target['qDayByZone'] = zones;
     }
+    const nutrientZones = zoneQualityMap(stat.nutrientQByZone);
+    if (nutrientZones !== undefined) target['nutrientQByZone'] = nutrientZones;
   }
   const settled = asRecord(session.run.state.gridQuality?.fields);
   for (const [fieldId, raw] of Object.entries(settled)) {
     const quality = asRecord(raw);
     const target = row(fieldId);
     const settledQDay = asNumber(quality['qDay']);
-    if (settledQDay !== undefined) target['qDay'] = settledQDay;
+    if (settledQDay !== undefined) {
+      target['qDay'] = settledQDay;
+      target['qualitySource'] = 'settled';
+    }
     const settledZones = zoneQualityMap(quality['qDayByZone']);
     if (settledZones !== undefined) target['qDayByZone'] = settledZones;
     if (target['checksum'] === undefined) {
@@ -3064,12 +4058,47 @@ export function spatialView(session: ToolSession): SpatialView | undefined {
     target['widthCells'] = gridRef.widthCells;
     target['heightCells'] = gridRef.heightCells;
     target['chunkCells'] = gridRef.chunkCells;
+    if (field.zones === undefined || field.zones.length === 0) continue;
+    const entry = entriesByField.get(field.id);
+    if (entry === undefined) {
+      target['stripsUnavailable'] = 'no live grid for this field yet';
+      continue;
+    }
+    const grid = asRecord(entry.field)['grid'] as
+      | { readonly rows?: unknown; readonly cols?: unknown }
+      | undefined;
+    const rows = asNumber(grid?.rows);
+    const cols = asNumber(grid?.cols);
+    if (rows === undefined || cols === undefined || rows <= 0 || cols <= 0) {
+      target['stripsUnavailable'] = 'grid geometry not published';
+      continue;
+    }
+    try {
+      const strips = zoneStripsForField(
+        entry.field,
+        field.acres,
+        field.zones.map((zone) => ({ id: zone.id, acres: zone.acres })),
+      );
+      const allocation = zoneStripRows(field, strips);
+      const headlandRows = rows - allocation.zoneRows;
+      const fieldCells = rows * cols;
+      target['strips'] = allocation.rows.slice(0, MAX_DESK_ARRAY);
+      target['headlandRows'] = headlandRows;
+      target['headlandCells'] = headlandRows * cols;
+      target['fieldCells'] = fieldCells;
+      target['stripsReconcile'] =
+        allocation.zoneCells + headlandRows * cols === fieldCells;
+    } catch (error) {
+      target['stripsUnavailable'] =
+        error instanceof Error ? error.message : 'strip allocation failed';
+    }
   }
   if (byField.size === 0) return undefined;
   const fields = [...byField.entries()]
     .sort(([left], [right]) => left.localeCompare(right))
     .slice(0, MAX_DESK_ARRAY)
     .map(([, value]) => value as unknown as SpatialFieldView);
+  const thresholds = spatialNutrientSprayThresholdTable();
   return {
     worldScope: cache.scope,
     cacheVersion: cache.version,
@@ -3078,6 +4107,46 @@ export function spatialView(session: ToolSession): SpatialView | undefined {
     ...(cache.lastBumpReason === null
       ? {}
       : { lastBumpReason: cache.lastBumpReason }),
+    ...(liveChecksum === undefined
+      ? {}
+      : {
+          liveChecksum,
+          checksumCovers: `all ${LAYER_NAMES.length} named layers + ${QUALITY_CHANNELS.length} quality channels, plus both tick weights, the six running-day accumulators and the closed cells`,
+        }),
+    layers: [
+      ...LAYER_NAMES.map((name) => ({
+        name,
+        channel: false,
+        unit: LAYER_UNITS[name],
+        status: DEFAULT_ADVANCED_LAYERS.includes(name)
+          ? ('advanced' as const)
+          : ('seed only' as const),
+      })),
+      ...QUALITY_CHANNELS.map((id) => ({
+        name: id,
+        channel: true,
+        channelId: id,
+        unit: LAYER_UNITS[QUALITY_LAYER[id]],
+        status: 'advanced' as const,
+      })),
+    ],
+    qualityChannels: QUALITY_CHANNELS.map((id) => ({
+      id,
+      layer: QUALITY_LAYER[id],
+      weight: DEFAULT_SENSITIVITIES[id] ?? 0,
+    })),
+    estimateLayers: GRID_ESTIMATE_LAYERS,
+    namedLayers: LAYER_NAMES.length + QUALITY_CHANNELS.length,
+    coverageCaps: {
+      runCap: WORK_ORDER_MASK_RUN_CAP,
+      cellCap: WORK_ORDER_MASK_CELL_CAP,
+      maxCols: MAX_COVERAGE_COLS,
+    },
+    burnThresholds: thresholds.map((threshold) => ({
+      name: threshold.name,
+      value: threshold.value,
+      scope: threshold.scope,
+    })),
     fields,
   };
 }
@@ -3161,8 +4230,10 @@ export function nightCloseView(raw: unknown): NightCloseView | undefined {
   );
   const harvests = list<
     NonNullable<NightCloseView['harvestsYesterday']>[number]
-  >(source['harvestsYesterday'], ['cropId', 'bushels', 'acres'], (entry) =>
-    entry.cropId.length > 0,
+  >(
+    source['harvestsYesterday'],
+    ['cropId', 'bushels', 'acres'],
+    (entry) => entry.cropId.length > 0,
   );
   return {
     yearIndex: numberOr(source['yearIndex'], 0),
@@ -3213,7 +4284,11 @@ function guardStateView(session: ToolSession): GuardStateView | undefined {
 
 export function buildTurnContext(input: TurnContextInput): TurnContext {
   const state = input.session.run.state;
-  const observation = redactSeeds(buildObservation(state));
+  // The run seed lets seeded-derived views (nursery night cold, weather
+  // indices) publish an estimate; redactSeeds still strips it from the wire.
+  const observation = redactSeeds(
+    buildObservation(state, { seed: input.session.run.seed }),
+  );
   const record = asRecord(observation);
   const financeRecord = asRecord(record['finance']);
   const rounds = asRecord(record['rounds']);
@@ -3667,25 +4742,37 @@ export function buildTurnContext(input: TurnContextInput): TurnContext {
                 moistureKind: handling.moisture_kind,
                 ...(handling.ideal_harvest_moisture_pct === null
                   ? {}
-                  : { idealHarvestMoisturePct: handling.ideal_harvest_moisture_pct }),
+                  : {
+                      idealHarvestMoisturePct:
+                        handling.ideal_harvest_moisture_pct,
+                    }),
                 ...(handling.safe_storage_moisture_pct === null
                   ? {}
-                  : { safeStorageMoisturePct: handling.safe_storage_moisture_pct }),
+                  : {
+                      safeStorageMoisturePct:
+                        handling.safe_storage_moisture_pct,
+                    }),
                 ...(handling.elevator_severe_moisture_pct === null
                   ? {}
-                  : { severeMoisturePct: handling.elevator_severe_moisture_pct }),
+                  : {
+                      severeMoisturePct: handling.elevator_severe_moisture_pct,
+                    }),
                 ...(handling.elevator_drying_gate_pct === null
                   ? {}
                   : { dryingGatePct: handling.elevator_drying_gate_pct }),
                 ...(handling.field_drydown_rate_pct_per_day === null
                   ? {}
-                  : { drydownPctPerDay: handling.field_drydown_rate_pct_per_day }),
+                  : {
+                      drydownPctPerDay: handling.field_drydown_rate_pct_per_day,
+                    }),
                 ...(handling.test_weight_lb_per_bu === null
                   ? {}
                   : { testWeightLbPerBu: handling.test_weight_lb_per_bu }),
                 ...(handling.short_term_holding_hours === null
                   ? {}
-                  : { shortTermHoldingHours: handling.short_term_holding_hours }),
+                  : {
+                      shortTermHoldingHours: handling.short_term_holding_hours,
+                    }),
               },
             }),
       };
@@ -3708,7 +4795,8 @@ export function buildTurnContext(input: TurnContextInput): TurnContext {
       basePriceCents: product.base_price.amount_cents,
       unit: product.base_price.unit,
       supplierId: product.supplier_id,
-      stockQuantity: Math.round((stockByProduct.get(product.id) ?? 0) * 100) / 100,
+      stockQuantity:
+        Math.round((stockByProduct.get(product.id) ?? 0) * 100) / 100,
     }))
     .sort((left, right) => left.name.localeCompare(right.name))
     .slice(0, 500);
@@ -3741,8 +4829,12 @@ export function buildTurnContext(input: TurnContextInput): TurnContext {
     dailyFeedKgPerHead: animal.daily_feed_kg_per_head,
     dailyWaterLPerHead: animal.daily_water_l_per_head,
   }));
-  const poultryNextActions = asArray(record['poultryNextActions']) as readonly PoultryNextActionView[];
-  const parlourCrew = asArray(record['parlourCrew']) as readonly ParlourCrewView[];
+  const poultryNextActions = asArray(
+    record['poultryNextActions'],
+  ) as readonly PoultryNextActionView[];
+  const parlourCrew = asArray(
+    record['parlourCrew'],
+  ) as readonly ParlourCrewView[];
   // Notices, domains and the cash/capacity projections are engine truth the
   // journal and Farm Desk read directly; the total is never recomputed from
   // the visible slice.
@@ -3753,7 +4845,66 @@ export function buildTurnContext(input: TurnContextInput): TurnContext {
   const domains = asArray(record['domains']).filter(
     (entry): entry is string => typeof entry === 'string',
   );
-  const pendingInputs = asArray(record['pendingInputs']) as readonly PendingInputView[];
+  // The observation carries the engine's bounded opportunity slice; the
+  // available candidate count comes from the engine's own ordered set, so the
+  // footer reconciles without re-ranking anything.
+  const availableOpportunities = visibleValidatedProfitOpportunities(state);
+  const availableOpportunityIds = new Set(
+    availableOpportunities.map((entry) => entry.id),
+  );
+  const opportunities = asArray(record['opportunities']).flatMap(
+    (raw, index): OpportunityView[] => {
+      const entry = asRecord(raw);
+      const id = str(entry['id']);
+      const label = str(entry['label']);
+      const tool = str(entry['tool']);
+      if (id === undefined || label === undefined || tool === undefined) {
+        return [];
+      }
+      const requires = str(entry['requires']);
+      const enablingTool = str(entry['enablingTool']);
+      return [
+        {
+          id,
+          label,
+          tool,
+          requires: requires ?? 'not published',
+          ...(enablingTool === undefined ? {} : { enablingTool }),
+          available: availableOpportunityIds.has(id),
+          rank: index + 1,
+        },
+      ];
+    },
+  );
+  const workOrderTruth = new Map(
+    state.workOrders.map((order) => [order.id, order] as const),
+  );
+  const workOrders = asArray(record['workOrders']).map((raw): WorkOrderView => {
+    const view = raw as WorkOrderView;
+    const truth = workOrderTruth.get(view.id);
+    if (truth === undefined) return view;
+    let coverageInvariants: 'pass' | 'fail' = 'pass';
+    let coverageInvariantsError: string | undefined;
+    try {
+      assertCoverageInvariants(truth);
+    } catch (error) {
+      coverageInvariants = 'fail';
+      coverageInvariantsError =
+        error instanceof Error ? error.message : String(error);
+    }
+    const coverageRuns = truth.coverage?.doneRuns.length;
+    return {
+      ...view,
+      ...(coverageRuns === undefined ? {} : { coverageRuns }),
+      coverageInvariants,
+      ...(coverageInvariantsError === undefined
+        ? {}
+        : { coverageInvariantsError }),
+    };
+  });
+  const pendingInputs = asArray(
+    record['pendingInputs'],
+  ) as readonly PendingInputView[];
   const cashFlowRecord = asRecord(record['cashFlow']);
   const cashFlow: CashFlowView | undefined =
     typeof cashFlowRecord['horizonDays'] !== 'number'
@@ -3815,6 +4966,9 @@ export function buildTurnContext(input: TurnContextInput): TurnContext {
       ? {}
       : { actionableNotices }),
     ...(domains.length === 0 ? {} : { domains }),
+    ...(opportunities.length === 0 ? {} : { opportunities }),
+    opportunityCandidates: availableOpportunities.length,
+    opportunityCatalog: PROFIT_OPPORTUNITIES.length,
     ...(pendingInputs.length === 0 ? {} : { pendingInputs }),
     ...(cashFlow === undefined ? {} : { cashFlow }),
     ...(builtAt === undefined ? {} : { builtAt }),
@@ -3826,7 +4980,7 @@ export function buildTurnContext(input: TurnContextInput): TurnContext {
     ...(poultryNextActions.length === 0 ? {} : { poultryNextActions }),
     ...(parlourCrew.length === 0 ? {} : { parlourCrew }),
     livestock,
-    workOrders: asArray(record['workOrders']) as readonly WorkOrderView[],
+    workOrders,
     ...(capacity === undefined ? {} : { capacity }),
     machines,
     workers: [ownerWorker, ...workers],

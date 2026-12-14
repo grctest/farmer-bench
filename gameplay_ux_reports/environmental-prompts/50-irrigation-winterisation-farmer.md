@@ -126,3 +126,22 @@ Primary flow: Water desk -> deadline card -> cold snap row -> close-out -> previ
 - The winterisation deadline, status, burst outcome and repair cost are engine systems (`water-rights.ts`); the UI displays them.
 - Cold snap generation and the freeze trigger remain engine weather authority.
 - The pivot service action and what it changes are engine authority; the UI must not promise more than it records.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
+- **Delivered since the report:** regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - The deadline is a day number, not a countdown: no days remaining, no progress bar, no `open / closing / passed` window label (`water-desk.tsx:903-907`).
+  - The consequence sentence is missing: the card never says in one line what passing the deadline means.
+  - Freeze exposure is a badge, not a named state on the system: `freeze risk` appears without `not winterised: burst risk` (`water-desk.tsx:897-899`).
+  - The forecast is a single `forecastMinC`; its uncertainty is invisible even though the prompt and the engine treat it as a forecast (`observe-views.ts:2243-2337`).
+  - No Guided Farm close-out action exists: `winterise_irrigation` is not in `action-catalog.ts`, so the player must find it in the Manual tool browser (`field-work.ts:492`).
+  - The card cannot promise what the service will change because it does not read a status-after value; the prompt's honesty requirement is unmet.
+  - The burst area shows an estimate and a repair window, but no itemized ticket, no pivot or pipe identity and no recovery state after repair (`water-desk.tsx:947-951, 997-1008`).
+  - There is no glossary entry for winterisation or burst pipe; environment terms cover holding windows and setbacks instead (`glossary.ts:394-431`).
+  - The power panel shows a `winter diesel` badge on assets (`power-panel.tsx:100-102`), but that machine-level protection is not connected to the irrigation card.
+  - The season recap has no irrigation panel, so the timing lesson never lands (`season-recap.ts:19-40`).
+  - Alerts already carry `winterisation:<field>` with an enabling tool (`observe-alerts.ts:1203-1207`), but the desk shows them as generic rows rather than a deadline story.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

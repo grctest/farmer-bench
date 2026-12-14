@@ -137,3 +137,22 @@ Legend: yes = the surface covers it; partial = some data or step exists but the 
 - Malting grade gates, test-weight bands and discounts are catalog and engine truth.
 - Settlement and straw byproduct accounting are engine settlement; the UI reconciles the tickets.
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-01-consequence-chains.md`.
+- **Delivered since the report** (wave run, per the area plan): work-window strip with wrap-around, alert ranking/dedupe/critical floor, HUD deadline pin, herd care-due card.
+- **Still open:**
+  - No protein band in the UI: the engine's 9-12.5% band (`crop-quality.ts:1866`) is invisible next to the raw protein line (`lot-quality.ts:123-125`), so the player cannot see a malting lot drifting out of spec.
+  - Germination is engine-only: the decay and the 95% malting standard (`crop-quality.ts:1929-1931`, `:2149-2170`) never reach the client because the protocol lot view has no germination field (`protocol.ts:647-679`).
+  - The DON gate is half-shown: the mycotoxin index appears (`lot-quality.ts:149-156`) but the 50 reject threshold (`crop-quality.ts:1868`) and the wet-heading cause are not.
+  - The N overshoot is invisible until sale: the fertilise form (`action-catalog.ts:101-108`) has no protein projection, and the season plan (`season-plan.ts:30-109`) has no protein line.
+  - There is no malting-versus-feed comparison and no fallback factor at sale (`grain-sale-wizard.tsx:88-141`).
+  - Straw is engine-only on the crop side: `sell_forage` exists (`action-catalog.ts:880-887`) but no panel shows bales, moisture, quote or residue.
+  - The test-weight gauge uses a 60 lb/bu scale and warns below 54 (`lot-quality.ts:282-291`), which a normal 48-50 lb/bu barley lot trips - a permanent false alarm.
+  - Fusarium from a preceding cereal is not named: the rotation hint (`crop-plan.ts:216-247`) prints only "After <crop>" and never the shared-host warning (`crop-quality.ts:1621`).
+  - The generic harvest-moisture note is 15% (`crop-plan.ts:338-344`), while malting storage refuses above 13.5% (`crop-quality.ts:1926-1927`).
+  - No barley, malting, germination or DON terms in the glossary (`src/_astro/src/game/glossary.ts:18-422`).
+  - `TurnContext.fields` is `readonly unknown[]` (`protocol.ts:1199`), so the desk guesses keys (`crop-desk.tsx:78-98`).
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

@@ -141,3 +141,21 @@ Legend: yes = fully served today; partial = some of it is visible or doable, but
 - The onboarding ramp's effect on task performance is engine math; the UI shows days and adjusted duration.
 - Crew capacity and the overhead reserve are scheduler authority; the UI never recomputes them.
 - If the engine does not publish a projected value, the card shows "Not available" instead of estimating.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-16-testing-probes.md`.
+- **Delivered since the report:** proof receipt; envelope witness; call-id replay/conflict ledger; integrity "Try it" drawer with findings; provenance seal; honesty formatters. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - The fatigue display is a raw number, not a band: `people-desk.tsx:225-227` shows "Fatigue N/100" with no Fresh / Tiring / Fatigued / Rest required label and no threshold; the 90-point availability cutoff lives only in `workerAvailable` (`labor.ts:464-476`).
+  - Withheld pay is invisible: `withheldPayCents` and the `CRITICAL_TASK_REVIEW_FAILED` notice (`labor.ts:116-121, 346-414`; `labor-system.ts:989-1000`) are never surfaced, and payroll shows rates only (`people-desk.tsx:371-412`).
+  - There is no review queue: `failedReviewWithholdingCents` (`labor.ts:445-460`) computes the held amount and `verify_task` is named as the release tool, but the player has no list of held tasks.
+  - The capacity reserve has no surface: `ownerHoursStatusForState` (`labor-system.ts:150-170`) and `reserveHoursForState` are reachable only through `get_worker_exposure` behind a generic form (`labor.ts:2098-2145`).
+  - The shift planner is absent: `dailyLaborCycle` (`labor-system.ts:172-205`) computes capped hours, overtime hours, the premium and ignored excess, but no screen previews tomorrow's fatigue or the cap.
+  - Ramp only annotates: `onboardingNote` (`crew-plan.ts:220-264`) writes a sentence; nothing shows the adjusted task duration or the reduced output.
+  - The task wizard's estimate is base wage only with two heuristic warnings (`worker-plan.ts:55-68`), and it explicitly defers to the engine for skill, fatigue, overtime and vague instructions (`worker-task-wizard.tsx:110-125`).
+  - The overnight recovery is invisible: `NIGHT_FATIGUE_RECOVERY_POINTS = 12` (`labor.ts:336`) and the night chore debit (`labor-system.ts:101-115`) never appear in the Day recap (`feedback.ts:76-121`).
+  - No probe or finding card exists to record an expected refusal as a win.
+  - The glossary has "Fatigue" (`glossary.ts:388-393`) and "Crew day" (`:381-386`) but no "ramp", "reserve" or "withholding" entry.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

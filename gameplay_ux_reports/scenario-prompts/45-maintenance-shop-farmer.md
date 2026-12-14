@@ -137,3 +137,20 @@ Legend: yes = reachable and complete for the requirement; partial = reachable bu
 - Parts catalog, lead times, bay capacity and dealer economics are engine and catalog truth.
 - Service completion in the Night pass, cash settlement, resale and NAV are engine authority.
 - If the engine cannot publish a post-repair resale or a future quote, the UI says so plainly instead of estimating one.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-15-scenario-personas-business.md`): desk KPI chrome; inbox receipt with state hash/NAV/entity refs.
+- **Still open:**
+  - No shop-bench model: `equipment-desk.tsx:1268-1335` is a row of workshop action buttons, not bays with an occupying job, stage, downtime left and the orders paused behind it.
+  - No parts shelf with ordering: the parts table (`:1076-1144`) only lists linked attachments and their condition; there is no on-hand count, incoming quantity, ETA or "order this part" verb with a cost preview.
+  - No service planner: service info is a gauge on the dossier (`:933-978`); nothing shows the next evening slot, the machines due, a cost preview or a bay conflict.
+  - No breakdown banner: a grounded machine is a badge (`:251-262`); the failed component, the blocking work order and the recovery actions are never assembled.
+  - The repair path is quote inspection plus a generic form; there is no job card that reconciles the quote against the posted cash line by line (`machine-dossier.ts:264-297` reads quotes but no receipt). - likely addressed - verify
+  - No fleet value panel: resale and book value appear as dossier facts (`equipment-desk.tsx:761-808`) without a NAV contribution, a last repair quote beside them or a repair-versus-replace verdict.
+  - No season maintenance summary separating preventive, reactive and no-maintenance columns (`season-recap.tsx:50-120` is generic money).
+  - The dryer section says plainly that the batch queue is not persisted (`equipment-desk.tsx:1441-1488`), so dryer work cannot be planned from the desk.
+  - No machine-specific suggestion or hint: `suggestions.ts` and `hints.ts` have no machinery entry, so a failing machine never rises to the player's attention outside the desk.
+  - `language.ts:3-46` has no equipment refusal codes beyond `MACHINE_AT_FULL_CONDITION` and `REPAIR_ALREADY_PENDING`, so an out-of-service or no-crew refusal reads mechanically.
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

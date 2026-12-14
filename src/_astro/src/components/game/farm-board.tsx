@@ -1,5 +1,6 @@
 // biome-ignore-all lint/a11y/useSemanticElements: SVG map cells and groups cannot be HTML elements
 
+import { speciesGlyph } from '@/game/species-glyph';
 import type {
   BuildingTile,
   FieldTile,
@@ -7,6 +8,7 @@ import type {
   HerdTile,
 } from '@/game/view-model';
 import { layoutFields } from '../../game/map-layout.ts';
+import { FarmScene } from './farm-scene';
 
 export type FarmSelection =
   | { readonly kind: 'field' | 'herd' | 'building'; readonly id: string }
@@ -44,47 +46,6 @@ function selectedClass(
   return selection?.kind === kind && selection.id === id
     ? 'ring-2 ring-primary ring-offset-1 ring-offset-background'
     : '';
-}
-
-const SPECIES_GLYPHS = [
-  ['beef', 'COW'],
-  ['cattle', 'COW'],
-  ['cow', 'COW'],
-  ['dairy', 'COW'],
-  ['buffalo', 'BUF'],
-  ['sheep', 'SHP'],
-  ['lamb', 'SHP'],
-  ['goat', 'GOT'],
-  ['pig', 'PIG'],
-  ['hog', 'PIG'],
-  ['swine', 'PIG'],
-  ['broiler', 'HEN'],
-  ['layer', 'HEN'],
-  ['chicken', 'HEN'],
-  ['poultry', 'HEN'],
-  ['duck', 'DUK'],
-  ['turkey', 'TKY'],
-  ['horse', 'HRS'],
-  ['donkey', 'DNK'],
-  ['rabbit', 'RBT'],
-  ['bee', 'BEE'],
-  ['honey', 'BEE'],
-  ['fish', 'FSH'],
-  ['worm', 'WRM'],
-  ['guardian', 'DOG'],
-  ['dog', 'DOG'],
-  ['alpaca', 'ALP'],
-] as const;
-
-/** Short species-derived badge; falls back to the species initials. */
-function speciesGlyph(species: string | undefined): string {
-  if (species === undefined) return 'HERD';
-  const key = species.toLowerCase();
-  for (const [needle, glyph] of SPECIES_GLYPHS) {
-    if (key.includes(needle)) return glyph;
-  }
-  const compact = key.replace(/[^a-z0-9]/g, '');
-  return compact.length === 0 ? 'HERD' : compact.slice(0, 3).toUpperCase();
 }
 
 const HEALTH_BAND_LABELS: Record<HealthBand, string> = {
@@ -129,6 +90,10 @@ export function FarmBoard({
   herds,
   buildings,
   apiary,
+  phase = 'morning',
+  season,
+  barnTint = 'fill-chart-4',
+  celebrate,
   selection,
   onSelect,
   onOpenApiary,
@@ -137,6 +102,12 @@ export function FarmBoard({
   herds: readonly HerdTile[];
   buildings: readonly BuildingTile[];
   apiary?: ApiaryTileSummary;
+  phase?: string;
+  season?: string;
+  /** Cosmetic barn paint earned from milestones. */
+  barnTint?: string;
+  /** Field to flash after a successful chore; `key` restarts the animation. */
+  celebrate?: { readonly fieldId: string; readonly key: number };
   selection: FarmSelection;
   onSelect: (kind: 'field' | 'herd' | 'building', id: string) => void;
   onOpenApiary?: () => void;
@@ -149,14 +120,16 @@ export function FarmBoard({
       ...(field.stage === undefined ? {} : { stage: field.stage }),
       ...(field.acres === undefined ? {} : { acres: field.acres }),
     })),
-    { x: 1, y: 1, width: 98, height: 58 },
+    { x: 38, y: 22, width: 59, height: 28 },
     0.8,
   );
   const acres = fields.reduce((total, field) => total + (field.acres ?? 0), 0);
   return (
     <div className="rounded-xl border bg-card p-3">
-      <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2 font-mono text-[11px] text-muted-foreground">
-        <span>+-- farmstead map ---------------------------------+</span>
+      <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2 font-mono text-xs text-muted-foreground">
+        <span className="font-semibold uppercase tracking-[0.18em] text-foreground">
+          ▣ farmstead{season === undefined ? '' : ` · ${season}`}
+        </span>
         <span>
           {fields.length} fields · {acres} ac · {herds.length} herds ·{' '}
           {buildings.length} buildings
@@ -169,20 +142,53 @@ export function FarmBoard({
         role="group"
         aria-label="Farm map sized by field acres"
       >
-        <rect
-          x="0"
-          y="0"
-          width="100"
-          height="60"
-          rx="2"
-          className="fill-muted/40"
+        <desc>
+          A top-down farmstead: fields sized by acreage, a barn, trees, a
+          tractor, pens for the herds and hives for the apiary.
+        </desc>
+        <defs>
+          <pattern
+            id="fb-furrow"
+            width="2.4"
+            height="2.4"
+            patternUnits="userSpaceOnUse"
+          >
+            <rect width="2.4" height="2.4" className="fill-muted/50" />
+            <path
+              d="M0 1.2 H2.4"
+              className="stroke-border"
+              strokeWidth="0.35"
+            />
+          </pattern>
+        </defs>
+        <FarmScene
+          phase={phase}
+          {...(season === undefined ? {} : { season })}
+          herds={herds}
+          {...(apiary === undefined ? {} : { apiaryHives: apiary.hives })}
+          barnTint={barnTint}
         />
+        {fields.length === 0 ? (
+          <text
+            x="67.5"
+            y="36"
+            textAnchor="middle"
+            className="fill-muted-foreground font-mono text-[2.6px]"
+          >
+            no fields yet - start one from the Field desk
+          </text>
+        ) : null}
         {rects.map((rect) => {
           const selected =
             selection?.kind === 'field' && selection.id === rect.id;
           const showId = rect.width > 9 && rect.height > 4;
           const showCrop =
             rect.width > 9 && rect.height > 8 && rect.field.crop !== undefined;
+          const showStage =
+            showCrop &&
+            rect.width > 22 &&
+            rect.height > 12 &&
+            rect.field.stage !== undefined;
           const showAcres =
             rect.width > 14 &&
             rect.height > 10 &&
@@ -190,6 +196,9 @@ export function FarmBoard({
           const open = () => onSelect('field', rect.id);
           const cropText =
             rect.field.crop === undefined ? '' : `, ${rect.field.crop}`;
+          const idSize = Math.min(5, Math.max(2.4, rect.width / 18));
+          const cropSize = idSize * 0.78;
+          const fallow = rect.field.crop === undefined;
           return (
             <g
               key={rect.id}
@@ -203,7 +212,7 @@ export function FarmBoard({
                 event.preventDefault();
                 open();
               }}
-              className="cursor-pointer outline-none"
+              className="fb-focus cursor-pointer outline-none"
             >
               <rect
                 x={rect.x}
@@ -211,15 +220,17 @@ export function FarmBoard({
                 width={rect.width}
                 height={rect.height}
                 rx="1"
-                className={`${cropFill(rect.field.crop)} ${
+                fill={fallow ? 'url(#fb-furrow)' : undefined}
+                className={`${fallow ? '' : cropFill(rect.field.crop)} ${
                   selected ? 'stroke-foreground' : 'stroke-border'
                 } stroke-[0.35] hover:opacity-80`}
               />
               {showId ? (
                 <text
                   x={rect.x + 1}
-                  y={rect.y + 3}
-                  className="fill-foreground font-mono text-[2.6px]"
+                  y={rect.y + idSize + 0.6}
+                  className="fill-foreground font-mono font-semibold"
+                  fontSize={idSize}
                 >
                   {rect.id}
                 </text>
@@ -227,20 +238,53 @@ export function FarmBoard({
               {showCrop ? (
                 <text
                   x={rect.x + 1}
-                  y={rect.y + 6}
-                  className="fill-foreground/70 font-mono text-[2.1px]"
+                  y={rect.y + idSize + cropSize + 1}
+                  className="fill-foreground/70 font-mono"
+                  fontSize={cropSize}
                 >
                   {rect.field.crop}
+                </text>
+              ) : null}
+              {showStage ? (
+                <text
+                  x={rect.x + 1}
+                  y={rect.y + idSize + cropSize * 2 + 1.4}
+                  className="fill-foreground/50 font-mono"
+                  fontSize={cropSize * 0.85}
+                >
+                  {rect.field.stage.slice(0, 18)}
                 </text>
               ) : null}
               {showAcres ? (
                 <text
                   x={rect.x + 1}
                   y={rect.y + rect.height - 1}
-                  className="fill-foreground/60 font-mono text-[1.9px]"
+                  className="fill-foreground/60 font-mono"
+                  fontSize={cropSize * 0.9}
                 >
                   {rect.field.acres} ac
                 </text>
+              ) : null}
+              {fallow && rect.width > 9 && rect.height > 8 ? (
+                <text
+                  x={rect.x + 1}
+                  y={rect.y + idSize + cropSize + 1}
+                  className="fill-muted-foreground font-mono"
+                  fontSize={cropSize}
+                >
+                  fallow
+                </text>
+              ) : null}
+              {celebrate !== undefined && celebrate.fieldId === rect.id ? (
+                <rect
+                  key={`${rect.id}-${celebrate.key}`}
+                  x={rect.x}
+                  y={rect.y}
+                  width={rect.width}
+                  height={rect.height}
+                  rx="1"
+                  className="fb-burst pointer-events-none fill-none stroke-success stroke-2"
+                />
               ) : null}
             </g>
           );
@@ -255,8 +299,11 @@ export function FarmBoard({
               key={herd.id}
               type="button"
               aria-label={herdAriaLabel(herd)}
+              aria-pressed={
+                selection?.kind === 'herd' && selection.id === herd.id
+              }
               onClick={() => onSelect('herd', herd.id)}
-              className={`rounded border border-chart-2/50 bg-chart-2/10 px-1.5 py-1.5 text-left font-mono text-[11px] hover:bg-muted ${selectedClass(
+              className={`fb-focus rounded border border-chart-2/50 bg-chart-2/10 px-1.5 py-1.5 text-left font-mono text-xs hover:bg-muted ${selectedClass(
                 selection,
                 'herd',
                 herd.id,
@@ -278,7 +325,7 @@ export function FarmBoard({
               {herd.healthBand === undefined ? null : (
                 <div className="mt-0.5 flex flex-wrap items-center gap-1">
                   <span
-                    className={`rounded border px-1 text-[10px] ${HEALTH_BAND_CLASSES[herd.healthBand]}`}
+                    className={`rounded border px-1 text-[11px] ${HEALTH_BAND_CLASSES[herd.healthBand]}`}
                   >
                     {HEALTH_BAND_LABELS[herd.healthBand]}
                     {herd.healthPct === undefined ? '' : ` ${herd.healthPct}%`}
@@ -286,7 +333,7 @@ export function FarmBoard({
                 </div>
               )}
               {alerts.length === 0 ? null : (
-                <div className="mt-0.5 flex flex-wrap items-center gap-1 text-[10px]">
+                <div className="mt-0.5 flex flex-wrap items-center gap-1 text-[11px]">
                   <span
                     aria-hidden="true"
                     className="text-amber-600 dark:text-amber-400"
@@ -303,8 +350,12 @@ export function FarmBoard({
           <button
             key={building.id}
             type="button"
+            aria-label={`Building ${building.label}${building.capacity === undefined ? '' : `, capacity ${building.capacity}`}`}
+            aria-pressed={
+              selection?.kind === 'building' && selection.id === building.id
+            }
             onClick={() => onSelect('building', building.id)}
-            className={`rounded border border-chart-4/50 bg-chart-4/10 px-1.5 py-1.5 text-left font-mono text-[11px] hover:bg-muted ${selectedClass(
+            className={`fb-focus rounded border border-chart-4/50 bg-chart-4/10 px-1.5 py-1.5 text-left font-mono text-xs hover:bg-muted ${selectedClass(
               selection,
               'building',
               building.id,
@@ -337,7 +388,7 @@ export function FarmBoard({
                 ? ''
                 : `, ${apiary.needsAttention} need attention`
             }`}
-            className="rounded border border-chart-5/50 bg-chart-5/10 px-1.5 py-1.5 text-left font-mono text-[11px] hover:bg-muted"
+            className="fb-focus rounded border border-chart-5/50 bg-chart-5/10 px-1.5 py-1.5 text-left font-mono text-xs hover:bg-muted"
           >
             <div className="flex items-baseline justify-between gap-1">
               <span className="truncate">Apiary</span>
@@ -364,9 +415,24 @@ export function FarmBoard({
         )}
       </div>
 
-      <p className="mt-2 font-mono text-[10px] text-muted-foreground">
-        Legend: area = acres · colour = crop · herd badge = species · B building
-        · BEE apiary
+      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+        {fields.map((field) => (
+          <span key={field.id} className="inline-flex items-center gap-1">
+            <svg viewBox="0 0 4 4" className="size-2.5" aria-hidden="true">
+              <rect
+                width="4"
+                height="4"
+                rx="0.5"
+                className={cropFill(field.crop)}
+              />
+            </svg>
+            {field.id} · {field.crop ?? 'fallow'}
+          </span>
+        ))}
+      </div>
+      <p className="mt-1 font-mono text-[11px] text-muted-foreground">
+        Legend: area = acres · colour = crop (named above) · herd badge =
+        species · B building · BEE apiary
       </p>
     </div>
   );

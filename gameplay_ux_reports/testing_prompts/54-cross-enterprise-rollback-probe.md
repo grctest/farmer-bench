@@ -146,3 +146,19 @@ Legend: yes = fully served today; partial = some of it is visible or doable, but
 - Ledger balance and NAV are engine authority (`engine/ledger.ts`; `engine/scoring.ts`); the UI shows the witness and never recomputes it.
 - Invariant checks are engine authority (`engine/state/invariants.ts`); the UI reports the first violation.
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-16-testing-probes.md`.
+- **Delivered since the report:** proof receipt; envelope witness; call-id replay/conflict ledger; integrity "Try it" drawer with findings; provenance seal; honesty formatters. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - The rollback is real but silent: `restoreSessionMutable` restores every seam (`session-snapshot.ts:101-160`) and the envelope reports only a reason, a flag and an index (`dispatcher.ts:1795-1818`), with no seam list, mint detail or key lifecycle.
+  - There is no batch-ticket UI: the processing wizard is one lot and one stage (`processing-batch-wizard.tsx:13-200`), and the two-enterprise batch is assembled only through the plan tray (`plan-tray.tsx:1-122`; `plan.ts:15`).
+  - `ToolEnvelopeSummary.details` is a flat primitive map (`protocol.ts:1221-1229`), so a nested seam receipt could not travel even if the runner produced it.
+  - There is no NAV or canonical hash witness in play (`TurnResultView`, `protocol.ts:1231-1238`); the run bench shows them only after the fact (`RunDetail.tsx:276`).
+  - The retry key is internal (`dispatcher.ts:900-920`) with no "retired" or "fresh" state in the UI.
+  - The invariant check stays in the engine (`assertStateInvariants` in `dispatcher.ts`), with no verdict surface.
+  - `ROLLED_BACK` has no plain-language entry in `language.ts` (`CODE_TEXT` at `language.ts:4-31`), so the outer code reads generically and the reason appears only in raw details.
+  - The automation path has no per-handler view or autonomy label for a batch.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

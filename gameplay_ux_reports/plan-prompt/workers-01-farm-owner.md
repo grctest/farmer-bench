@@ -127,3 +127,20 @@ Legend: yes = the mode exposes the task end to end; partial = something exists b
 - Qualification and certification logic is engine code; the UI shows the outcome (`scheduler/index.ts:287-310`).
 - Worker injury and illness are engine-seeded, and the owner's own health is out of scope by design (`wellbeing-system.ts:335-349`).
 - Off-farm income and NAV treatment are engine scoring.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-10-people-and-contractors.md`):
+  - crew readiness + worker cards
+  - delegation board
+- **Still open** (this report's own Gaps):
+  - **The owner is invisible.** The crew projection maps `state.labour.workers` only (`src/_elysia/app/src/sessions/observation.ts:1049-1078`), and the owner is a synthesised node (`delegation.ts:112-115`), so no crew list, card, payroll or wizard ever names the player. - _likely addressed - verify_ (wave: "delegation board")
+  - **Hours and fatigue are stranded.** `ownerHoursUsed`, `ownerHoursBudget`, `directReports`, fatigue, stress and sleep debt are in the observation (`observe.ts:3942-3952`) but not in `TurnContext` desks (`src/_elysia/app/src/protocol.ts:945-960, 1191-1218`), and nothing reads `context.observation`. - still open
+  - **The three hour bands are not told.** The sustainable budget is 10 h (`src/farmbench/engine/wellbeing-system.ts:12`), the hard cap is 12 h with a 1.5x overtime band (`labor.ts:486-491`; `capacity.ts:567-586`), and `ownerHoursAfterBinding` projects the next order (`capacity.ts:588-600`); the player sees none of it. - still open
+  - **Span is invisible.** `OWNER_SPAN_OF_CONTROL = 10` (`delegation.ts:36`) and `SPAN_EXCEEDED` (`delegation.ts:203-205`) are enforced, but the UI never shows `4 / 10` or blocks a delegation before it fails. - _likely addressed - verify_ (wave: "delegation board")
+  - **The payroll story is missing.** Wages appear only as `¢/hr` per worker; there is no owner row `0¢ - owner's own labour is unpaid`, and the ledger explanation of why no cash moved is absent. - still open
+  - **No review queue.** `verify_task` and `reviewBacklog` (`observe.ts:2818-2823`) exist, but the People desk has no in-review lane and no approve/reject controls beyond generic buttons (`people-desk.tsx:476-530`). - still open
+  - **The owner's health is silently out of scope.** Fatigue and stress are tracked (`wellbeing-system.ts:335-349`) but a player could reasonably expect the owner to get injured like hands; the UI should say the owner's health is handled differently. - still open
+  - **The empty farm reads as broken.** `No workers employed.` is the first line a solo owner sees. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

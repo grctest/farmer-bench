@@ -143,3 +143,24 @@ Legend: yes = the surface does the job today; partial = some raw or adjacent sup
 
 - Lease calculation and rent settlement, paddock rest, residual, growth, parasite decay, AU conversion, stocking penalties, pasture intake and condition drift are engine-owned (`grazing.ts:243-368`, `housing-grazing.ts:137-176`, `lease-engine.ts:94,131-143`); the UI displays their results.
 - The prompt's F1 (intake debiting only the first eligible field while density aggregates all acres), F2 (an honoured rate input listed as ignored) and F3 (a 65th paddock throwing a `TypeError`) are engine issues; the current intake helper already walks several fields in order but returns no per-field figure (`livestock-tick-helpers.ts:127-166`), so the UI can name the gap but cannot show the split until the engine publishes it.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-15-scenario-personas-business.md`): typed infrastructure/farm-plan/negotiation/custom-hire/land-enterprise slices; desk KPI chrome; inbox receipt with state hash/NAV/entity refs.
+- **Still open:**
+  - **Wrong desk.** The pasture slice is mounted only on the Animals desk (`animals-desk.tsx:2815-2819`), not the Land desk the prompt names, and `Manage pasture` is filed under the crops verb (`action-catalog.ts:274-282`).
+  - **No map or table.** `RotationBoard` is a single sorted list (`animals-desk.tsx:2155-2273`) with no tile grid, no per-paddock table view and no map selection; `PastureDeskView` carries no coordinates or adjacency (`protocol.ts:1290-1301`).
+  - **The lease sheet is post-hoc, not a decision surface.** `lease_pasture` (`registry/leases.ts:1331`) has no declared `inputSchema`, so the generated schema exposes only acres/AUM/rates (`registry.ts:480-487`) and the dialog cannot prefill a field or paddock. The basis badge and rent schedule appear only after the agreement exists (`animals-desk.tsx:2407-2451`); there is no annual-cost preview or mode tabs.
+  - **Rate honesty is a journal suffix.** `lease_pasture` returns `ignoredArgs` (`registry/leases.ts:1595`), and the turn journal prints "the farm ignored: ..." (`GameScreen.tsx:500-503`) but the lease sheet does not say which rate input was honoured or why the other was ignored (F2).
+  - **Rest gate is shown, recovery is not.** The row shows rest `x/y d` and the residual band, but the post-graze consequence - regrowth delay, ceiling loss, recovery time - is never explained. `graze_paddock` returns `overgrazed` (`registry/housing.ts:961-963`), and `RESIDUAL_MIN_CM` / `OVERGRAZE_CEILING_FACTOR` (`grazing.ts:83,87`) have no player-facing wording.
+  - **No per-field intake.** `pastureIntake` walks fields in order, debits each until demand is met, and returns only kg/head (`livestock-tick-helpers.ts:127-166`). The stocking card therefore cannot show which field was eaten, so the F1 trust mismatch cannot be surfaced even honestly.
+  - **Stocking shares one acreage number.** Every herd row is priced against the same total (`observe-views.ts:912-958` via `grazeablePastureAcres`, `housing-grazing.ts:111-135`), which is correct for the band but hides that the acreage basis falls back to assigned acres when all grass is eaten.
+  - **Reserves card is thin.** It shows pasture acres, estimated hay and silage quality (`animals-desk.tsx:2339-2365`); grazed intake, cover days and herd condition - the prompt's reserve story - are not there.
+  - **No season learning.** `season-recap.ts:46-55` carries no pasture input and `:67-72` no pasture journal category, so rent, feed, condition, mortality and NAV cannot be judged as the prompt asks.
+  - **Glossary holes.** Only `animal-unit` exists (`glossary.ts:215-221`); AUM, residual, rest and stocking density are used on screen without a first-use explanation.
+  - **No proactive alerts.** A down fence or frozen water is only visible if the player opens the board; the alert builders cover obligations, fields, crops and herds (`observe-alerts.ts:316,1141,1196,1541`) and none of them reads a paddock.
+  - **The "Next" hint is not a suggestion.** The board's next line (`animals-desk.tsx:2198-2205`) is computed inline from rest and residual; the suggestion set (`suggestions.ts:120-365`) has no rotation, residual or stocking suggestion.
+  - **No AI grouping.** `decision-trace.ts:29` maps `manage_pasture` to animals, but `rotate_pasture`, `graze_paddock` and `check_rotation` map to `other` (`:86-95`), so the cockpit cannot read a rotation as one story.
+  - **No pasture desk tests.** The 10 passing tests are engine readout tests (`tests/unit/p2-environmental-observability.test.ts:264-345`); the `pastureDeskView` projection (`sessions/observation.ts:1181-1331`) and the board have none.
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

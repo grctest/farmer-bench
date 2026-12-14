@@ -146,3 +146,21 @@ Legend: yes = fully served today; partial = some of it is visible or doable, but
 - Appeal decisions are engine authority; the UI shows what can and cannot change.
 - Receivable posting is settlement; the UI never computes the payment.
 - If the engine does not publish the parcel record, the form shows "Record unavailable" rather than a guess.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-16-testing-probes.md`.
+- **Delivered since the report:** proof receipt; envelope witness; call-id replay/conflict ledger; integrity "Try it" drawer with findings; provenance seal; honesty formatters. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - There is no parcel card: the Programs desk lists records and details (`programs-desk.tsx:537-679`) but never shows the parcel's engine acres beside filed acres, the difference or the tolerance band.
+  - The filing wizard's acres field is a free number prefilled from the field choice (`program-application-wizard.tsx:58, 205-218`); there is no live difference readout and no "the county reads the record" note.
+  - The checklist is a heuristic: `programPlan` collects field names matching `EVIDENCE` and otherwise pushes generic rows ("Signed application", "Acreage map", "Practice records") (`program-plan.ts:35, 187-196`), not the engine's document closure.
+  - Spot-check status appears only when spot-check fields already exist on the record (`program-plan.ts:407-451`; `programs-desk.tsx:208-264`), so the tolerance is invisible before filing.
+  - Free text is not distinguished from proof: there is no note field, no "does not count" label and no ignored styling.
+  - There is no claim readiness card; readiness is discovered only as a post-submit engine code (MISSING_DOCUMENT, NO_LOSS_RECORD) from `registry/programs.ts:1900-1950`.
+  - Appeals are absent from the programs domain: the only appeal verbs are insurance and contract-default (`insurance.ts:948`; `market-channels.ts:268`), so the "appeal cannot change filed acreage or documents" lesson has no surface.
+  - The financials card shows payment, AGI, limit and clawback from record fields (`programs-desk.tsx:106-152`) but does not link a receivable to its supporting event.
+  - There is no probe ledger, so a payment that posted without an event is invisible as a finding.
+  - The glossary has APH (`glossary.ts:266-274`) but no "spot check", "acreage report" or "attestation".
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

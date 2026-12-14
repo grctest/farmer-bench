@@ -130,3 +130,21 @@ Legend: yes = a dedicated player-facing surface; partial = reachable through a g
 - A dedicated pickup-scheduling verb and a player-initiated dump action must exist in the engine before the UI can offer them; today milk settles through sale tools.
 - Thermostat calibration exists only if the engine consumes it; otherwise show temperature status as read-only.
 - Auction fees, depreciation and repair quotes are engine economics.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-08-equipment-fleet.md`):
+  - machine identity page
+  - calibration state
+- **Still open** (this report's own Gaps):
+  - **No cold-chain surface.** There is a temperature gauge (`dairy-desk.tsx:149-155`), but no volume gauge, headroom, pickup ETA or grade forecast, and no temperature history. - still open
+  - **Thresholds are not taught.** The 4.5/10 display bands (`dairy-plan.ts:14-16`) are deliberately wider than the engine's 4 °C cooling limit and 9 °C dump (`dairy-plan.ts:3-11`), so the player sees neither the 3 °C target nor the 9 °C consequence. - still open
+  - **No failure triage.** A cooler failure produces a red badge, not a modal with Repair / Dump / Find pickup and a projected dump time. - still open
+  - **No dump preview.** The player cannot see litres and dollars before a dump, and there is no explicit confirmation. - still open
+  - **No pickup verb.** There is no pickup tool; milk settles through sale tools (`action-catalog.ts:448-453`), so the prompt's pickup scheduler must either map to a sale flow or wait for engine work. - still open
+  - **Lost milk is invisible as money.** `dumpShare` is a fraction with no litres or currency value. - still open
+  - **The tank has no page.** Condition, hours, thermostat calibration and repair are spread across the generic dossier and calibration table (`equipment-desk.tsx:979-1039`). - _likely addressed - verify_ (wave: "calibration state")
+  - **No full-tank next step.** The engine enforces the 2,000 L capacity (`dairy-operations.ts:530-587`), but the UI never warns before the block. - still open
+  - **No auto-dump policy.** Nothing lets the player set or review a dump rule. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

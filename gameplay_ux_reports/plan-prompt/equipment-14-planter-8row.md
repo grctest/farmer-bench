@@ -135,3 +135,23 @@ Legend: yes = a dedicated player-facing surface; partial = reachable through a g
 - Field capacity and working width come from the catalog; if they are absent from a projection, the UI must not invent them.
 - Calibration kinds and intervals are engine-owned; if planter calibration is not live, do not show a calibration control.
 - Repair quotes, downtime, auction fees and depreciation are engine economics.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-08-equipment-fleet.md`):
+  - dealer browser/compare
+  - machine identity page
+  - calibration state
+- **Still open** (this report's own Gaps):
+  - **The wizard is not a planting wizard.** `CropSeasonWizard` picks a field and an operation, then opens the generic form (`crop-season-wizard.tsx:37-41`, `118-149`); there is no seed picker, no population/depth recommendation and no right-hand planter preview. - still open
+  - **No readiness checklist.** Tractor power, seed availability, calibration currency, trafficability and planter condition never appear together, so refusals arrive as engine codes after submission. - _likely addressed - verify_ (wave: "calibration state")
+  - **Calibration is disconnected.** The planter's calibration stamps are in `MachineView.calibration` (`observation.ts:890-976`) and the calibration board (`equipment-desk.tsx:979-1039`), but the planting flow never warns that an overdue planter causes a 12% population error (`calibration.ts:279-294`, `335-336`). - _likely addressed - verify_ (wave: "calibration state")
+  - **The window is not surfaced.** The crop catalog has a planting window and `withinPlantingWindow()` (`crops.ts:274-299`), but no field card says `Planting window open - 6 days left`. - still open
+  - **Tractor compatibility is out of flow.** The hp mismatch is only visible on the Equipment desk, not where the machine is chosen. - still open
+  - **Factory options are blind.** Options can be passed to `buy_machine`, but the planter detail shows no option list with price, weight or compaction effect. - still open
+  - **The stand card is not a diagnosis.** It shows emergence, crust loss and a replant flag (`field-stand-card.tsx:200-257`), but not target population, gap pattern, zone map or a cause note linking to calibration or depth. - _likely addressed - verify_ (wave: "calibration state")
+  - **No 8-row shop compare.** Price, 0-day lead, 75 hp, 6.1 m and 5 ac/h never appear together as a purchase decision. - _likely addressed - verify_ (wave: "dealer browser/compare")
+  - **No settled post-pass summary.** The preview is the generic engine preview, and the journal is local, not inspectable evidence. - still open
+  - **AI review is shallow.** The cockpit shows tool calls, not settings, seed use, acres or stand outcome per pass. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

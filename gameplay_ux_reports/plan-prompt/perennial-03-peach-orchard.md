@@ -134,3 +134,21 @@ Legend: `yes` = shipped and legible in that mode; `partial` = data or a control 
 - NAV basis versus resale is a scoring detail.
 - The bearing-age gate and the run horizon are engine rules.
 - Whether frost protection (wind machines, irrigation) is modelled is an engine question; the prompt asks for it, the registry has no such tool.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-06-crops-pests-and-perennials.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: field risk chips, crop-protection drawer, handling profile, planting preview, perennial hub fixes, weed screen, rotation timeline.
+- **Still open** (this report's own Gaps):
+  - **Frost exposure never reaches the block card.** `blockPlan` looks for keys matching `/frost|freeze/` or a sub-zero temperature field (`perennial-plan.ts:284-312`), but `perennialBlockView` publishes no frost field (`observe.ts:1072-1093`). The `Frost watch` badge (`perennial-desk.tsx:218-219`, `253`) is therefore always off for real blocks. - still open
+  - **The frost alert is buried.** `perennial:frost:<field>` with `% winter injury` goes to the generic alert list (`perennial-blocks.ts:1720-1748`) where the journal shows ten plain lines (`journal-panel.tsx:346-361`). - still open
+  - **No weather rail exists.** The only weather in Guided Farm is one summary line (`farm-summary.tsx:83-87`); the prompt's "frost-watch chip in the weather rail" has no home. - still open
+  - **Block identity is lost.** The nested block record is named from `cropId` (`records.ts:99-122`), so two peach blocks become one `perennialBlock:peach` card with no field id. - still open
+  - **The band is inconsistent.** The prompt teaches 90-150%, the engine rejects above 100 (`perennial-blocks.ts:580-582`), and the target is 60 (`:156`). - still open
+  - **Chill hours are missing.** 800 chill is a constant, but no accrual is projected (`observe.ts:1072-1093`), so the meter has nothing to show. - still open
+  - **NAV and resale are merged.** `blockPlan` reads a single field matching `/nav|resale|assetValue|valueCents/` (`perennial-plan.ts:234-241`), and the block record has none; the structure's resale value lives in the Equipment desk (`equipment-desk.tsx:1617-1619`). - still open
+  - **Establishment has no preview and no training comparison.** `cropId` gets options from the annual crop catalog (`entity-options.ts:60`), which excludes orchard ids by design (`registry/perennial-blocks.ts:149-151`), and training is free text. - still open
+  - **The off-year is never explained.** The biennial factor is applied at harvest (`perennial-blocks.ts:1504-1509`) with no note anywhere. - still open
+  - **No tutorial, hint or glossary entry for the orchard.** Tutorial objectives omit it (`tutorial.ts:74-107`), hints omit it (`hints.ts:3-35`), and the glossary has no crop-load or bearing entry (`glossary.ts:53-57`, `223-228`). - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

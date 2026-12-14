@@ -122,3 +122,19 @@ Legend: yes = a designed surface exists; partial = raw or partial data is shown;
 - Whether a tightened reading reaches a forecast or advice is an engine wiring question; the UI reports what changed and never simulates a change.
 - Installing a sensor is charged as owner hours inside `buy_sensor` (`info-economy.ts:363-383`); a worker-assigned install work order does not exist yet.
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-04-information-integrity-interaction-validity.md`.
+- **Delivered since the report** (wave run, per the area plan): evidence drawer, release panel + `GET /release`, integrity and run-verify tabs (Boundaries/Records/Money), info workbench, scheduler fairness.
+- **Still open:**
+  - The sensor table's status, last-read and lifetime columns are structurally empty: `sensorRows` (`sensor-plan.ts:69-103`) looks for `status`, `lastRead` and `lifetimeDays`, none of which `InstalledSensor` carries (`info-state.ts:23-38`), so the player sees "not reported" and "not published" rows.
+  - The Water desk gauge (`water-desk.tsx:1084-1138`) looks for a `confidence`/`accuracy` field, but installed sensors publish `noiseMultiplier`; the gauge will usually say "Confidence not reported".
+  - No band visualisation: `readBands` (`sensor-plan.ts:282-330`) reads sibling low/high keys, not a noise multiplier, so owning a sensor can never visually narrow anything.
+  - No advice trace: the before/after error band and the market sensor multiplier in the `get_advice` result (`info-advice.ts:773-787`) are lost in the raw inbox text (`journal-panel.tsx:281-359`).
+  - The residual-NAV note is effectively dead: it requires `residualCents`/`navResidualCents` fields (`info-desk.tsx:246-264`, `532-537`) that installed sensors do not carry.
+  - The buy flow is a generic specialist form reached from Info-desk quick actions (`info-desk.tsx:270-281`), with no shelf, no comparison and no "owned" filter.
+  - The catalogue in `catalog/data/sensors/sensors.json` (three models, accuracy/noise pct) and the engine `SENSOR_CATALOG` (five models) are two sources; the UI sees neither directly.
+  - No glossary entry for noise multiplier or confidence band (`glossary.ts:19-423`).
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

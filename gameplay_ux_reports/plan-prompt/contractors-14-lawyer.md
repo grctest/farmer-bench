@@ -132,3 +132,21 @@ Primary flow: contract arrives -> read risk and deadline -> engage before the de
 - Whether legal advice should feed counterparty standing or a lien guard is a core rule; the UI reflects the gate that exists.
 - A per-contract review gate and a lawyer second-opinion path need engine support (`consultation.ts:1019`, `:1284`) before the UI can promise them.
 - Named law-firm identity and portraits are catalog content, not gameplay logic.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-10-people-and-contractors.md`):
+  - counterparty standing
+  - consult reply card
+- **Still open** (this report's own Gaps):
+  - `Guided Farm`: no Records -> Contracts inbox, no risk badges and no "Ask a lawyer" verb. The lawyer is a specialist line (`action-catalog.ts:1250`) whose record sits in `InfoDesk`. - still open
+  - No contract detail surface: parties, terms, termination, lien clauses, deadline and the sign action are not grouped anywhere; contracts are rows in `records-dialog.tsx:7` and `finance-desk.tsx:915`. - still open
+  - The contract-review gate is farm-wide, not per contract: `contractReviewBlock` reads the latest contract review (`consultation.ts:1284`) and holds any gated market call (`markets.ts:180`, `:763`, `:1003`; `market-channels.ts:501`). A player reviewing contract A can block a sale tied to contract B, and nothing explains that. - _likely addressed - verify_ (wave: "consult reply card")
+  - The verdict has no UI: `clear`, `downgraded` and `blocked` (`consultation.ts:115`) never appear as a headline or clause flags, and a stale review (`consultation.ts:1291`) silently changes behaviour after 90 days. - _likely addressed - verify_ (wave: "consult reply card")
+  - No second-opinion path for the lawyer: the engine only allows second opinions for agronomist and nutritionist (`consultation.ts:1019`), although the prompt expects one when confidence is low. - _likely addressed - verify_ (wave: "consult reply card")
+  - A blocked sale surfaces as a code from `sell_product` or a market tool with `enablingTool: 'manage_consultation'`; there is no banner naming the lien amount, holder or release path. - _likely addressed - verify_ (wave: "consult reply card")
+  - The pending consult has no six-day strip; a student cannot see "Day 3 of 6" or compare the reply day with the signing date before paying. - _likely addressed - verify_ (wave: "consult reply card")
+  - Cancelling forfeits the $300 fee (only accountant and union-rep consults refund, `consultation.ts:1424`), but the cancel action gives no fee-outcome confirmation. - _likely addressed - verify_ (wave: "consult reply card")
+  - `AIScreen`: no decision line recording the timing math or the verdict; the trace lists tool names only. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

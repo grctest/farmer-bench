@@ -135,3 +135,19 @@ Legend: yes = the requirement is met on that surface; partial = some evidence is
 - The livestock sale gate that blocks a sale after an evasion is engine behaviour (`livestock-sale-gate.ts:745`).
 - State invariants that keep herd state valid through a refused movement are engine checks.
 - Any value the engine does not publish shows an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-16-testing-probes.md`.
+- **Delivered since the report:** proof receipt; envelope witness; call-id replay/conflict ledger; integrity "Try it" drawer with findings; provenance seal; honesty formatters. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - `HerdObservation` (`observe.ts:1254-1335`) carries no `disease`, no `evasionMarker` and no filled `standstill`, so the flock card and the farm board cannot show a ban or an evasion date.
+  - The guided action catalog has no movement, standstill-status or report-disease action; `manage_livestock` supports them (`livestock.ts:97`) and the Manual tool form reaches them.
+  - `language.ts:3-31` has no entry for `STANDSTILL_BLOCK`, `CONTROL_ZONE_BLOCK`, `CERTIFICATE_REQUIRED` or `EVASION_SPREAD`, so the outcome banner falls back to words-from-code.
+  - `recordViolation` writes `avian_evasion` into compliance state (`compliance.ts:1066-1100`) but compliance violations are not observed by any frontend projection.
+  - The evasion notice `AVIAN_EVASION` and the contacted-flock notice `EVASION_SPREAD` (`registry-livestock-followups.ts:330-355`) never reach the journal or inbox.
+  - No indemnity or depopulation view exists; the forfeiture reason is only in tool data.
+  - The certificate type is a free string in the form; nothing explains what `unreported` does or does not clear.
+  - The `quarantine_herd` guided action exists (`action-catalog.ts:264-270`) but a standstill from disease is a different state and has no surface.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

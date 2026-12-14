@@ -139,3 +139,19 @@ Legend: yes = reachable and complete for the requirement; partial = reachable bu
 - Scheduler capacity, work-order binding, carry-over and auto-resume decisions are engine authority; the UI explains them and never recomputes them.
 - Night settlement, the ledger and NAV are engine authority; the UI shows posted values.
 - Whether a no-hire year is profitable is an economic question the UI reports honestly; it never promises a margin.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): unified sale-gate banner across livestock/milk/flower/grain; ~75 code sentences.
+- **Still open:**
+  - The owner projection stops at the observation boundary: `observe.ts:2825-2837` publishes `ownerHoursUsed`, `ownerHoursBudget`, fatigue, stress and sleep debt, but `buildDesks` (`observation.ts:610-650`) never puts `owner` on `TurnContext` and `protocol.ts:1195-1237` has no field for it.
+  - `workforce-panel.tsx:130-142` offers hire, manage, train and fire in every run; there is no run modifier the UI reads, even though `labour-management.ts:164-168` already distinguishes a run with external labour disabled.
+  - Work orders are visible only in Manual (`PlayScreen.tsx:561`) and in machine dossiers (`machine-dossier.ts:548`); a Guided Farm solo player cannot see the queue that is binding their hours.
+  - No surface shows hours per job, `projectedHoursAfterBinding` (`labor-system.ts:139`) or which queued job would slip - the exact decision the prompt calls "spend hours like money".
+  - No pause/resume surface: scheduler carry-over and auto-resume exist as engine authority, but the player sees only the resulting state.
+  - No rest planner; day advance is an immediate button, with no "what waits if I rest" preview.
+  - The payable strip is missing; deadlines live in the journal (`journal-panel.tsx:127`) and the Finance desk, not beside the day.
+  - `season-recap.ts` never reports owner hours worked or days rested, so the "supported itself vs survived on fourteen-hour days" distinction cannot be made.
+  - No Solo badge or owner panel means the mode reads identically to a crewed run - a direct violation of the mode-clarity heuristic.
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

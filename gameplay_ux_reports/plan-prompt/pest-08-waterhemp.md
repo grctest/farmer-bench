@@ -127,3 +127,21 @@ Legend: yes = the mode exposes the task end to end; partial = something exists b
 - Weed species charge economics, ladder contents and efficacy values.
 - Seedbank and resistance models, carryover plant-back windows.
 - Degree-day band (advisory-only today), threshold and settlement wiring.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-06-crops-pests-and-perennials.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: field risk chips, crop-protection drawer, handling profile, planting preview, perennial hub fixes, weed screen, rotation timeline.
+- **Still open** (this report's own Gaps):
+  - The seedbank is the heart of the fantasy but the UI hides its value: the field view deliberately publishes only a stage band and a fixed pressure (`observe-views.ts:2940-2943`), while the engine carries the raw fraction (`agronomy.ts:1453-1454`) and uses it in yield (`agronomy.ts:1032`). - still open
+  - There is no multi-year seedbank trend and no deposits-versus-removals split; the only forward view is a single alert sentence (`observe-alerts.ts:2288-2310`). - still open
+  - The tool ladder is invisible: `weedLadder` rows with cost, labour hours and chemical flag (`field-work.ts:995-1007`) are returned by `scout_field` but the outcome banner renders only a headline and explanation (`outcome-banner.tsx:197-238`), so the player never sees the table. - still open
+  - Resistance is presented as spray-record history (`pest-desk.tsx:859-930`), not as a per-tool property; the ladder rows do not carry a resistance effect and the drawer does not say what a tool would do to resistance. - still open
+  - The resistance meter is driven by distinct mode count, not by the engine's resistance factor (`pests.ts:1230-1290`), so the panel can read `low` while the engine's resistance is limiting control. - still open
+  - Plant-back is a passive chip (`pest-desk.tsx:980-984`) with no allowed/blocked crop list, no wait period, and no gate in the planting wizard; the refusal arrives only when the engine rejects the plant order (`application-constraints.ts:612-616`). - still open
+  - There is no weed map with patch intensity and no legend for light/moderate/heavy; the map is crop-coloured fields only (`farm-board.tsx:153-235`). - still open
+  - No treatment preview: the player cannot see cost x acres, expected pressure drop or the resistance delta before applying (`action-dialog.tsx:120-340` is generic). - still open
+  - The 250 degree-day band is shown only as a generic GDD advisory for whatever record is selected (`pest-desk.tsx:377-394`), not tied to waterhemp or to its growth stage. - still open
+  - No waterhemp-specific suggestion: the only pest suggestion is the generic `Scout the field` from a pest alert (`suggestions.ts:154-174`). - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

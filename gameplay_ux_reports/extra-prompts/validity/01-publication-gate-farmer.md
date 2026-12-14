@@ -139,3 +139,20 @@ Primary flow: open a finished run → Release panel → read the gate table → 
 - The V1-V13 gate definitions and verifier contracts are engine/validity authority (`gates.ts`, `production-verifiers.ts`).
 - Release tooling decides publication; the UI displays the verdict and its evidence.
 - Whether a probe may mutate evidence at all is a validity-policy decision; the UI only offers it on unranked runs.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-04-information-integrity-interaction-validity.md`.
+- **Delivered since the report** (wave run, per the area plan): evidence drawer, release panel + `GET /release`, integrity and run-verify tabs (Boundaries/Records/Money), info workbench, scheduler fairness.
+- **Still open:**
+  - The UI's validity vocabulary is not the gate set. `ValidityGateRowView` can express pass, fail, missing-verifier, self-attested and not-reported (`protocol.ts:244-253`), but the server only synthesizes five run-record rows (`validity-summary.ts:138-153`), and `buildValiditySummary` never receives the V1-V13 report.
+  - No release surface exists. The Integrity desk is a record-link audit with chain cards, NAV residual, duplicates, collateral, insurance and futures (`integrity-desk.tsx:190-273`), not a gate view; the Office tab is just a label (`office-dialog.tsx:169-174`).
+  - The binary release badge hides why: "Not release-ready" (`evidence-card.tsx:41-50`) names no missing gate, and the report note only says the summary reports what the run record proves (`validity-summary.ts:15-16`).
+  - No verifier drawer and no independent-vs-self-attested distinction. The only self-attested row is the ranking exclusion (`validity-summary.ts:68-91`).
+  - No evidence viewer with provenance classes, even though the report carries provenance (`protocol.ts:262-268`).
+  - No probe and no denial banner. The gate's strict profile (`publish-gate.ts:72-75`) and mandatory gate list (`gates.ts:286-298`) are invisible.
+  - The publish path is CLI-only and explicitly emits nothing (`cli.ts:294-299`).
+  - Conditional gates are a display trap: V10-V12 are omitted from the report when their evidence is absent (`gates.ts:534-551`), so a naive UI would hide them rather than mark them "not evaluated".
+  - Season reports carry totals, failures and a leaderboard only (`protocol.ts:374-381`); no gate section exists there.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

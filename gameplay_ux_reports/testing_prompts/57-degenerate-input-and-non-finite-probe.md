@@ -126,3 +126,20 @@ Legend: yes = the mode has the surface and the evidence behind it; partial = the
 - Schema validation and rejection codes belong to the tool layer; the UI shows the code and message.
 - NAV is engine scoring authority; the UI shows the value and never recomputes it.
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-16-testing-probes.md`.
+- **Delivered since the report:** proof receipt; envelope witness; call-id replay/conflict ledger; integrity "Try it" drawer with findings; provenance seal; honesty formatters. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - **The number input erases what was typed.** `GameInputControl` uses `type="number"` and converts with `Number(...)` (`action-dialog.tsx:501-535`); `SchemaForm` does the same (`schema-form.tsx:461-494`). Pasting `NaN` or `Infinity` leaves an empty field with no error text, so the player cannot see what was rejected.
+  - **The raw JSON editor can still carry `Infinity`.** `JSON.parse('1e999')` yields `Infinity` and `RawArgsEditor` forwards it (`action-dialog.tsx:410-445`); the engine then refuses it, but the UI never explains which argument was non-finite.
+  - **No allowed range is shown before typing.** Inputs carry only `min`/`max`/`step` attributes and an optional prose hint (`action-dialog.tsx:521-533`; `schema-form.tsx:471-480`); there is no unit or limit line.
+  - **Preview witnesses are partly unshown.** `PreviewResult` already carries `stateChanged` and `changedSections` (`protocol.ts:1240-1248`) and the dry run computes `previewDigest`/`previewChanges` (`tools/dry-run.ts:28-56`); the Manual `PreviewTicket` shows the first two (`preview-ticket.tsx:152-163`), while the Guided `ActionDialog` shows neither (`action-dialog.tsx:249-357`).
+  - **The result banner drops the details.** `OutcomeBanner` renders a code sentence, enabling tool and raw code (`outcome-banner.tsx:179-237`) but never the `details` that carry the field, reason, allowed range or unchanged value.
+  - **No hash or NAV witness after a probe.** Neither `TurnResultView` nor `PreviewResult` exposes a state hash, lot count or NAV (`protocol.ts:1231-1248`); the player cannot see that a rejection left the state untouched.
+  - **The season summary has no finite check.** It separates settled from estimated money and lists gates (`season-recap.tsx:95-125`), but no row says "all values finite".
+  - **Desk-local formatters bypass the shared guard.** `formatValue` in the Programs and Integrity desks converts numbers directly (`programs-desk.tsx:38-44`, `integrity-desk.tsx:65-71`), so a malformed non-finite record would render `$NaN` even though `money()` would show `—`.
+  - **No edge drill or teaching.** Tutorial objectives are plant/tend/harvest/sell/day-7 (`tutorial.ts:68-82`); nothing introduces units, limits or non-finite numbers.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

@@ -130,3 +130,20 @@ Primary flow: the field card reads `wet` -> the player opens the queue -> previe
 - Machine wear, fuel burn and breakdown settlement are engine authority; the UI shows the receipt and never predicts a settled number as fact.
 - Scheduler gating and work-window rules are engine behaviour; the UI explains each decision and never overrides it.
 - Any value the engine does not publish keeps an honest unavailable state with a reason.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
+- **Delivered since the report:** regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - The field card only speaks when the field is already blocked: no moisture number with a unit, no frozen flag, no "fit" verdict when workable, no reading age (`field-desk.tsx:172-182`).
+  - Agronomy hints are capped at ten rows, so trafficability can be crowded out by rain, GDD and nutrient hints on a busy field (`field-desk.tsx:131,168-170`).
+  - The farm map cannot show the wet patch the prompt's story is built on; tiles carry crop, stage and acres only (`view-model.ts:130-145`).
+  - No Guided Farm queue exists, so "blocked by field fit" and "blocked by machine" are indistinguishable to the player (`office-dialog.tsx:53-189` has no queue tab).
+  - The action dialog previews schema values, not the mud cost: no wear, no litres, no stuck band (`action-dialog.tsx:133-150`).
+  - Machine wear is one condition percentage; the last job's contribution and the wear a muddy pass would add are not shown (`machine-plan.ts:52-62`; `observation.ts:902-977`).
+  - Forcing a job is reachable only by typing `trafficOverride` into a Manual form; Guided Farm offers no guarded "force it anyway" decision (`field-work.ts:295`).
+  - The next fit window has no representation at all, so patience has no date to hold on to.
+  - No breakdown card follows a failure: the journal line is the only trace, and the machine resume plan is buried behind equipment selection (`machine-dossier.ts:512-544`).
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

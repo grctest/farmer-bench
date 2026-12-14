@@ -24,22 +24,40 @@ export interface GameOption {
   readonly value: string;
   readonly label: string;
   readonly detail?: string;
+  /** Optional optgroup heading, e.g. a product category. */
+  readonly group?: string;
+  /** Shown but not selectable; the label or detail carries the reason. */
+  readonly disabled?: boolean;
 }
 
-export type GameInputKind = 'select' | 'number' | 'boolean' | 'text';
+export type GameInputKind =
+  | 'select'
+  | 'multiselect'
+  | 'list'
+  | 'number'
+  | 'boolean'
+  | 'text';
 
 export interface GameInput {
   readonly key: string;
   readonly label: string;
   readonly kind: GameInputKind;
   readonly hint?: string;
+  readonly placeholder?: string;
+  readonly unit?: string;
   readonly options?: readonly GameOption[];
+  /** Keep free text editable while offering the options as suggestions. */
+  readonly allowCustom?: boolean;
   readonly min?: number;
   readonly max?: number;
   readonly step?: number;
   readonly defaultValue?: string | number | boolean;
+  /** One-tap values for a numeric field. */
+  readonly quickValues?: readonly number[];
   readonly allowEmpty?: boolean;
   readonly optional?: boolean;
+  /** Whole numbers only; the dialog refuses a fractional value. */
+  readonly integer?: boolean;
 }
 
 export interface GameActionDefinition {
@@ -49,7 +67,7 @@ export interface GameActionDefinition {
   readonly description: string;
   readonly toolName: string;
   readonly targetArg?: string;
-  readonly targetEntity?: 'field' | 'herd';
+  readonly targetEntity?: 'field' | 'herd' | 'incident';
   readonly fixedArgs?: Record<string, unknown>;
   readonly extraInputs?: readonly string[];
   readonly suggested?: (context: TurnContext) => Record<string, unknown>;
@@ -63,8 +81,12 @@ export interface GameActionView extends GameActionDefinition {
   readonly reason?: string;
   readonly targets: readonly GameTarget[];
   readonly inputs: readonly GameInput[];
+  /** Further de-aliased arguments the dialog can add on request. */
+  readonly moreInputs?: readonly GameInput[];
   /** False when the tool refuses a dry run, so Review cannot promise a preview. */
   readonly acceptsDryRun?: boolean;
+  /** True for tools that only read the farm, so the dialog can say so. */
+  readonly readOnly?: boolean;
 }
 
 export interface GameChoice {

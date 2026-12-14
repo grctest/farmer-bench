@@ -128,3 +128,20 @@ Legend: yes = fully served; partial = some published data or a generic surface e
 - The related insurance and energy payouts are engine-owned comparators; the surface shows their results without merging them into this control.
 - If the engine does not publish a credit amount, the card keeps an honest unavailable state.
 - A dual-path probe needs an engine test hook and a practice snapshot; the UI cannot manufacture two settlement paths.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-04-information-integrity-interaction-validity.md`.
+- **Delivered since the report** (wave run, per the area plan): evidence drawer, release panel + `GET /release`, integrity and run-verify tabs (Boundaries/Records/Money), info workbench, scheduler fairness.
+- **Still open:**
+  - There is no Ecosystem desk: the office tabs (`office-dialog.tsx:53-189`) have no ecosystem entry, so the only surface is the Market desk slice (`market-desk.tsx:731`), which flattens up to twelve facts and renders arrays as "N rows" (`market-depth.tsx:591-637`).
+  - The explicit tool marks the record with a note but stores no receipt id, posting id or amount on it (`advanced-systems.ts:2189-2209`); Night marks it with `status: 'expired'` and the same note (`financial-lifecycle.ts:289-293`). The two paths leave different shapes and no UI explains either.
+  - The Night settlement notice `NOTICE-ECOSYSTEM-SETTLED-<id>` (`financial-lifecycle.ts:281-288`) lands in `state.notices`, which the record projection skips (`records.ts:17-30`); the journal shows tool outcomes (`protocol.ts:1179-1189`), not notices.
+  - The day recap reports only clock, cash, message, alert and deadline deltas (`feedback.ts:76-114`), so a Night credit shows as a bare cash change with no record id.
+  - `ALREADY_SETTLED` falls through `explainCode` to a generic sentence (`language.ts:32-37`); there is no receipt reference, amount or next action.
+  - The settlement desk reconciles elevator tickets (`settlement-desk.tsx:518-568`, `ticket-reconcile.ts:44-65`) but knows nothing about ecosystem credits, so the closest "receipt vs posted" pattern does not cover this control.
+  - No record picker exists: the dialog receives whatever target prefill the desk passes, so a student cannot browse eligible records before choosing one.
+  - No dual-path card compares explicit and Night settlement, and no counters of cash credits or ledger postings exist.
+  - Trust trap: because the marker is invisible, a second settlement attempt reads as an unexplained failure rather than as proof of one payment.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

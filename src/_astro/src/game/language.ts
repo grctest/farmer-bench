@@ -36,6 +36,8 @@ const CODE_TEXT: Record<string, string> = {
   MACHINE_IN_USE: 'That machine is busy on another job.',
   INVALID_SALE: 'The sale fields were not accepted.',
   APPROVAL_REQUIRED: 'A manager or agency approval is still required.',
+  SESSION_NOT_OPEN:
+    'That negotiation is no longer open; reopen it before offering or withdrawing.',
   PRECONDITION_FAILED:
     'A precondition blocked this action. Read the reason, then use the next step.',
   CROP_STAND_BLOCKS_SALE:
@@ -98,6 +100,12 @@ const CODE_TEXT: Record<string, string> = {
     'This application is already on file. Check its status in the Programs desk.',
   PROGRAM_CONFLICT:
     'Another program conflicts with this one. Review the existing contract before switching.',
+  CLAIM_DENIED:
+    'The claim was denied. The reason names the ceiling, the missing document or the event window that refused it.',
+  NO_LOSS_RECORD:
+    'No state-backed loss filing exists for this event yet. File the loss documents before claiming aid.',
+  RECOVERY_CAP_EXCEEDED:
+    'Aid and insurance recovery already exhaust the shared ceiling for this event, field and year.',
   PRACTICE_BEFORE_APPROVAL:
     'The practice was done before approval. Wait for the program decision, then do the practice in the approved window.',
   ACREAGE_SPOT_CHECK_FAILED:
@@ -151,6 +159,14 @@ const CODE_TEXT: Record<string, string> = {
     'That counterparty cannot take this action. Pick a valid neighbour, buyer or organization.',
   INTAKE_CAPACITY_EXCEEDED:
     'The intake is full for today. Wait for the daily reset or split the delivery.',
+  CAPACITY_EXCEEDED:
+    'This needs more owner hours than remain today. Nothing was paid. Try a shorter job or tomorrow.',
+  NO_WORK_EVIDENCE:
+    'Custom-work pay needs a completed harvest work order bound to a machine. Nothing was paid.',
+  NO_OFFER:
+    'No published custom-work offer matches this call. Quote the offers first.',
+  ALREADY_ACCEPTED:
+    'This job was already accepted; the earlier settlement stands.',
   UNKNOWN_LEASE: 'That lease was not found. Check the Land desk for the lease id.',
   ADVICE_EXPIRED:
     'The advice has expired. Refresh the consult before acting on it.',
@@ -160,6 +176,14 @@ const CODE_TEXT: Record<string, string> = {
     'The seeding population is outside the crop band. Adjust the rate or accept the stand risk.',
   SEED_LICENSE_REQUIRED:
     'This seed carries a trait licence. Licence the trait before ordering or plant a non-traited variety.',
+  LICENCE_REQUIRED:
+    'The seed licence is not in place. Order licensed seed for a receipt, then relicense the saved lot.',
+  SEED_MAX_DOCKAGE:
+    'The seed lot is contaminated and settles at maximum dockage.',
+  SEED_DISPOSAL:
+    'The seed lot is fully contaminated. It must be disposed of, not sold.',
+  ALREADY_CONTAINED:
+    'This machine already has a rinsate record for today; nothing was charged twice.',
   LIME_SPREADER_REQUIRED:
     'Lime needs a spreader with a lime kit. Own or equip one, or the order stays proposed.',
   TANK_CAPACITY:
@@ -180,6 +204,10 @@ const CODE_TEXT: Record<string, string> = {
     'The irrigation controller had no power, so the pass did not run. Refuel the generator or restore the grid.',
   FENCE_DOWN:
     'A paddock fence is broken. Repair it before moving animals in or they will not be contained.',
+  WATER_FROZEN:
+    'The paddock water is frozen. Install a trough heater or break the ice before the herd moves in.',
+  PASTURE_REST_REQUIRED:
+    'The paddock has not rested long enough. Let it regrow, then rotate the herd in.',
   IRRIGATION_ASSET_FAILED:
     'A pump or water asset failed, so irrigation is blocked. Repair the asset or queue the work order.',
   INFRASTRUCTURE_FAILED:
@@ -328,6 +356,18 @@ const CODE_TEXT: Record<string, string> = {
   POND_NOT_STOCKED: 'That pond has no fish yet. Stock fingerlings first.',
   FINGERLING_CAP_EXCEEDED: 'The pond cannot hold that many fingerlings.',
   POND_CARE: 'A pond care task is due.',
+  // Flood response
+  NO_FLOOD:
+    'No flood is active or forecast. Sandbagging now costs money; wait for the flood window unless you choose to pay.',
+  UNKNOWN_ASSET: 'That asset id is not a machine, structure or yard asset.',
+  FLOOD_ASSET_DAMAGE:
+    'Floodwater damaged unprotected assets. Protect machines and structures before the next night.',
+  // Nursery
+  TRANSPLANT_NOT_READY: 'That batch is not ready yet. Check the Nursery card.',
+  TRANSPLANT_EXPIRED:
+    'That batch is past its planting window. Raise a new batch.',
+  TRANSPLANT_REQUIRES_NURSERY:
+    'Transplants need a nursery or greenhouse field. Install one first.',
 };
 
 const CODE_PREFIXES: readonly (readonly [string, string])[] = [

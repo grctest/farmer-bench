@@ -128,3 +128,21 @@ Partially supported - the engine already runs a validated canonical system order
 - Determinism and replay identity are engine guarantees; the UI only presents the stamp and the diff.
 - The per-system read/write log for a tick is not currently published as a bounded slice; the engine must expose it before the timeline can show real read/write notes.
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-04-information-integrity-interaction-validity.md`.
+- **Delivered since the report** (wave run, per the area plan): evidence drawer, release panel + `GET /release`, integrity and run-verify tabs (Boundaries/Records/Money), info workbench, scheduler fairness.
+- **Still open:**
+  - The single most valuable engine fact - the field's trafficability plus the tick and stamp that wrote it (`observe.ts:960-964`) - is thrown away by the projection layer and never rendered.
+  - The Field conditions card is a wall of chips with no grouping into "can I work this ground" versus "how is the crop doing"; the trafficable case shows no chip at all, so absence of a warning is indistinguishable from missing data.
+  - `field-desk.tsx:172-180` repeats the same trafficability hint as a separate surface with different wording ("blocked until dry") from the card, so two screens can describe the same field differently.
+  - There is no before/after comparison anywhere, so the player cannot see that an afternoon agronomy pass changed the ground.
+  - Hold reasons live in notices, not on the order. The order's paused status is a raw string (`paused_weather`, `paused_operator`) in generic records, and the notice with the enabling tool is in a different panel.
+  - The forecast/settled distinction is half-told: `field-stand-card.tsx:107-145` renders a forecast band as an estimate, but the engine also publishes the settled values beside it (`observe.ts:966-990`) and the UI never shows both.
+  - The Guided header shows day and phase but no seed and no ruleset, so the player has no replay identity to compare.
+  - The AI cockpit has a decision trace grouped by tool domain (`decision-trace.ts:166-254`), not a tick summary; it answers "what did the model do", not "what did the farm run".
+  - There is no plain-language statement that the ground is updated before the crew is planned; the glossary entry for "trafficable" (`glossary.ts:71-84`) explains the word but not the order.
+  - A system-set failure would reach the player as "The farm hit an internal error." with no "this season cannot be compared" framing.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

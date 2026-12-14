@@ -135,3 +135,21 @@ Legend: yes = the mode exposes the task end to end; partial = something exists b
 - A cold-night degree-hour term may not match the published disease factor; the UI must show the value the engine produces.
 - Energy and water consumption rules and protected-structure damage are engine-side.
 - Beneficial inventory lots and incompatibility codes are engine and catalog facts.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-08-equipment-fleet.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: dealer browser/compare, machine identity page, calibration state, structure detail, loader bay, work-order receipt.
+- **Still open** (this report's own Gaps):
+  - The data is published and then dropped. `observe-views.ts:3099-3119` emits humidity, mode, setpoint, target humidity, degree hours, sticky count, releases, disease factor and the next tool, but `liveMetricsFor` keeps only top-level scalars (`record-context.ts:37-78`) and the record collector does the same (`records.ts:139-155`), so the greenhouse block never renders. - still open
+  - No setpoint editor. The climate action takes `mode`, `setpointC` and `targetHumidityPct` (`greenhouse.ts:89-111`), but the form has no safe ranges, no unit labels beyond the raw key, and no energy or water cost preview. - still open
+  - No night line. The disease factor is computed each night (`greenhouseDiseaseFactorForDay`, `greenhouse.ts:235-242`) and appears nowhere with a cause; the player sees only a generic alert in the inbox. - still open
+  - No scout report. A sticky count is not a pest name, severity, affected plants or recommended beneficial, so the scouting loop has no readable result. - still open
+  - No release validity. Incompatibility is discovered only after submit; a valid-species list with greyed invalid choices and a reason is missing. - still open
+  - The seam and the structure asset are indistinguishable: a field climate record and a greenhouse structure record look like any other record, with no icon, label or grouping. - still open
+  - No fault or cold-night surface. The controller fault and its service action are buried in a status tool; a cold night shows as a weather alert, not as a greenhouse event with an energy cost. - still open
+  - The automation card lists controllers generically (`equipment-desk.tsx:1334-1375`) with no greenhouse link. - still open
+  - No hint or tutorial: `hints.ts:3-32` has no greenhouse entry and `tutorial.ts:70-107` has no greenhouse objective. - still open
+  - The suggestion engine adds only the generic alert fallback "Handle manage_greenhouse" (`suggestions.ts:288-305`), never "Humidity high - vent tonight". - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

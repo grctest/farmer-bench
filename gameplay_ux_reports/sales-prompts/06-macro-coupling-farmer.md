@@ -130,3 +130,20 @@ Legend: **yes** = the mode shows or can do it today; **partial** = reachable but
 - Whether an energy index exists; if not, the energy leg is out of scope and the UI must say so.
 - The live input quote path that applies the adjustment to the supplier price (`input-market.ts:759`).
 - Enterprise economics that turn coupled input costs into margins for the compass.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: in-progress.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`.
+- **Delivered since the report:** market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - No input-market projection exists in `TurnContext.desks` (`observation.ts:605`), so the coupling data never reaches a component; only Manual/AI tool text carries it.
+  - The Shop lists products with no price at all (`shop-dialog.tsx:159`), so the chip has nowhere to attach.
+  - The Market desk "Input prices" card reads the commodity close table filtered by input names (`market-desk.tsx:119`), not the input market, so it cannot show a coupled fertilizer quote.
+  - The energy leg is reported as `0` (`input-market.ts:81`), which is indistinguishable from a real zero move. The prompt's honest-unlinked requirement needs an explicit `energyLinked: false` or a null move.
+  - No why card: the sentence with an example ("moves 0.35% for each 1% corn move") is absent, so beta is only a decimal in tool output.
+  - No margin compass: enterprise margin before/after a commodity move needs an engine economics read that does not exist for anything except flowers.
+  - No link history and no "hide coupling" toggle; neither is stored anywhere.
+  - Nothing attributes a price change after an order; the receipt cannot reproduce the lines because the preview does not carry them.
+  - The big-move caution and "historical tendency, not a rule" are absent from all copy.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

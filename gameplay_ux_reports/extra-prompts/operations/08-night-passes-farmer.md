@@ -121,3 +121,17 @@ Legend: yes = a player-facing surface exists; partial = only raw data or a speci
 - The engine owns the rule kinds, their executors, the night runner and the pass order (`automation.ts`, `scheduler/index.ts`); the UI reports outcomes and never claims an effect.
 - Capital automation behavior is engine authority (`automation-assets.ts`, `automation-effects.ts`); the brief displays what settled.
 - The Night phase boundary belongs to the four-phase clock; the brief is generated from the night run.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-03-observability-operations-spatial.md`.
+- **Delivered since the report** (wave run, per the area plan): notices/domains/capacity/cash-flow/spatial projections, Farm Desk shell, Zone Board with quality, Work Orders desk with coverage receipt, Grid telemetry drawer, Day Clock/sleep dialog, Night desk, spatial evidence card.
+- **Still open:**
+  - No component in `src/_astro/src/components/game/` renders standing rules or their night outcomes. `automation-plan.ts` is a different feature: it summarizes equipment controller records (`automation-plan.ts:39-237`), not `automation.rules`.
+  - `lastAutomationNight` is persisted with `executions` (`automation.ts:53-60,812-824`) but only read by the `get_power_status` tool (`registry/operations.ts:930`). The player never sees it.
+  - Execution reasons are developer text: `already_scheduled`, `no_execution_seam`, `field_missing`, `above_threshold`, `power_unavailable`, `automation_stale`, `asset_executed:<kind>`, `needs_activation: ...` (`automation.ts:540-700`). None is mapped to a player sentence or a capability label.
+  - An advisory outcome and a performed outcome can look identical in the data: both are `applied: false` with a reason, so the UI must derive the capability from the rule kind and executor, not from `applied`.
+  - No pre-night summary exists; "Next day" crosses the night without saying which rules are enabled.
+  - The day recap cannot attribute any line to a rule or a scheduler pass, so the player cannot tell automation from weather or market.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

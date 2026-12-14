@@ -122,3 +122,19 @@ Legend: yes = the mode has a working surface today; partial = reachable but miss
 - Nightly expiry and margin-call notices must reach the Inbox and the deadline list.
 - Standing-based premium and margin gates need structured reasons with an enabling tool.
 - A dry-run preview for the options domain is required before the Decide sheet can promise numbers.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-11-finance-programs-land-and-competitors.md`):
+  - position book
+- **Still open** (this report's own Gaps):
+  - `OptionPositionView` (`protocol.ts:694-704`) carries no expiry, premium total, break-even or cash-to-exercise, so no screen can show the date or the decision honestly. - still open
+  - `PositionBook` prints the raw status string and a per-unit premium with no countdown, value bar, or decide affordance (`market-depth.tsx:716-746`). - still open
+  - `settle_option` has no curated action: the player must find "Settle option" in All farm tools, a tool-name surface the acceptance criteria forbid (`action-catalog.ts:1252-1268`, `tool-index-dialog.tsx:40-46`). - still open
+  - The options domain is excluded from dry-run (`registry.ts:218-230`), so the ActionDialog Review step can only fail for both `open_option` and `settle_option` (`manager.ts:719-731`). - still open
+  - Exercise is decided by the engine from moneyness (`advanced-systems.ts:1194-1205`); the UI never explains that the player is not choosing, which contradicts the prompt's Decide fantasy. - still open
+  - The `option:expiry` deadline is a bare text line with the enabling tool name appended (`finance-desk.tsx:73-81`), not a card with amount at stake and an open link. - still open
+  - No option-specific empty state, no `Records > Options` filters, no `Why this number?` drawer; Records groups raw records by kind (`records-dialog.tsx`). - still open
+  - No AI-cockpit option book: the market desk has no read-only positions timeline and the trace panel is not mounted in the game screen. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

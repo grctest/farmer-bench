@@ -139,3 +139,19 @@ Legend: yes = the mode has a working surface for this requirement; partial = a g
 - Disaster aid eligibility, document requirements, acre caps, shared pools and payment timing are engine/program rules.
 - The Night finance order (insurance billing and settlement, obligations) and bankruptcy outcomes are engine authority.
 - Any value the engine does not publish (for example a forecast of a claim's final indemnity) keeps an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-15-scenario-personas-business.md`): desk KPI chrome; inbox receipt with state hash/NAV/entity refs.
+- **Still open:**
+  - `src/_astro/src/components/game/finance-desk.tsx` has no Solvency header, Coverage board, Claims tray or Incident card; it is a portfolio browser plus separate panels.
+  - No incident surface exists in `src/_astro/src/components/game/`, even though the engine has open/respond/status tools and a typed incident projection with deadline, remaining actions and daily loss.
+  - No claims tray: `PolicyRow.claimStatus` (`finance-plan.ts:57`) is one string, and the wizard (`insurance-claim-wizard.tsx`) files a single claim with no document checklist, notice-window position or estimate-versus-paid marker.
+  - No acreage-report flow. `integrity-desk.tsx` is a generic record-chain desk and never says the report is what makes a claim possible.
+  - No payable wall with horizon sorting, funding source and a Pay verb. The Finance desk lists deadlines and a calendar but has no action per item and no severity pinning.
+  - No aid receivable bucket: `navBreakdown` (`finance-plan.ts:441-474`) groups reported asset/liability fields, but a pending aid payment is not separated from cash anywhere.
+  - No seasonal weather strip with event stages or work windows; `farm-summary.tsx:83-87` shows only today.
+  - The season recap (`season-recap.ts:139-163`) has no premium, indemnity, aid, incident-cost or net-insurance line.
+  - `DeskViews.finance` is `unknown` (`protocol.ts:934`), so the desk reads raw record fields by regex and cannot guarantee a lapse badge, coverage level or subsidy.
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

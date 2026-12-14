@@ -132,3 +132,22 @@ Legend: yes = fully served; partial = some published data or a generic surface e
 - The sharded and inline Night-close paths are engine authority and must remain equivalent; the UI displays their state hashes (`performance.ts:433-474`).
 - Realism zones and grid are engine authority; the UI displays NAV and hashes rather than recomputing them (`run-config.ts:89-93`, `engine/facade.ts`).
 - A standard-versus-realism hash/NAV parity check must be added by validity authority before the card can be truthful; today `rulesetId` is a provenance label (`run-provenance.ts:67`, `:112`) and `catalogSystemOptions` ignores it (`systems.ts:75-118`).
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Not supported** · status `triage` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-04-information-integrity-interaction-validity.md`.
+- **Delivered since the report** (wave run, per the area plan): evidence drawer, release panel + `GET /release`, integrity and run-verify tabs (Boundaries/Records/Money), info workbench, scheduler fairness.
+- **Still open:**
+  - No Realism parity card, and `integrity-plan.ts` has no parity model.
+  - `DeskViews` has no validity slice (`protocol.ts:931-...`); `NightCloseParity`, `PerformanceProfile` and `PerformanceSample` cannot reach the client, and no Elysia route reads them.
+  - The bench artifacts exist on disk - `realism/bench/bench.json` and `realism/baseline/2026-12-01/baseline.perf.json` - but no route or component reads them.
+  - Ruleset parity is not a committed check. `catalogSystemOptions` ignores its ruleset argument (`systems.ts:75-118`), zones and grid are spatial run-config defaults (`run-config.ts:89-93`, `:122-131`), and `rulesetId` is a provenance label every producer writes as `realism_v1` (`run-provenance.ts:67`, `:112`; `results.ts:589`; `sessions/manager.ts:1094`) even though the schema accepts `standard` (`results.ts:232-235`). `NightCloseParity` compares sync against sharded-inline (`performance.ts:433-474`), not two rulesets, and there is no opening/final NAV comparison.
+  - Worker equivalence is measured in-process; the persistent-pool comparison lives in `scripts/bench/parallel-bench.ts` (0/1/2/4/8 workers identical, `:12`, `:259`) and `scripts/bench/year-proof.ts` (`:17-24`), outside the app.
+  - `--profile` computes a p95 `comparison` but its exit code ignores it: `pass` is `labelCoverage.pass && parityView.pass` (`scripts/validity-gates.ts:311`, returned `:319`). A p95 regression prints but does not fail - a trust risk for anyone reading the artifact.
+  - Budgets are script constants: 500 ms realism p95 and x1.25 baseline (`scripts/bench/check-budgets.ts:13`, `:95-98`, `:109-126`), not app data.
+  - The realism baseline has no platform or CPU metadata - only `generatedFrom` and full-year numbers - so profiles are not comparable across machines as the prompt requires.
+  - `bench.json` records `singleMode {cellM, zonesEnabled, gridEnabled, livestockDetail}` but the performance profile does not record which realism domains were active per case, so a constraint-dropped pass cannot be detected or shown.
+  - The AI cockpit cannot show worker mode, state hashes or exercised budget cases (`AIScreen.tsx`, `RunDetail.tsx`); Manual has no realism form; `action-catalog.ts` has no validity action.
+  - No probe or finding surface exists.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

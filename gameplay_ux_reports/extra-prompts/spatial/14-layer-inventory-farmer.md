@@ -4,139 +4,138 @@
 
 ## Verdict
 
-Not supported - the engine allocates, advances, hashes and persists all 18 layer rasters plus 6 quality channels (`layers.ts:27-59`, `:100-133`; `grid-snapshots.ts:71-83`), but no player surface names a layer, shows its value and unit, or labels a checksum as covering them; the field desk flattens only scalar record fields (`field-desk.tsx:98-129`) and the map has no layer control (`farm-board.tsx:118-140`).
+Partially supported - the engine now declares 18 layers and 6 quality channels with units (`layers.ts:40-59`, `:75-94`), the observation publishes a per-name registry with status plus per-field min/mean/max and a labelled checksum (`observation.ts:3810-3830`, `:4024-4061`), and the Field desk's Layers section renders them with a display-only toggle (`grid-telemetry.tsx:672-773`); but the toggle only underlines the row - the SVG map still draws crop fills (`farm-board.tsx:208-216`) - and the snapshot "layers included" detail and the per-guarantee Layer evidence card are absent (`RunDetail.tsx:162-167`; `season-recap.ts:713-727` has a single row).
 
 ## What the prompt asks for
 
 - The Layers drawer lists every declared layer and quality channel before the player acts.
-- Allocation creates a buffer for every declared name, not only moisture.
-- The day's phases update every running-day channel and weight per cell.
-- Changing a non-moisture layer changes the cell checksum, proving it is covered.
-- A snapshot writes and restores every layer and channel byte for byte.
-- The LOD estimate's extra layers are reconciled with the real inventory as a deliberate divergence, not an error.
-- A layer declared but never advanced or read is marked, never quietly shown.
-- The season report has a Layer evidence card with pass, fail or unavailable for allocation, advancement, hashing and persistence.
-- Surfaces: the Farm map's Layers drawer, the field card's layer values, a snapshot's "layers included" detail, the season report card, the Manual grid status read, and the AI job view's layer names, values and checksum.
-- The drawer group is a toolbox: moisture, nutrients, spray and quality channels, each with value, unit and status, and a checksum at the bottom that covers the whole toolbox.
-- Toggling a layer is display-only; the map shows that layer.
-- A change preview names the layers it will touch ("this spray changes the nutrient and spray layers; moisture stays the same").
-- After the change: "Checksum 7d2e… changed. Snapshot restored all 9 layers."
-- Warnings for a declared-but-never-advanced layer; a seed-value layer and a missing layer are both labelled, never shown as zero.
-- Progression: moisture only, then nutrients, then quality channels, snapshot inventory and evidence.
-- Failure: an unavailable layer shows its reason; a restore missing a layer is blocked and keeps the original; an unchanged checksum after a visible edit is a finding; the memory-estimate divergence is explained, not called an error.
-- Crew receipts name which layers changed; automation cannot snapshot a partial inventory without saying so.
-- Accessibility: plain layer names with units, colour paired with numbers, keyboard list/toggle/read, optional cross-fade, "layer" explained on first use, copyable grouped checksum.
+- Each row carries a name, unit, value range, last change and a status: advanced, seed only or unavailable.
+- The six quality channels show their sensitivity weights; channel means are honest about what is persisted.
+- A checksum row is labelled as covering all layers, not just moisture.
+- Toggling a layer is display-only and the map shows that layer.
+- A change preview names the layers an action will touch and those it will not.
+- After commitment: the checksum moves and a snapshot restore report names every restored layer.
+- A seed-value layer, a never-advanced layer and a missing layer are labelled, never shown as zero.
+- The LOD memory estimate's extra arrays are reconciled with the real inventory as a deliberate divergence.
+- A snapshot's "layers included" detail shows a check per layer; the Season report has a Layer evidence card with pass, fail or unavailable for allocation, advancement, hashing, persistence, estimate and live callers.
+- Surfaces: the Farm map's Layers drawer, the field card, the snapshot detail, the Season report card, the Manual grid-status read and the AI job view.
+- Accessibility: plain names with units, colour paired with numbers, keyboard list/toggle/read, optional cross-fade, "layer" taught on first use, a copyable grouped checksum.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Layer and channel inventory | no | no | no | 18 layers and 6 channels are declared (`layers.ts:27-59`); no view projects names or units |
-| Layer value and unit per field | no | partial | partial | `get_grid_status` returns only moisture means (`tools/registry/grid.ts:101-103`); `get_zone_detail` pages cells with a zone id but no layer values (`observability.ts:1328-1369`) |
-| Toggle a layer on the map | no | no | no | `FarmBoard` takes fields, herds and buildings only (`farm-board.tsx:118-140`) |
-| Checksum covering all layers | no | partial | partial | `gridLiveChecksum` hashes every layer, channel and qDay (`grid-tick.ts:253-276`); `get_grid_status` shows it unlabelled (`tools/registry/grid.ts:99-100`) |
-| Snapshot layer inventory | no | no | no | Snapshot records carry every layer (`grid-snapshots.ts:71-83`) but no UI reads a snapshot |
-| LOD estimate explanation | no | partial | partial | `lod.estMB`, cells and ladder are returned (`tools/registry/grid.ts:104-120`); the parity note exists only engine-side (`lod.ts:142-158`) |
-| Seed-only / dead / unavailable status | no | no | no | No dead-layer detection exists in `src/farmbench`; no status model to display |
-| Layer-change preview | no | no | no | The action dialog previews a settlement ticket from tool details (`action-dialog.tsx:146`, `:249-270`) |
-| Layer evidence card | no | no | no | The recap has no spatial section (`season-recap.ts:295-303`) |
+| Layer and channel inventory listed | partial | no | no | The Layers section lists declared names with units (`grid-telemetry.tsx:693-746`) from `SpatialView.layers` (`protocol.ts:3511-3512`), but only inside Farm Office > Fields (`office-dialog.tsx:255`; `field-desk.tsx:1236-1240`) and only once a live grid exists - `spatialView` returns undefined with no fields (`observation.ts:4018`). `get_grid_status` never lists layers (`tools/registry/grid.ts:97-120`). |
+| Value and unit per layer per field | partial | no | no | One row per name with min/mean/max (`grid-telemetry.tsx:725-731`) from `layerRangesFor` using `fieldMean` and `layerExtent` (`observation.ts:3810-3830`; `layers.ts:127-137`, `:301-307`). Manual publishes only moisture means (`tools/registry/grid.ts:101-102`). |
+| Status per layer (advanced / seed only / unavailable) | partial | no | no | `SpatialLayerView.status` is typed `'advanced' \| 'seed only'` only (`protocol.ts:3416-3420`); the drawer prints nothing for advanced and "seed only" otherwise (`grid-telemetry.tsx:732-736`). No unavailable state or reason exists. |
+| Toggle a layer on the map | no | no | no | `shownLayer` is used only for `aria-pressed` and the underline (`grid-telemetry.tsx:297`, `:712-715`); `FarmBoard` takes fields, herds and buildings, no layer (`farm-board.tsx:127-143`), and the map rect is filled by crop (`farm-board.tsx:208-216`). |
+| Checksum labelled as covering all layers | partial | partial | no | Server label: "all 18 named layers + 6 quality channels, plus both tick weights, the six running-day accumulators and the closed cells" (`observation.ts:4032-4037`), rendered at `grid-telemetry.tsx:753-759`. Manual sees `liveChecksum` unlabelled in `get_grid_status` (`tools/registry/grid.ts:100`). The hash itself covers every layer and accumulator (`grid-tick.ts:253-276`). |
+| Compare checksum before/after | no | no | no | No stored previous hash anywhere in `grid-telemetry.tsx`; `shortHash` shows 12 characters with no copy or full value (`lib/format.ts:45-47`). |
+| Change preview names layers touched | no | no | no | Preview lists only top-level `FarmState` keys (`dry-run.ts:38-45`; `manager.ts:793-808`), rendered as "Would change: ..." (`action-dialog.tsx:268-274`). |
+| Snapshot layer inventory detail | no | no | no | Run detail shows a count only (`RunDetail.tsx:162-167`; `protocol.ts:168-171`; `routes/runs.ts:427-436`). `get_grid_status` returns per-layer snapshot rows with delta checksum and dirty chunks (`tools/registry/grid.ts:231-240`) but no client renders them as a check list; the drawer says snapshots need a run store (`grid-telemetry.tsx:775-778`). |
+| LOD estimate divergence explained | partial | partial | no | The drawer prints the counted arrays and "a deliberate divergence, not an error" (`grid-telemetry.tsx:760-763`) from `GRID_ESTIMATE_LAYERS` (`grid-tick.ts:153-154`); the parity numbers in `lodEstimateParityNote` (`lod.ts:142-158`) are never projected - only `estMB` (`tools/registry/grid.ts:109-112`). |
+| Channel means and weights | partial | no | no | Weights show as "w 25%" from `DEFAULT_SENSITIVITIES` (`kernels.ts:313-320`; `observation.ts:4055-4059`); channel means are not persisted - `runningDayQ` is reset at the close (`grid-tick.ts:1048-1053`) and the drawer says so (`grid-telemetry.tsx:536-547`). |
+| Layer evidence card (pass/fail/unavailable) | partial | no | no | The Season recap's Spatial evidence section (`season-recap.tsx:114-121`) has one Layer inventory row - name count, checksum and the estimate sentence - with state "reported", not pass/fail per guarantee (`season-recap.ts:713-727`). |
 
 Legend: yes = fully served; partial = some published data or a generic surface exists; no = no player-facing affordance.
 
 ## Gaps
 
-- No layer surface at all. The field desk reads a record and only keeps string/number/boolean entries, so array-valued layer data is dropped (`field-desk.tsx:98-129`).
-- The map cannot display a layer; it has no drawer, toggle or legend (`farm-board.tsx:118-140`).
-- Only one layer is readable through a tool: moisture, via `moistureMm` and `zoneMoistureMm` (`tools/registry/grid.ts:101-103`); nitrogen, spray, damage, seedbank and the six quality channels have no read path.
-- The checksum is not labelled as covering all layers, so the prompt's "hash all" guarantee is invisible even though the hash includes every layer and accumulator (`grid-tick.ts:253-276`).
-- The LOD divergence is computed but never shown: `GRID_ESTIMATE_LAYERS = LAYER_NAMES.length + QUALITY_CHANNELS.length + 3 + 2` (`grid-tick.ts:153-154`) and `lodEstimateParityNote` returns estimate vs allocation cells/MB (`lod.ts:142-158`), while the UI gets only `estMB` and a ladder (`tools/registry/grid.ts:104-120`).
-- A downgrade notice exists (`GRID_LOD_NOTICE_CODE`, `grid-tick.ts:157`, `:1186-1192`) but notices are skipped from records (`records.ts:17-30`) and no game component renders notices, so the player never sees it.
-- No snapshot detail in the client; snapshots are a count in the run summary (`RunDetail.tsx:153`) and a restore path in the engine (`grid-tick.ts:1489-1531`).
-- No status vocabulary ("advanced", "seed only", "unavailable") and no weights display for the six channels.
-- No glossary entry for "layer" (`glossary.ts:18-428`).
+- **The drawer is not on the map.** The prompt puts the Layers drawer on the Farm map; the only implementation is a Layers block inside the Grid telemetry card on the Farm Office > Fields desk (`field-desk.tsx:1236-1240`), two navigations from the map.
+- **The toggle does nothing visual on the map.** The row highlight is the whole effect (`grid-telemetry.tsx:712-721`); no layer prop reaches the map (`farm-board.tsx:127-143`), so the cross-fade the prompt asks for cannot happen.
+- **No "unavailable" status and no dead-layer detection.** The protocol union has two members (`protocol.ts:3420`) and the status is a static membership test of `DEFAULT_ADVANCED_LAYERS` (`observation.ts:4043-4045`; `layers.ts:103-114`), not this season's actual advancement.
+- **The same raster gets two statuses.** `qWater` is listed as a layer (`channel: false`, "seed only") and `water` as a channel ("advanced"), yet both describe the same raster (`observation.ts:4038-4054`, `:4055-4058`; `protocol.ts:3485-3489`), and the q rasters only advance under the reserved-kernel seam (`grid-tick.ts:935-948`; `run-config.ts:307-309`).
+- **"Advanced" is invisible.** Because the drawer prints nothing for advanced, a player cannot distinguish "advanced" from "status not published" (`grid-telemetry.tsx:732-736`).
+- **The checksum is not auditable.** It is truncated, uncopyable and has no before/after (`grid-telemetry.tsx:753-759`); no clipboard call exists in this component.
+- **The inventory vanishes without a live grid.** All 24 declared names are static engine data, yet `spatialView` returns undefined when no field has a grid entry (`observation.ts:4018`), so a new player sees no inventory at all.
+- **No layer-aware preview.** The action preview can at best say "fields" (`dry-run.ts:38-45`), never "nutrient and spray; moisture unchanged".
+- **No snapshot detail or restore report in the client.** The per-layer rows exist server-side (`tools/registry/grid.ts:231-240`) but are only reachable as raw tool text in the inbox (`inbox-card.tsx:132-144`).
+- **The evidence row stops short of the prompt's card.** Allocation, advancement, hashing, persistence, estimate and live callers are not separate rows (`season-recap.ts:713-727`).
+- **"Last changed" is absent** from every layer row (`grid-telemetry.tsx:725-740`).
 
 ## Proposed UX
 
-- **Layers drawer on the Farm map.** A side sheet, opened from a small stacked-layer glyph on the map header, not a permanent panel. Three collapsible groups: Soil and water (N, P, K, pH, OM, moisture), Growth and stress (compaction, emergence, GDD, spray deposit, weed seedbank, damage) and Quality channels (water, nutrient, thermal, pest, physical, management) with their weights.
-- **Layer row.** Name, unit, current field mean, a small range bar, a status chip ("advanced", "seed only", "unavailable") and "last changed day N". One row is expanded at a time to show min/mean/max and a "show on map" toggle.
-- **Display toggle is local.** Toggling changes the map fill only; a caption says "Display only - this does not change the farm." A second toggle returns to the default crop view.
-- **Checksum footer.** A monospace grouped hash with the explicit label "Covers all 18 layers + 6 channels" and a copy button; beside it a "Compare" action that stores the current hash and shows before/after side by side.
-- **Change preview.** The action dialog adds a "Layers touched" line naming the layers that will change and those that will not ("Nutrient and spray; moisture unchanged"), before the existing settlement ticket (`action-dialog.tsx:249-270`).
-- **Snapshot detail.** In the run summary, a "Grid records" row expands to a per-field, per-layer list with a check for layers included, the delta chunk counts and the archive checksum (`grid-snapshots.ts:204-221`).
-- **LOD note.** In the drawer footer: "The memory estimate counts 29 layers; the saved inventory is the list above." with a link to why.
-- **Layer evidence card** in the season report: allocation, advancement, hashing, persistence, estimate and live callers, each pass / fail / unavailable.
-
-Primary flow: open the map → open Layers → scan the inventory → toggle moisture and then spray → run a spray → read the preview's layer names → confirm → see the checksum tick → snapshot → restore → read the inventory check → open the evidence card.
+- **Move the Layers block into a map drawer.** A stacked-layer glyph in the Farm map header (`farm-board.tsx:156-163` area) opens a right-hand sheet; the Field desk keeps a compact "Layers" summary that deep-links to it. One component, two entry points, so the Field desk does not lose its inventory.
+- **Group and row design.** Three collapsible groups - Soil and water, Growth and stress, Quality channels - mirroring `layerGroups` (`grid-telemetry.tsx:205-250`); each row: name, unit, mean, a min-max band, a status chip ("advanced" / "seed only" / "unavailable · reason") and "last changed day N" once the engine publishes it. One row expands at a time.
+- **The toggle becomes real, or it is renamed.** Preferred: the drawer's selected layer flows to `FarmBoard` as a fill key, with a legend "Showing moisture (mm) · display only - the farm is unchanged", and a "Crop view" reset. Until the map can take it, rename the control "Highlight" so it stops implying a map change.
+- **Checksum footer.** The full grouped hash (`7d2e 91ac …`), a copy button, and "Compare" which pins the current value and shows the delta after the next turn, labelled "covers all layers + channels".
+- **Dead and seed layers get a reason.** "Declared, seed only - this season's tick did not advance it" and "Unavailable on this field - <reason>", never a bare zero.
+- **Snapshot detail in the run view.** The existing Grid records count expands into a per-field, per-layer list: layer name, included check, delta checksum, dirty chunk count, archive checksum (`tools/registry/grid.ts:231-240`).
+- **Layer evidence card.** Rows for allocation (24 of 24 names), advancement, hashing, persistence, estimate versus allocation and live callers, each pass, fail or unavailable, with the estimate row explaining the 29-array count.
+- **Primary flow:** open the map -> Layers glyph -> scan groups -> highlight spray -> run a spray -> read "Layers touched: spray deposit, damage; moisture unchanged" in the preview -> confirm -> checksum ticks -> snapshot -> restore -> per-layer checks -> evidence card.
 
 ## Data and server needs
 
-- Project a layer inventory from `LAYER_NAMES` and `QUALITY_CHANNELS` (`layers.ts:27-59`) with units, ranges and per-field means into `TurnContext` or a new `spatial` desk view (`protocol.ts:1191-1219`).
-- Add a layer read path to `get_grid_status` or `get_zone_detail` (currently moisture only, `tools/registry/grid.ts:101-103`).
-- Publish the `lodEstimateParityNote` result (`lod.ts:142-158`) alongside the existing LOD fields.
-- Add an engine status source for "seed only / never advanced / unavailable" per layer; without it the UI can only say "reported" or "not reported".
-- Expose snapshot delta stats and archive checksums through a route (`gridSnapshotDeltaStats`, `grid-snapshots.ts:210-221`).
-- Publish channel weights from the quality close (`grid-tick.ts:1043-1070`).
-- Add the "layers touched" list to the dispatcher preview payload, derived from the tool's changed sections.
-- Keep layer values in the redacted observation; they are not seeds.
+- Keep `SpatialView.layers` published even when no grid exists - it is static engine metadata (`observation.ts:4018` returns early today).
+- Add `unavailable` (with reason) to `SpatialLayerView.status` (`protocol.ts:3420`) from a per-field, per-season advancement source rather than `DEFAULT_ADVANCED_LAYERS` (`observation.ts:4043-4045`).
+- Publish `lodEstimateParityNote` fields (`lod.ts:142-158`) beside `estimateLayers`/`namedLayers` (`protocol.ts:3521-3523`).
+- Add a "layers touched" list to the preview payload derived from the tool's own changed sections (`dry-run.ts:38-45`; `protocol.ts:4001-4013`).
+- Project snapshot layer rows and the archive checksum into the run detail (`protocol.ts:168-171`; `routes/runs.ts:427-436`).
+- Persist channel means if the drawer is to show them; today they are reset at Night (`grid-tick.ts:1048-1053`).
+- Do not redact layer values - they are aggregates, never seeds.
 
 ## Accessibility
 
-- Layer names are plain words with units; the range bar is backed by a number ("38.2 mm of 120 mm"), so colour is never the only scale.
-- Keyboard: the drawer is a focus-trapped list (`useFocusTrap`, `records-dialog.tsx:16`); arrows move, Enter toggles, Escape returns to the map button.
-- The checksum is copyable in grouped characters and wraps visually while copying whole.
-- Reduced motion switches the map layer instantly with a one-frame highlight (`global.css:215-227`).
-- "Layer" is explained on first use as "one kind of map data" and added to the glossary (`glossary.ts:18`).
+- Every row is a button, so keyboard toggle already works (`grid-telemetry.tsx:710-722`); add roving arrow keys and Escape-to-close for the drawer, reusing the office focus trap (`office-dialog.tsx:563`).
+- The range is text-backed (`mean (min-max)`) so colour is never the only scale (`grid-telemetry.tsx:729-731`); keep that when the band bar is added.
+- Units are always printed; normalise the two spellings - `x label` (`layers.ts:85`) versus `× label` (`grid-telemetry.tsx:198`).
+- Truncated names need a title or wrap; today the button's title is the display-only note, not the layer name (`grid-telemetry.tsx:712-713`).
+- Reduced motion is already global (`global.css:216-232`); the cross-fade must fall back to an instant swap.
+- The checksum needs a full-value, grouped, copyable form; 12 characters plus an ellipsis is not copyable (`lib/format.ts:45-47`).
+- "Layer" is already in the glossary (`glossary.ts:979-985`); link the drawer's heading to it.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student knows a map can hold several kinds of data at once and that a number has a unit.
-- **Likely misconception:** "Moisture is the whole map." The inventory listing all 24 names plus the checksum label corrects it.
-- **First success:** spraying a field and seeing the spray layer's mean and the checksum move together.
-- **Teaching order:** moisture → nutrients → quality channels → checksum → snapshot.
-- **Safe practice:** a practice season; toggles are display-only and a restore is reversible from the original snapshot.
+- **Prerequisites:** a map cell can hold several kinds of data, and a number without a unit is not a value.
+- **Likely misconception:** "Moisture is the whole map." The eleven soil and growth layers plus six channels correct it only if they are visible from the map, not buried in a desk tab.
+- **First success:** highlighting spray and seeing its mean and band beside moisture's - two layers, one field, no action.
+- **Teaching order:** moisture -> nutrients -> spray and stress -> quality channels with weights -> checksum -> snapshot.
+- **Safe practice:** the toggle is explicitly "Display only - this does not change the farm" (`grid-telemetry.tsx:747-752`), and a practice season plus the original snapshot makes a restore reversible.
 
 ## Usability risks
 
-- **A seed-only layer is assumed live** - prevention: a status chip with its reason; recovery: the evidence card links the row.
-- **Trust risk: the checksum is unchanged after a visible edit** - prevention: before/after compared in the drawer and the edit's layers listed; recovery: file a finding.
-- **A snapshot is missing a layer** - prevention: an inventory check before restore; recovery: the restore is blocked and the original kept.
-- **24 rows overwhelm a beginner** - prevention: three groups collapsed by default, search and one expanded row; recovery: the focused layer view.
+- **A seed-only layer is assumed live** - prevention: the status chip with its reason, plus the "advanced" chip so absence means nothing; recovery: the evidence card links the row to its source.
+- **Trust risk: the checksum is unchanged after a visible edit** - prevention: the before/after comparison and the "layers touched" preview; recovery: "File a finding" with the pinned hashes.
+- **A snapshot is missing a layer** - prevention: the snapshot detail's per-layer check; recovery: the restore is blocked and the original kept - the engine already throws before the store is written (`io.ts:124-136`, `:153-158`; `grid-tick.ts:1489-1529`).
+- **24 rows overwhelm a beginner** - prevention: groups collapsed except Soil and water, search, one expanded row; recovery: the crop-view reset.
+- **The same name appears twice with different statuses** - prevention: merge the q layer and channel rows into one row with weight; recovery: a footnote naming the shared raster.
 
 ## Emotional experience and pacing
 
-- **Before:** curiosity about what the map actually holds.
-- **During:** exploring layers and their statuses, with the map answering each toggle.
-- **After:** confidence in the checksum - "everything I can see is covered".
-- **Peak and ending:** the snapshot restoring every layer is the peak; the ending is an inventory the player can audit. Remove the idea that the map is just moisture.
+- **Before:** curiosity - "what is actually in the map?" The glyph on the map, not a hidden tab, is what invites it.
+- **During:** exploring - each toggle should answer on the map immediately, which is exactly what is missing today.
+- **After:** confidence - "the checksum covers everything I can see, and the snapshot restores it".
+- **Peak and ending:** the snapshot restore checking layers off one by one is the peak; the ending is an auditable inventory. Remove the idea that the map is just moisture.
 
 ## Juice and feedback moments
 
-- **Layer toggled** (level 1): the map cross-fades to the new layer; reduced motion: instant swap; sound: none.
-- **Checksum changes** (level 1): the hash settles to the new value with a brief highlight; reduced motion: static; sound: none.
-- **Snapshot restore** (level 2): layer rows check off in order; reduced motion: the completed list appears; sound: a soft click per layer, opt-in.
+- **Layer highlighted** (level 1): the map cross-fades to the layer and the legend updates; reduced motion: instant swap; sound: none.
+- **Checksum ticks** (level 1): the grouped hash settles with a one-frame highlight and the "Compare" delta appears; reduced motion: static; sound: none.
+- **Snapshot restore** (level 2): layer rows check off in sequence with a soft click per layer, opt-in; reduced motion: the completed list appears at once.
 
 ## Open questions
 
-- Which layers matter most to students, and should the drawer open on that one?
-- Should channel weights be visible in the Guided Farm or only in evidence?
-- Is a checksum useful to a student, or is it operator-only trust furniture?
+- Which layer do students reach for first - and should the drawer open on it rather than on moisture?
+- Is a checksum meaningful to a student, or is it operator trust furniture that should live only in evidence?
+- Should channel weights be visible in Guided Farm, or does "w 25%" read as a yield multiplier the player can tune?
 
 ## Acceptance criteria
 
 - [ ] A student can complete the core task without reading JSON or a tool name.
 - [ ] Every expensive or irreversible action has a preview and a confirmation.
 - [ ] The result is visible in the journal/inbox and inspectable.
-- [ ] The drawer lists every declared layer and quality channel with a value, unit and status.
-- [ ] Every declared name is allocated, and none is silently missing.
-- [ ] Changing a non-moisture layer changes the checksum shown in the drawer.
-- [ ] A snapshot round-trip restores every layer and channel, with a visible per-layer check.
-- [ ] A seed-only or unavailable layer is labelled, never shown as zero.
-- [ ] The LOD estimate's extra layers are explained in one sentence.
-- [ ] Evidence rows are pass, fail or unavailable.
+- [ ] The Layers drawer opens from the Farm map and lists every declared layer and quality channel with a value, unit and status.
+- [ ] Toggling a layer changes the map fill (or the control is honestly renamed "Highlight").
+- [ ] Changing a non-moisture layer changes the drawer's checksum and the preview names the touched layers.
+- [ ] A snapshot round-trip shows a per-layer check and a restore report.
+- [ ] A seed-only, never-advanced or unavailable layer is labelled with a reason, never as zero.
+- [ ] The LOD estimate's extra arrays are explained in one sentence with the parity numbers.
+- [ ] Evidence rows are pass, fail or unavailable - one row per guarantee.
 
 ## Core dependencies (out of scope)
 
-- Layer names, quality channels, allocation and hashing are engine-owned (`layers.ts`, `grid-tick.ts:1043-1070`).
-- Snapshot persistence of layers is engine-owned (`grid-snapshots.ts`).
-- A per-layer status model ("seed only", "never advanced") must come from the engine; the UI only displays it.
-- The UI displays the inventory; it never allocates layers itself.
+- Layer names, units, quality channels, allocation, advancement and hashing are engine-owned (`layers.ts:40-94`; `grid-tick.ts:253-276`, `:935-948`).
+- Per-field, per-season layer status requires an engine source; the UI can only display it (`observation.ts:4043-4045`).
+- Snapshot persistence and restore verification are engine-owned (`io.ts:83-122`; `grid-tick.ts:1465-1529`).
+- Channel means must be persisted by the Night close before any UI can show them (`grid-tick.ts:1048-1053`).
+- The map's per-cell raster rendering is a frontend concern, but the layer source data is engine-owned; the UI never allocates layers itself.

@@ -136,3 +136,20 @@ Legend: yes = the mode has a working surface today; partial = reachable but miss
 - Breakout and predation outcomes need engine state and a recovery path (`predation.ts:88-120`).
 - Storm damage and NAV pricing come from one authority (`scoring-nav-helpers.ts:35-48`).
 - The 140-day clock and inspection risk are engine rules (`infrastructure-service.ts:57-58`).
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-09-automation-infrastructure-energy.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: power & backup card, automation asset cards, nightly log, infrastructure watch, energy site card, rule-bound state.
+- **Still open** (this report's own Gaps):
+  - There is no fence surface: the Water & Energy tab never lists fence assets because the Drainage card's kind filter excludes them (`water-desk.tsx:369-373`) and the record list only matches record kinds, while assets project as kind `asset` (`records.ts:78-83`). - still open
+  - Two fences disagree: the paddock `fenceOk` flag (`housing.ts:128-131`) is repaired by a housing tool for a flat cost (`housing.ts:550-615`), while the infrastructure `fence` asset (`infrastructure-assets.ts:161-178`) drives theft exposure (`farm-security.ts:76-78`). A student repairing one sees no change in the other. - still open
+  - No theft receipt explains the loss: `theftNight` multiplies by `theftDeterrenceFactor` (`transfers-night.ts:205-216`) but posts a bare memo, so the fence's contribution is invisible. - still open
+  - `securityStatusView` already returns `theftDeterrenceFactor`, `theftExposureFactor` and `failedPerimeterAssetIds` (`farm-security.ts:504-557`), but nothing in the dashboard calls `get_security_status`. - still open
+  - No pasture assignment sheet, shed/rotate flow or herd-to-pasture control exists in `src/_astro` (grep for `paddock` finds only field desk filters). - still open
+  - No fence deadline, no low-condition warning, and no storm warning tied to boundary assets. - still open
+  - No `Fix fence` link from any refusal to a repair; the refusal text lives only in the tool result. - still open
+  - `explainCode` has no `FENCE_DOWN`, `INSUFFICIENT_FUNDS` gap copy, or `INFRASTRUCTURE_FAILED_FENCE` entry (`language.ts:3-30`), and `GLOSSARY` has no `fence`, `pasture`, `deterrence` or `theft exposure` term (`glossary.ts:18-430`). - still open
+  - Empty states do not teach containment: the Water desk has no fence section at all (`water-desk.tsx:1143-1214`). - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

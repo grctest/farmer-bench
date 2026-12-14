@@ -127,3 +127,19 @@ Legend: yes = a dedicated player-facing surface; partial = reachable through a g
 - Whether herbicide-resistance state is persisted is engine-dependent; the UI may frame the strategy but must not claim a resistance change the simulation does not record.
 - Working width, tractor requirement and operations come from the catalog; the missing weeder capacity figure is a catalog entry.
 - Repair quotes, downtime and auction economics are engine numbers.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · open (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-08-equipment-fleet.md`):
+  - dealer browser/compare
+- **Still open** (this report's own Gaps):
+  - **The long game is invisible.** The seedbank drives the stage (`observe-views.ts:2943-2970`) but the player never sees a trend, so "starving the seedbank" is a hidden mechanic; only the current band is shown. - still open
+  - **The clean-field refusal cannot fire.** `pressure === 0` (`field-ops-plan.ts:142`) is impossible with the published bands (`observe-views.ts:2957-2959`); a clean field is never told to save the pass. - still open
+  - **Refusal copy is imprecise and misattributed.** The non-row sentence names the row hoe in both rows (`field-ops-plan.ts:140-141`) and the late sentence names the hoe for the weeder (`146-148`); the prompt's "solid-seeded" wording and "mow or spray first" next step are missing. - still open
+  - **No crop stage or canopy in the planner.** The engine feeds `cropStage` into the timing outcome (`observe-views.ts:2952-2955`; `crop-operations.ts:1669-1680`) but the row shows none of it. - still open
+  - **Operator skill is a hidden input.** The engine reads the operator's skill (`crop-operations.ts:1672-1676`) yet the planner shows only a percentage with no skill chip or picker. - still open
+  - **No hours or cost estimate.** The weeder's catalog `acres_per_hour` is null (`equipment.json:663-688`), so the row cannot show what a pass costs in time. - still open
+  - **No after-pass evidence.** Weed removal and any booked injury are engine effects; the row does not report "weeds removed" or "injury booked". - still open
+  - **No margin comparison.** The wide weeder and the cheaper row hoe (`equipment.json:690-714`) are never compared, even though the choice is the strategy. - _likely addressed - verify_ (wave: "dealer browser/compare")
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

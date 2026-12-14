@@ -130,3 +130,20 @@ Legend: yes = fully served; partial = some published data or a generic surface e
 - The TTL, bump cap and hold limits are engine constants; the UI shows them but never invents its own.
 - If a record's age is not published, the lifecycle card keeps an honest unavailable state.
 - A persisted boundary diff needs snapshot access around the rollover, which the dashboard does not have as a diff route today.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-04-information-integrity-interaction-validity.md`.
+- **Delivered since the report** (wave run, per the area plan): evidence drawer, release panel + `GET /release`, integrity and run-verify tabs (Boundaries/Records/Money), info workbench, scheduler fairness.
+- **Still open:**
+  - The Year boundary panel is a generic recursive dump: `carryoverRows` flattens the record into at most 40 path-labelled rows (`carryover-plan.ts:34`, `:161-172`) and groups them only as money/count/state/other (`:174-186`). An order's TTL, hold and bump become separate lines with no shared card.
+  - `carryoverObservation` returns `yearIndex`, `day` and the per-order numbers (`observe.ts:3160-3165`) but never fills `lifecycleAges`, so the interface promises a lifecycle view the projection cannot show (`:3069-3077`).
+  - The basis is invisible even though the engine is explicit: `pausedDays` computes with `absoluteRunDay` across years (`carry-over.ts:376-395`) and `overdueDays` likewise (`:557`); the UI never says so.
+  - Caps are published constants - `MACHINE_HOLD_DAYS = 5`, `AUTO_CANCEL_PAUSED_DAYS = 21`, `OVERDUE_BUMP_CAP = 7`, `OVERDUE_AUTO_CANCEL_DAYS = 21` (`carry-over.ts:93-123`) - but the panel shows the numbers without the comparison that would make "capped" meaningful.
+  - The day counter is split: `FarmSummary` shows absolute day and year (`farm-summary.tsx:57`), `SeasonJourney` shows calendar month/day (`season-journey.tsx:35-38`), and the HUD shows `day` and `phase` from the session (`GameScreen.tsx:761`). No single place pairs "Day 363" with "crop year 1, day 363".
+  - Work orders reach the player only as generic records and bound orders in the equipment desk; there is no Work Orders desk, no pause/hold button and no resume-decision card.
+  - The "Opening change" table compares `desks.finance` closing values to live finance values (`finance-desk.tsx:259-272`) - it is a money delta, not a boundary diff of work-order or lifecycle state.
+  - No verdict field (carried / reset / capped) exists in the projection, and no export exists.
+  - Trust trap: a flattened row like "Paused days: 18" cannot be told apart from a crop-year-keyed count that silently reset.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

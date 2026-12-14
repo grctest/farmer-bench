@@ -133,3 +133,19 @@ Legend: yes = the surface exists and is named; partial = the capability exists o
 - Shelf-life spoilage share, labour rate and the expiry block are engine rules.
 - Grade preservation from source stems is engine truth.
 - Finished-good market price and buyer availability come from the market systems.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: in-progress.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`.
+- **Delivered since the report:** market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - The batch wizard is generic: it chooses the first action matching `process|batch|packag|...` (`processing-batch-wizard.tsx:36-41`) and never shows a bouquet or wreath recipe, its yield, labour or price band.
+  - Shelf life is a fact only when the record already has it; a freshly made lot has no countdown, no amber warning at two days and no hard block message.
+  - Inherited grade is invisible: a bouquet made from cull stems looks like any finished lot until its price disappoints.
+  - The cooler gate (`market-channels.ts:763-773`) names `hold_flowers`, but the action catalog has no such verb, so the player is told to use something they cannot find.
+  - Expired lots can only be disposed of through a raw tool; no card explains the disposal charge.
+  - `postharvest` is an untyped `unknown` slice (`protocol.ts:956-960`), so graded lots, shelf life and spoiled flags never reach a typed component.
+  - `suggestions.ts:97-341` never suggests finishing stems, selling before expiry or disposing a spoiled lot.
+  - The AI cockpit has no notion of waste: it cannot say how many finished lots expired.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

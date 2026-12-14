@@ -198,6 +198,9 @@ describe('EvidenceCard', () => {
     expect(text).toContain('Catalog provenance');
     expect(text).toContain('advisory evidence, not a gate');
     expect(text).toContain(register.provenanceHash);
+    expect(text).toContain('Current register hash');
+    expect(text).toContain('it is not a hash the run recorded');
+    expect(text).toContain('Run-scoped tag split');
     expect(text).toContain('Sourced 1');
     expect(text).toContain('Decision 1');
     expect(text).toContain('Provisional 1');
@@ -209,6 +212,54 @@ describe('EvidenceCard', () => {
     expect(text).toContain('sourced-constant');
     expect(text).toContain('decision-constant');
     expect(text).toContain('accept until 2027-12-31');
+    expect(text).toContain('Test id: weather-band');
+    expect(text).toContain('No retrieval evidence recorded');
+  });
+
+  test('marks retrieval-backed constants', () => {
+    const text = textOf(
+      createElement(EvidenceCard, {
+        report: report({
+          catalogProvenance: {
+            ...register,
+            retrievalBacked: ['sourced-constant'],
+          },
+        }),
+      }),
+    );
+    expect(text).toContain('Retrieval evidence recorded');
+    expect(text).toContain('No retrieval evidence recorded');
+  });
+
+  test('filters to the attention rows first when a constant is untagged', () => {
+    const text = textOf(
+      createElement(EvidenceCard, {
+        report: report({
+          catalogProvenance: {
+            ...register,
+            counts: { ...register.counts, untagged: 1 },
+            constants: [
+              ...register.constants,
+              {
+                id: 'untagged-constant',
+                tag: 'untagged',
+                domain: null,
+                unit: null,
+                value: null,
+                registerEntry: null,
+                testId: null,
+                decision: null,
+                decisionExpiresOn: null,
+              },
+            ],
+          },
+        }),
+      }),
+    );
+    expect(text).toContain('Needs attention only');
+    expect(text).toContain('Showing 2 of 4 - 2 hidden');
+    expect(text).toContain('untagged-constant');
+    expect(text).not.toContain('decision-constant');
   });
 
   test('names an untagged constant instead of giving it a default tag', () => {

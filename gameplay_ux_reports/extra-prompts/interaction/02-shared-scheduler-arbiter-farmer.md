@@ -132,3 +132,19 @@ Legend: **yes** = the surface carries the requirement; **partial** = a fragment 
 - Per-enterprise attribution of work orders must be carried in engine state for the queue and fairness readout.
 - Real dispatch and settlement counts are engine values; the UI shows them verbatim and marks projections as estimates.
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-04-information-integrity-interaction-validity.md`.
+- **Delivered since the report** (wave run, per the area plan): evidence drawer, release panel + `GET /release`, integrity and run-verify tabs (Boundaries/Records/Money), info workbench, scheduler fairness.
+- **Still open:**
+  - Enterprise attribution is observed (`observe-views.ts:4208-4210`) but never surfaced. The Guided farm has no enterprise tag, badge or lane, so "who is waiting" is invisible.
+  - There is no Work queue board. The only queue-like UI is the machine dossier's per-machine list (`machine-dossier.ts:471-560`), which is sorted differently from the dispatcher (priority then due day, not fair-share) and cannot show cross-enterprise fairness.
+  - Age is not published. `WorkOrderObservation` carries priority, dueDay, status and progress, but not `createdTick`, so `queueWaitTicks` and the 40-tick starvation rule (`work-orders.ts:1648-1710`) cannot be explained to the player.
+  - Preemption is recorded in engine state (`work-orders.ts:1636-1645`) but not in any view: no displaced-order entry, no preserved age, no resume action in context.
+  - The plan tray is a one-shot batch (`plan-tray.tsx:35-122`), so the prompt's "plan to queue" has no representation; the whole-farm plan tools (`farm-plan.ts:22-105`) are not wired to the dashboard.
+  - No dispatch ticker and no fairness verdict exist; `capacity` in the observation only counts active/queued/paused (`observe-views.ts:4667-4675`).
+  - Priority controls live in Manual's tool browser as `reorder_work_order` (`scheduler.ts:534`), with no row-level control and no "what moves" preview.
+  - The AI cockpit's log stream has no structured order events, so it cannot say which order was preempted for which.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

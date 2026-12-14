@@ -126,3 +126,18 @@ Legend: yes = the mode supports it today; partial = a raw readout or one leg exi
 - Work-order binding and machine state come from the machinery/work-order system (`machinery.ts:1523-1528`).
 - Gain/loss accounting and the machinery NAV bucket come from the finance/scoring engines.
 - Auction versus direct channel pricing depends on the market engine (`machinery-auction.ts:30-140`).
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: in-progress.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`.
+- **Delivered since the report:** market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - No sell sheet: `sell_machine` returns `proceedsCents`, `grossCents`, `commissionCents`, `transportCents`, `bookValueCents`, `fullConditionValueCents`, `conditionAppliedCents`, `ageYears`, `gainCents` and `lossCents` (`machinery.ts:1592-1607`), but the dialog shows only the outcome headline and code; the details expander in the journal prints raw keys (`journal-panel.tsx:203-225`).
+  - The binding block is a dead end: `MACHINE_IN_USE` carries only `machineId` (`machinery.ts:1523-1528`), so `OutcomeBanner` offers no enabling action (`outcome-banner.tsx:91-98`, `221-231`), and the auction check warning has no `Finish the job` or `Reassign` control (`equipment-desk.tsx:1296-1300`).
+  - Condition is not scaled visibly: the dossier shows resale and book side by side (`equipment-desk.tsx:542-553`) without the condition factor that produced the resale, so the player cannot see "condition costs you $X".
+  - Repair economics are absent: the repair quote has cost and downtime (`equipment-desk.tsx:554-570`) but no condition gain, no resale before/after and no recommendation; `machinePlan` only warns "Condition is already high" (`machine-plan.ts:91-98`).
+  - Thresholds disagree between surfaces: the gauge turns amber below 70 and red below 40 (`equipment-desk.tsx:112-114`), while the care plan warns below 60 and calls it critical below 30 (`machine-plan.ts:56-62`, `79-81`), so one screen says fair while another says critical.
+  - The asset-sale slice is not readable: `assetSales.machines` publishes `quoteCents` and `bookCents` per machine (`observe-views.ts:1443-1455`), but the Market desk renders it as an engine slice count (`market-desk.tsx:729`, `market-depth.tsx:594-611`).
+  - No net-worth linkage: the sale's effect is only a cash change; the machinery bucket in the NAV panel is a merged label list with no per-machine detail (`finance-desk.tsx:773-811`, `finance-plan.ts:441-477`).
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

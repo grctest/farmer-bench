@@ -13,6 +13,8 @@ import {
   counterQuoteForRound,
   createNegotiationSession,
   expireNegotiationSession,
+  negotiatedSaleBand,
+  negotiatedSalePriceWithinBand,
   negotiationAgreedPriceCents,
   openingCounterQuoteCents,
   seededReservationPriceCents,
@@ -81,6 +83,27 @@ describe('multi-round negotiation', () => {
     expect(session.reservationPriceCents).toBe(friendly);
     expect(session.expiresDay).toBe(13);
     expect(session.status).toBe('open');
+  });
+
+  test('the settlement band is published around the engine mark', () => {
+    expect(negotiatedSaleBand(10_000)).toEqual({
+      minCents: 5_000,
+      maxCents: 20_000,
+      minMultiple: 0.5,
+      maxMultiple: 2,
+    });
+    expect(negotiatedSaleBand(0)).toBeNull();
+    expect(negotiatedSaleBand(Number.NaN)).toBeNull();
+    const band = negotiatedSaleBand(10_000);
+    if (band === null) throw new TypeError('missing band');
+    expect(negotiatedSalePriceWithinBand(10_000, band.minCents)).toBe(true);
+    expect(negotiatedSalePriceWithinBand(10_000, band.maxCents)).toBe(true);
+    expect(negotiatedSalePriceWithinBand(10_000, band.minCents - 1)).toBe(
+      false,
+    );
+    expect(negotiatedSalePriceWithinBand(10_000, band.maxCents + 1)).toBe(
+      false,
+    );
   });
 
   test('offers counter, accept at the hidden reservation and then refuse', async () => {
@@ -213,7 +236,19 @@ describe('multi-round negotiation', () => {
     const encoded = JSON.stringify(result.data);
     expect(encoded).not.toContain('reservationPriceCents');
     expect(result.data).toMatchObject({
-      sessions: [expect.objectContaining({ id: 'N-TOOL', status: 'open' })],
+      sessions: [
+        expect.objectContaining({
+          id: 'N-TOOL',
+          status: 'open',
+          markCents: 10_000,
+          acceptedBand: {
+            minCents: 5_000,
+            maxCents: 20_000,
+            minMultiple: 0.5,
+            maxMultiple: 2,
+          },
+        }),
+      ],
     });
   });
 });

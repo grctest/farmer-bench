@@ -124,3 +124,20 @@ Legend: yes = a dedicated, legible path in that mode; partial = the desk or raw 
 - Basis formation, NPC seeded economics and arena advancement are core/runner-owned (`runner/competitors.ts`, `engine/competitor-arena.ts`); the UI reads what the arena publishes.
 - A broker-capacity model does not exist; adding one is a core market design change, not a dashboard fix.
 - Official-board versus neighbour reporting is a scoring-server concern; the UI cannot opt a neighbour into the board.
+
+## Progress (2026-12-13)
+
+
+- **Ledger:** Needs core work · core-deferred (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-11-finance-programs-land-and-competitors.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: certification/program matching, capacity ownership split, lien release card, typed readouts, position book, lender/tax cards.
+- **Still open** (this report's own Gaps):
+  - Basis is a sale term, not a market line: it is derived per offer from buyer standing and channel premium (`logistics.ts:354-400`) and never persisted, so `Basis panel` is structurally empty and no basis history or supply marker can exist. - _core-blocked_ (partial plan: Needs core work - livestock certification mapping and NPC market design)
+  - The only model where NPC acreage moves basis is `clearSharedMarket` (`runner/competitors.ts:178-207`); it is invoked inside `get_competitors`/`get_shared_market` (`advanced-systems.ts:2817-2857`) and its `localBasisCents`, `totalNpcSupplyBu` and `farmSharePct` are never projected to the dashboard. - _core-blocked_ (partial plan: Needs core work - livestock certification mapping and NPC market design)
+  - Broker capacity has no backing model; the shared elevator arena is the only contested capacity, and the player's own reservation is dropped from the typed elevator slot (`protocol.ts:733-742` versus `observe-views.ts:1509-1519`). - _core-blocked_ (partial plan: Needs core work - livestock certification mapping and NPC market design)
+  - Orchard exists twice in the same Neighbours desk with different facts: a neighbour record (45 ac, pumpkin, `neighbours.json:17-28`) and a competitor record (180 ac, pumpkin/corn_early, `competitors.json:18-30`), and the relative table shows neither acreage nor enterprise. - _core-blocked_ (partial plan: Needs core work - livestock certification mapping and NPC market design)
+  - The relative NAV table includes the arena container as a pseudo-competitor (`sharedMarketId` is accepted as an id by `records.ts:96-110`) and repeats the same unofficial note on every row instead of adding information. - _core-blocked_ (partial plan: Needs core work - livestock certification mapping and NPC market design)
+  - No stale-basis protection: the guided preview is a frontend estimate and the engine re-quotes at settlement, with no version stamp or confirmation step (`sale-estimate.ts:12-43`). - _core-blocked_ (partial plan: Needs core work - livestock certification mapping and NPC market design)
+  - No fairness or determinism copy anywhere, though both are design-critical for a benchmark. - _core-blocked_ (partial plan: Needs core work - livestock certification mapping and NPC market design)
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.
+- **Human decision:** the report's own Verdict is Needs core work and the ledger agrees (core-deferred); NPC market design is parked. Re-run only after the market-design decision.

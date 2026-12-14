@@ -727,6 +727,7 @@
     "marketCrop",
     "marketPrice",
     "matchingWithdrawalActive",
+    "measureLiveToolBoundary",
     "membershipShareCents",
     "mentionsWorkId",
     "mergeRunProvenance",
@@ -1110,5 +1111,5 @@
     "writeSeasonReport",
     "yieldPotential"
   ],
-  "fingerprint": "9b5343f7f3872dd4edcc8b985aabf08ed82fed45571eb4bc57650000d5de2b94"
+  "fingerprint": "1e4703339c1bbfd62645f7b2098b3c952c08b23a068474be0c593e70f96883fe"
 }

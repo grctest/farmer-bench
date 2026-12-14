@@ -136,3 +136,19 @@ Legend: yes = the mode has a working surface for this; partial = raw data or a g
 - The sleep and clock advancement logic lives in the runner; the UI displays the decision.
 - Whether the quiet-day hint is suppressed is engine logic; the UI must not compute its own quiet state.
 - If the wake helper is never consulted by a sleep path, that is an engine wiring fix, not a UI toggle.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-03-observability-operations-spatial.md`.
+- **Delivered since the report** (wave run, per the area plan): notices/domains/capacity/cash-flow/spatial projections, Farm Desk shell, Zone Board with quality, Work Orders desk with coverage receipt, Grid telemetry drawer, Day Clock/sleep dialog, Night desk, spatial evidence card.
+- **Still open:**
+  - `src/_astro/src/islands/GameScreen.tsx:587-596` advances directly through `/advance`, so the Guided player never chooses a day count or an interrupt mode; `manager.ts:688-694` builds `end_phase` with empty args.
+  - `src/_astro/src/game/action-catalog.ts:936-948` defines the advance chores with no `extraInputs`, so `wake_in_days` and `interrupt` never appear as labelled inputs; only the raw JSON editor exposes them (`action-dialog.tsx:207-220`).
+  - Nothing in `src/_astro/src` reads the runner's sleep outcome (`wakeReason`, `simulatedDays`, `quietDay`, `clampedToDays`) - a grep for `wake`, `sleep` and `quietDay` finds no consumer.
+  - `quiet_day_hint` is emitted only in the `end_phase` tool result at morning (`clock.ts:99-107`), not in `TurnContext`; the Hud and briefing cannot show it without parsing an old result.
+  - The wake card cannot name the alert in player language: `wakeReason.alertIds` are raw zone ids (`phase-advance.ts:372-379`), and the alert detail is only in the flat merged list.
+  - Warn-level alerts never interrupt (correct) but nothing tells the player they waited: the "2 warnings waited for you" line does not exist.
+  - There is no interrupted-sleep history beyond the generic journal entry; the season recap has no interrupted vs uninterrupted comparison.
+  - Guided Farm has no practice entry (`PlayScreen.tsx:136`, `400` are the only practice toggle), so a seeded critical wake cannot be rehearsed safely in Guided.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

@@ -133,3 +133,20 @@ Legend: yes = directly supported by a player-facing surface; partial = the data 
 - Receivable creation and Night collection, buyer-default markers and standing restoration are engine state.
 - Report-day market steps and plan evaluation are engine processes; forecasts are records, not price inputs.
 - Any value the engine does not publish (for example an option's future value) keeps an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-15-scenario-personas-business.md`): desk KPI chrome; inbox receipt with state hash/NAV/entity refs.
+- **Still open:**
+  - No offer board. A student cannot see the engine's forward, deferred-pay, HTA, basis or minimum-price offers with their price, floor, fee band, delivery slot and capacity before choosing a `contract_id` in a text field (`action-catalog.ts:550-556`).
+  - No contract book row that separates futures price, basis and fees, or shows units committed versus held. Market records render generic scalar fields (`market-desk.tsx:797-826`) and the settlement preview only estimates quantity times price (`:811-826`).
+  - No option chain: only already-open positions are listed (`market-depth.tsx:713-754`); a player cannot compare catalog strikes and premiums before opening one.
+  - No plan sheet with revision history. Forecasts are listed with a per-row error (`market-depth.tsx:490-530`) but calibration (MAE, RMSE, bias) stays in the engine (`marketing-plan.ts:437-465`).
+  - No collections tray: receivables due, buyer-default haircuts and appeal status are reduced to string markers (`market-depth.tsx:531-553`).
+  - Margin is shown per position but not as a Book total, and there is no margin-call deadline line even though the engine carries one (`markets.ts:100-126` and `market-system.ts:1380-1394`).
+  - No worst-case line or "what this hedge protects" sentence tying a position to a physical lot; `PositionBook` shows entry, mark, unrealized and margin only.
+  - No shortfall risk on a contract row before the delivery slot, and no buy-back cost.
+  - No guided verb for HTA pricing, cancellation or force majeure; only sign and roll are covered.
+  - No report-day before/after summary and no season reconciliation of the marketing book.
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

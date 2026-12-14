@@ -1,5 +1,6 @@
 import type { EntityRecordView } from '@/api/types.ts';
 import { money, titleCase } from '@/lib/format';
+import { asRecord } from './format';
 import type { PlanLine } from './season-plan';
 import type { GameActionView } from './types';
 
@@ -116,6 +117,101 @@ function deadlineDays(
   if (!DEADLINE.test(key) && !NOTICE_DEADLINE.test(key)) return undefined;
   if (currentDay === undefined) return undefined;
   return value - currentDay;
+}
+
+export interface LeaseNegotiationRow {
+  readonly id: string;
+  readonly status: string;
+  readonly counterpartyId: string;
+  readonly counterpartyKind?: string;
+  readonly subjectId?: string;
+  readonly rounds: number;
+  readonly maxRounds?: number;
+  readonly latestOfferCents?: number;
+  readonly latestBy?: string;
+  readonly agreedPriceCents?: number;
+  readonly expiresDay?: number;
+  readonly markCents?: number;
+  readonly bandMinCents?: number;
+  readonly bandMaxCents?: number;
+  readonly tradeBlockCode?: string;
+  readonly enablingTool?: string;
+  readonly canOffer: boolean;
+  readonly canSettle: boolean;
+  readonly canReopen: boolean;
+}
+
+const REOPENABLE = new Set(['expired', 'refused', 'withdrawn']);
+
+function str(value: unknown): string | undefined {
+  return typeof value === 'string' && value.length > 0 ? value : undefined;
+}
+
+/**
+ * Lease negotiation sessions from the shared negotiation desk view. Only
+ * sessions whose subject is a lease are kept, optionally narrowed to one lease
+ * id. Every value is published by the session; nothing is estimated.
+ */
+export function leaseNegotiations(
+  sessions: readonly unknown[],
+  leaseId?: string,
+): LeaseNegotiationRow[] {
+  const rows: LeaseNegotiationRow[] = [];
+  for (const raw of sessions) {
+    const session = asRecord(raw);
+    if (session['subjectKind'] !== 'lease') continue;
+    const id = str(session['id']);
+    const counterpartyId = str(session['counterpartyId']);
+    if (id === undefined || counterpartyId === undefined) continue;
+    const subjectId = str(session['subjectId']);
+    if (leaseId !== undefined && subjectId !== leaseId) continue;
+    const status = str(session['status']) ?? 'unknown';
+    const offers = Array.isArray(session['offers'])
+      ? session['offers']
+          .map(asRecord)
+          .filter((offer) => typeof offer['priceCents'] === 'number')
+      : [];
+    const latest = offers.at(-1);
+    const rounds = offers.reduce(
+      (max, offer) =>
+        Math.max(max, typeof offer['round'] === 'number' ? offer['round'] : 0),
+      0,
+    );
+    const agreed = session['agreedPriceCents'];
+    const expiresDay = session['expiresDay'];
+    const maxRounds = session['maxRounds'];
+    const markCents = session['markCents'];
+    const bandMinCents = session['bandMinCents'];
+    const bandMaxCents = session['bandMaxCents'];
+    const tradeBlockCode = str(asRecord(session['tradeBlock'])['code']);
+    const latestBy = str(latest?.['by']);
+    const counterpartyKind = str(session['counterpartyKind']);
+    const enablingTool = str(session['enablingTool']);
+    rows.push({
+      id,
+      status,
+      counterpartyId,
+      ...(counterpartyKind === undefined ? {} : { counterpartyKind }),
+      ...(subjectId === undefined ? {} : { subjectId }),
+      rounds,
+      ...(typeof maxRounds === 'number' ? { maxRounds } : {}),
+      ...(latest === undefined
+        ? {}
+        : { latestOfferCents: latest['priceCents'] as number }),
+      ...(latestBy === undefined ? {} : { latestBy }),
+      ...(typeof agreed === 'number' ? { agreedPriceCents: agreed } : {}),
+      ...(typeof expiresDay === 'number' ? { expiresDay } : {}),
+      ...(typeof markCents === 'number' ? { markCents } : {}),
+      ...(typeof bandMinCents === 'number' ? { bandMinCents } : {}),
+      ...(typeof bandMaxCents === 'number' ? { bandMaxCents } : {}),
+      ...(tradeBlockCode === undefined ? {} : { tradeBlockCode }),
+      ...(enablingTool === undefined ? {} : { enablingTool }),
+      canOffer: status === 'open',
+      canSettle: status === 'accepted' && typeof agreed === 'number',
+      canReopen: REOPENABLE.has(status),
+    });
+  }
+  return rows;
 }
 
 export function leasePlan(input: LeasePlanInput): LeasePlan {

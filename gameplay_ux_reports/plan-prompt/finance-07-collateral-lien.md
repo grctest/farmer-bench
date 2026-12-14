@@ -124,3 +124,20 @@ Legend: yes = the mode has a working surface today; partial = reachable but miss
 - Lien status must be queryable per asset so badges and sale guards agree everywhere.
 - Release must remain payoff-gated in the engine; the UI cannot create a shortcut.
 - A structured `SALE_REQUIRES_LIEN_RELEASE` reason with an enabling tool is needed for the blocked-sale card.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-11-finance-programs-land-and-competitors.md`):
+  - lien release card
+  - lender/tax cards
+- **Still open** (this report's own Gaps):
+  - `lenderObservation` already publishes pledged ids, payoff-ready ids, released ids, per-lot `warehouseReceipt`/`payoffReady`/`lienReleased`, receipted grain, advance and `nextCovenantCheckDay` (`observe.ts:3270-3320`), but `protocol.ts:952` types the desk as `unknown` and no frontend component consumes it - a ready-made panel left on the floor. - _likely addressed - verify_ (wave: "lender/tax cards")
+  - `lienSaleStatusForLot` is the single per-lot lien answer (`lender.ts:901-925`) used by sale tools, yet `SaleableLotView` has no pledged field (`protocol.ts:600-675`), so the badge cannot agree with the guard. - _likely addressed - verify_ (wave: "lender/tax cards")
+  - The blocked sale is discovered only after attempting it; the banner shows a tool name button instead of a card naming the lender, the lot and `Release lien` / `Pledge another asset`. - _likely addressed - verify_ (wave: "lender/tax cards")
+  - No pledge wizard: the curated action opens a generic input form (`action-dialog.tsx:447-550`) with no eligible-value comparison, advance-rate sentence, locked-assets list or "you cannot sell this until released" consent line. - still open
+  - Guarantee quoting, partial release and consent recording have no surfaces; `pay_off_lien` requires full operating-line payoff (`finance-credit.ts:995-1010`), which the UI never states before the player tries. - still open
+  - Covenant status is a heuristic over record keys (`finance-plan.ts:276-317`), not the lender's own evaluation (`lender.ts:469-520`), so the badge can disagree with the engine on the review day. - _likely addressed - verify_ (wave: "lender/tax cards")
+  - No inbox card before the review date with current values and the remedy path; the only trace is a generic deadline line (`finance-desk.tsx:1020-1045`). - still open
+  - No records view for pledge and release history with ledger links, and no empty state for the collateral panel. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

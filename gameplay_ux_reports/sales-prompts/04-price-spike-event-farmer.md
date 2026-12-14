@@ -129,3 +129,20 @@ Legend: **yes** = the mode shows or can do it today; **partial** = reachable but
 - The market step that writes a persistent bumped evening close which later sales read (`market-system.ts:485`).
 - Whether active events are exposed in the observation before a sale; the UI cannot show what the engine does not publish.
 - The event lifecycle and duration model the duration text would describe.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`.
+- **Delivered since the report:** market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - The spike's size relative to the unshocked close is only implied by the "×N" badge; there is no "corn +9%" chip and no pre-spike close on screen. `recentCloses` does contain earlier closes (`observation.ts:696`) but nothing marks which one preceded the event.
+  - `MarketEventView` is projected without `startDay` even though the protocol allows it (`observation.ts:674`, `protocol.ts:1087`), so "since when" and a stage ladder cannot be shown.
+  - No duration expectation: the event's expiry is known, but the "typically 3-6 days" band lives in event design, not the observation.
+  - The price board row has no spike tag; only the events card header shows the multiplier (`market-desk.tsx:713`).
+  - Affected lots are not listed with their spike-adjusted value, although `SaleableLots` has crop, quantity and quote (`market-depth.tsx:52`) and the multiplier is in context.
+  - The sell dialog never says "this price may not last"; the guided ticket shows one net quote with no spike/base split (`sale-estimate.ts:19`).
+  - Event resolution leaves no history row with the player's action, and the Inbox notice is raw tick text (`market-system.ts:410`).
+  - `buildSuggestions` notices an active market event but attaches no action (`suggestions.ts:260`).
+  - Post-sale attribution is absent; the journal only records the turn receipt (`journal-panel.tsx:159`).
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

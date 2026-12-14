@@ -135,3 +135,20 @@ Legend: yes = the mode supports it today; partial = a raw readout or one leg exi
 - Permanence breach detection and clawback multipliers are engine rules (`ecosystem-markets.ts:784-830`).
 - Auto-settlement at expiry and record expiry are engine night-hook rules (`ecosystem-markets.ts:660-730`).
 - How credit value enters NAV comes from scoring; the UI can only display what exists.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: in-progress.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`.
+- **Delivered since the report:** market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - Ecosystem records are invisible where the player looks for them. They live in `state.ecosystemMarkets.records` and are walked as kind `record` (`records.ts:78-83,178-231`), while the Programs desk only accepts `/program|application|certif|lease|easement|policy|audit|chain/` (`programs-desk.tsx:29-30`), so the rich `ProgramRecordSections` never see a credit record.
+  - The credit slice is a placeholder. `observe-views.ts:1359-1367` maps each record with `settlementQuoteCents: 0` and `evidenceLogged: 0` regardless of the real record, then `EngineSlice` collapses the array to `records N rows` (`market-depth.tsx:594-611`; `market-desk.tsx:731`), so no unit, status or value is ever visible.
+  - Only one verb of the loop has a guided definition: `settle_ecosystem_credits` (`action-catalog.ts:866-870`); `enroll_ecosystem_market_season` (`programs.ts:1511`), `verify_ecosystem_credits` (`advanced-systems.ts:2052`) and `cancel_ecosystem_enrollment` (`programs.ts:1691`) appear only as generic specialist actions in the tool index (`action-catalog.ts:1262-1277`), each a raw schema form with no programme sheet or evidence checklist.
+  - The two payment paths can pay different amounts. Manual settle pays the current program price times issued credits (`advanced-systems.ts:2165-2170`), while the night hook pays the quote recorded at verification when the record expires (`ecosystem-markets.ts:683-706`). No ledger row says which path owns a credit.
+  - Clawback is severe but quiet: a permanence breach charges twice the amount paid (`ecosystem-markets.ts:784-810`), yet there is no dated alert, no due day and no pay action; the Programs desk only shows it if a program-kind record happens to carry the field (`programs-desk.tsx:106-152`).
+  - Evidence freshness is not modeled in the UI: verification binds a claim to a field and logged actions (`advanced-systems.ts:2070-2100`), but the checklist is a list of key names (`program-plan.ts:184-191`), with no source, date or stale marker.
+  - The programme list in the wizard is records, not the open catalog programmes (`program-application-wizard.tsx:52-59`; `programChoices` `program-plan.ts:94-110`), so a new student cannot discover an ecosystem programme from the board.
+  - Expiry is a night hook with a notice (`ecosystem-markets.ts:660-730`), not a calendar; the record's `endsDay` is buried in a fields dump capped at 14 keys (`records.ts:125`).
+  - No glossary entries for acre-year, CO2e, credit, permanence or clawback (`glossary.ts:18-427`).
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

@@ -130,3 +130,20 @@ Legend: yes = the mode exposes the task end to end; partial = an action exists b
 - Tractor horsepower requirement and working width come from the catalog (150 hp, 3 m, 5 kph).
 - Depth/tyre calibration exists only if the engine consumes it.
 - Repair quotes, downtime and auction economics are engine numbers.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-08-equipment-fleet.md`):
+  - dealer browser/compare
+  - calibration state
+- **Still open** (this report's own Gaps):
+  - The diagnostic is invisible. `deepCompaction` and `rootingDepthCm` are published per field (`observe-views.ts:2818-2828`) and carried forward with a disclosure alert (`observe-alerts.ts:2575-2612`), yet the crop desk's only compaction chip reads the shallow `compaction` value with a 0.5 warning threshold (`crop-plan.ts:149-159`). A student cannot see that a hardpan exists or where it sits. - still open
+  - The deep settings are a JSON secret. The prompt's two central controls - depth to reach the layer and shank spacing - are only reachable through `Expert: extra arguments` (`action-dialog.tsx:200-210`) while the engine validates them against 5-60 cm and 15-120 cm (`foundation-seams.ts:162`; `registry-work-orders.ts:820-840`). The generic `till` action does not even say it is a deep pass. - still open
+  - No honesty verdicts. The engine computes `deepReach` from `(depth - 25) / 20` (`crop-operations.ts:1921-1924`), so a 20 cm pass earns zero relief, but nothing in the UI says `This depth stops above the hardpan - no relief`. - still open
+  - Fuel is the emotional core and it is hidden: the deep pass uses the tractor and the 5 kph subsoiler working speed (`equipment.json` subsoiler row), but the preview does not contrast it with a shallow pass, so the trade-off cannot land. - still open
+  - Wet-soil smearing is a real settlement input (`wetBase` in `crop-operations.ts:1941-1943`) but appears only as a generic moisture warning in another desk. - still open
+  - No profile, no before/after, no rooting note: the player cannot connect the expensive pass to a changed root zone in the next crop. - still open
+  - Calibration and wear are silent again: condition scales relief (`crop-operations.ts:1887-1893`) and the depth routine is the same `cultivator_depth` interval (`calibration.ts:84-98`). - _likely addressed - verify_ (wave: "calibration state")
+  - The carryover alert arrives as a generic `Handle get_soil_report` suggestion, not as `Break the hardpan`. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

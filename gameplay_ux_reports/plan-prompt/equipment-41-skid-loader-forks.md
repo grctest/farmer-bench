@@ -143,3 +143,21 @@ Legend: yes = the mode exposes the task end to end; partial = something exists b
 - Configure-before-bind refusal is a core workflow dependency.
 - Per-attachment economics are not yet evidenced; show actuals, not promises.
 - Used-equipment condition and lease terms are catalog and engine facts.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-08-equipment-fleet.md`):
+  - dealer browser/compare
+  - loader bay
+- **Still open** (this report's own Gaps):
+  - The forks' identity is a parts-table row under the loader (`equipment-desk.tsx:1076-1143`), so the narrowest, most precise attachment reads as an accessory, not an asset. - _likely addressed - verify_ (wave: "loader bay")
+  - The load limit is invisible. `ratedLoadT` is 1.0 for the forks (`equipment.json:519`) and the overload gate is an engine refusal (`application-constraints.ts:2047-2060`); a player learns the limit only by being refused. - still open
+  - "Handle materials" is not a game verb: lift/carry exist only as construct sub-tasks (`application-constraints.ts:1979`), and `construct` has no action-catalog entry, so the forks' signature work starts in the all-tools index. - still open
+  - The mount state is a raw field: `attachmentId` is read into `machineFields` (`equipment-desk.tsx:432-442`); there is no slot view, no mounted pill and no switch cost. - still open
+  - The shop card does not exist and the three prices are not comparable anywhere in the player surface; used condition 58 (`machinery.ts:691-692`) and the 12-month lease with no buyout (`machinery.ts:1689-1710`) are never explained side by side. - still open
+  - Wrong-attachment and wet-site refusals are post-submit engine checks (`scheduler/machine-capability.ts:376-421`, `application-constraints.ts:2021-2046`); the form shows neither the required sub-task nor the site state. - still open
+  - A queued job's Night resolution is not presented as a pass card: the player must reconstruct fuel, wear and result from inbox text and the journal. - still open
+  - Holdings lists machines without the parent loader (`holdings-card.tsx:64-80`), so the attachment/loader relationship is lost exactly where the prompt wants it kept distinct but linked. - _likely addressed - verify_ (wave: "loader bay")
+  - The loader operator certification (`scheduler/machine-capability.ts:448-450`) is not surfaced in the crew panel when a construct job is planned. - _likely addressed - verify_ (wave: "loader bay")
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

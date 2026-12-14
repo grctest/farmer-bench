@@ -121,3 +121,18 @@ Legend: yes = a player-facing surface exists; partial = only raw data or a speci
 - The engine owns resume conditions, the auto decision and the hold/overdue bounds (`scheduler/carry-over.ts`, `scheduler/index.ts`); the UI displays them and never decides on its own.
 - Night passes and generic cancel paths are engine behavior; the UI can only report and attribute them.
 - Work-order state lives in the engine's run state; the rail is a view of it.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-03-observability-operations-spatial.md`.
+- **Delivered since the report** (wave run, per the area plan): notices/domains/capacity/cash-flow/spatial projections, Farm Desk shell, Zone Board with quality, Work Orders desk with coverage receipt, Grid telemetry drawer, Day Clock/sleep dialog, Night desk, spatial evidence card.
+- **Still open:**
+  - There is no Paused rail. `WorkOrders` appears in Guided Farm only as an alert feed and in Manual as a raw entity list (`PlayScreen.tsx:561-563`).
+  - `resumePlan` is scoped to one selected machine, so a paused order with no machine binding is invisible; and it shows a status badge plus a sentence (`machine-dossier.ts:512-544`), not the pause day, hold or overdue clock.
+  - The machine hold (`MACHINE_HOLD_DAYS = 5`, `carry-over.ts:93`), the paused TTL (`AUTO_CANCEL_PAUSED_DAYS = 21`, `:96`) and the overdue bound (`OVERDUE_AUTO_CANCEL_DAYS = 21`, `:114`) are never shown, although a stale binding can be released (`:398-437`).
+  - Night auto-resume/auto-cancel and overdue priority bumps run silently from the player's view (`scheduler/index.ts:2280-2380`); the recap does not attribute them to a pass or a rule.
+  - `get_work_order_resume`, `get_night_resume_plan` and `resume_work_order` are not in the guided catalog; a student cannot discover them without the tool index.
+  - The resume telemetry the engine records (`recordResume`, `registry/scheduler.ts`) is not projected to any screen.
+  - The `carryover` desk is a different feature - year-boundary balances - and is clearly scoped to "Year boundary" in the finance desk (`finance-desk.tsx:808-830`); it should not be confused with paused work.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

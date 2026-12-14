@@ -23,21 +23,21 @@ export const PHASE_WINDOWS: Readonly<Record<Phase, PhaseWindow>> = {
     startHour: 6,
     endHour: 12,
     interactive: true,
-    maxRounds: 5,
+    maxRounds: 10,
   },
   afternoon: {
     phase: 'afternoon',
     startHour: 12,
     endHour: 17,
     interactive: true,
-    maxRounds: 4,
+    maxRounds: 10,
   },
   evening: {
     phase: 'evening',
     startHour: 17,
     endHour: 21,
     interactive: true,
-    maxRounds: 4,
+    maxRounds: 10,
   },
   night: {
     phase: 'night',
@@ -49,7 +49,7 @@ export const PHASE_WINDOWS: Readonly<Record<Phase, PhaseWindow>> = {
 };
 
 /** Shared max reflection rounds constant used across clock calculations. */
-export const MAX_REFLECTION_ROUNDS = 3;
+export const MAX_REFLECTION_ROUNDS = 10;
 /** Shared max rounds per day, including the reflection window. */
 export const MAX_ROUNDS_PER_DAY =
   PHASE_WINDOWS.morning.maxRounds +

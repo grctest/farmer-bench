@@ -126,3 +126,19 @@ Progressive disclosure: new players see the ticket chips and the gauge only; the
 - Stop rules, breach pricing, drift deposition and rainfast are engine authority (`spray-ticket-terms.ts`, `application-constraints.ts`); the UI only presents their verdicts.
 - Field weather comes from the engine's seeded weather and field weather (`agronomy-field-weather.ts`); the UI shows measured conditions and forecast bands.
 - Community and regulator consequences of a breach are engine records (`community.ts`); the UI presents them.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
+- **Delivered since the report:** regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - `sprayStop` is projected per field with the work-window status, code, enabling tool, forecast band and drift decision (`observe-views.ts:3120-3165`, typed at `observe.ts:1208-1227`), but no frontend file reads it; `field-desk.tsx` flattens nested objects one level (`field-desk.tsx:116-126`) and only displays `HINT_GROUPS` matches (`field-desk.tsx:80-96`, `field-desk.tsx:216-227`), so the stop state is invisible.
+  - The Manual weather card shows the spray window chip (`weather-card.tsx:137-151`) but not the drift decision, the label wind limit or the rainfast requirement; the Guided Farm has no weather strip at all. - likely addressed - verify (matches delivered: weather strip)
+  - `get_spray_stop_status` returns the work window, the formatted stop rule and the breach reasons (`observability.ts:2825-2893`), yet the action dialog treats it as an unlabeled specialist tool with no readout of the result.
+  - The breach price exists only after the fact: `sprayStopBreach` and `priceSprayStopBreach` (`spray-ticket-terms.ts:263-340`) are not previewed in the confirm step, and the settlement ticket does not itemize wind/rain breach, buffer or drift.
+  - Rainfast is enforced in the engine (`application-constraints.ts:209-218`, `application-constraints.ts:295-300`) but the UI never shows hours remaining or the rework cost; the glossary defines PHI but not rainfast (`glossary.ts:142-149`).
+  - There is no spray job card: the pest triage wizard ends at "Open treatment form" (`pest-triage-wizard.tsx:270-287`) and hands off to the generic action dialog.
+  - `get_drift_risk` accepts caller wind values that the engine deliberately ignores (`community.ts:1882-1904`); the generic form still invites them, which teaches a false cause.
+  - The season recap has no spray discipline row, so a stopped job and a breached job look identical in the end-of-year story.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

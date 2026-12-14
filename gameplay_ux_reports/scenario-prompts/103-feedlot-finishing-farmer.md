@@ -138,3 +138,20 @@ Primary flow: map -> Cattle -> Pens -> open pen -> Feed (build ration, review sw
 - Feeder, fed-cattle and carcass prices and grid rules are catalog/engine truth.
 - The sale gate, movement certificates and standstills are engine rules (`livestock-sale-gate.ts`); the UI surfaces the reason and the next valid action.
 - If the engine cannot produce a pen-level margin, the close-out shows an honest unavailable line instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): unified sale-gate banner across livestock/milk/flower/grain; herd-work slice; workspace tabs; ~75 code sentences.
+- **Still open:**
+  - There is no pen entity. "Pen" is housing: `create_housing` (`action-catalog.ts:403-409`) and housing capacity gauges (`animals-desk.tsx:868-889,999-1021`). Nothing aggregates head, opening weight, days on feed and gain per pen.
+  - No ration builder. Feed is one generic form (`action-catalog.ts:214-223`); the engine's complete-mix rejection, bunk-space discount and heat-intake curve (`livestock-ration.ts:729-766,904-954`) never reach the player as previews or warnings.
+  - No days on feed, average daily gain or feed conversion: the production card carries product units, average weight and lactation day only (`herd-plan.ts:332-347`).
+  - A finishing herd can be bred from the Guided Farm: `action-catalog.ts:272-281` has no species or enterprise guard, even though the catalog defines a `feedlot` species (`catalog/data/animals/animals.json:60`) and the dairy desk explicitly excludes feedlot cattle as non-dairy (`dairy-plan.ts:101`). A calving event in a pen would appear only as a reproduction row (`herd-plan.ts:181-204`).
+  - The sale block is narrower than the engine gate. `saleBlock` reads withdrawal and quarantine (`herd-plan.ts:625-651`), while the authoritative gate also checks arrival standstill, movement certificates and control zones (`livestock-sale-gate.ts:1-6`). The UI has no per-hold checklist. - likely addressed - verify
+  - Liveweight, dressing percentage and carcass weight are never shown as separate lines; the market depth explains grade, standing and moisture adjustments only (`market-depth.tsx:209`).
+  - No purchase preview: class, opening weight, age, health and destination pen are absent from the buy form.
+  - No close-out margin, no anomaly card, no plan queue per pen, and no target-weight readiness badge.
+  - `suggestions.ts` has no feedlot or target-weight branch; `hints.ts` covers buy/feed/treat/sell but not ration switching or bunk.
+  - `glossary.ts` has TMR and withdrawal but not FCR, bunk, step-up, grid pricing or carcass yield.
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

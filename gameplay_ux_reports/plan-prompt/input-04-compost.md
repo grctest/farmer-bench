@@ -136,3 +136,22 @@ Legend: yes = the mode has a working surface today; partial = reachable but miss
 - Whether compost is a catalog SKU or an engine profile is a catalog decision; the UI must not promise a purchasable item that does not exist (`soil_amendment.json:18-27`).
 - The 365-day duration and its persistence across the year boundary are engine state (`soil-amendments.ts:179-204`).
 - The amendment slot cap is enforced in the engine but is not projected today; exposing it is a server change (`observe-views.ts` amendment slice).
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-07-inputs-water-and-sensors.md`):
+  - amendment profile drawer/picker
+- **Still open** (this report's own Gaps):
+  - The Guided application form asks for nothing but the field: `amendmentId` is not a required key, so it lands in Expert JSON (`action-catalog.ts:180-188`, `action-dialog.tsx:189-210`). The player cannot pick compost from the form. - _likely addressed - verify_ (wave: "amendment profile drawer/picker")
+  - The amendment selector has no profile. `AMENDMENT_PROFILES` carries name, cost, uptake, water uplift, N credit and persistence (`soil-amendments.ts:28-40`), but nothing projects them; the record list shows only an id and `until day N` (`crop-desk.tsx:414-438`). - _likely addressed - verify_ (wave: "amendment profile drawer/picker")
+  - The stacking meter is dead. The 6-slot cap and 1.2 uptake cap exist (`soil-amendments.ts:71-75`), but `amendmentSlots` needs a cap field that no record reports, so the card says `Amendment slot capacity not reported` even with active amendments (`input-plan.ts:347-404`). - _likely addressed - verify_ (wave: "amendment profile drawer/picker")
+  - No duration bar or season span: `appliedDay` and `untilDay` are present, yet the UI has no `Day 20 of 365` bar and no year-boundary marker. - still open
+  - No active chip on the field card and no effect readings: `amendmentCount` is in the observation (`observe-views.ts:2838-2840`) but the field card shows only crop/stage/acres (`selected-entity.tsx:13-42`). - _likely addressed - verify_ (wave: "amendment profile drawer/picker")
+  - Expiry is an alert, not a decision: the Inbox can show `Field 2 compost expires in N days` (`soil-amendments.ts:379-438`) but offers no `Renew` or `Let it lapse`, and the suggestion only reopens the same blind form (`suggestions.ts:291-305`). - _likely addressed - verify_ (wave: "amendment profile drawer/picker")
+  - The guards are invisible: an out-of-window application, the 6-record cap and the 900¢/acre stacking penalty (`soil-amendments.ts:102-110`, `:215-219`, `:235-283`) all arrive as bare codes with no prevention copy, and `language.ts` has no plain copy for them (`language.ts:3-30`). - _likely addressed - verify_ (wave: "amendment profile drawer/picker")
+  - Price, stock and unit are missing from the shop (`shop-dialog.tsx:53-73`), and `Order` opens a form with no quantity input while a zero quantity is rejected (`input-market.ts:616-622`). - still open
+  - No comparison drawer exists: compost, biochar, mycorrhizal inoculant and seed treatment differ by price and duration (`soil-amendments.ts:28-70`) but there is no side-by-side intent picker. - _likely addressed - verify_ (wave: "amendment profile drawer/picker")
+  - No harvest comparison against the field's own history (`season-recap.ts:295-303`). - still open
+  - The compost windrow status in the Manure desk (`manure-desk.tsx:279-283`, `manure-plan.ts:126-140`) is never linked to the compost amendment, so two compost concepts coexist without explanation. - _likely addressed - verify_ (wave: "amendment profile drawer/picker")
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

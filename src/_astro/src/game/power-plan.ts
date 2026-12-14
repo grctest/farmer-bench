@@ -68,6 +68,10 @@ export interface PowerSeamReadout {
   readonly cause?: string;
   readonly outageDaysRemaining: number;
   readonly generatorFuelL: number;
+  /** Rated standby capacity; undefined when the seam does not carry it. */
+  readonly generatorKw?: number;
+  /** Automatic transfer switch state; undefined when not published. */
+  readonly autoTransfer?: boolean;
   readonly installedAutomationLoadKw: number;
   readonly generatorReserveHours: number;
   /** Estimate only: reserve hours divided by 24. */
@@ -116,6 +120,11 @@ export function powerSeamReadout(
   const outageDaysRemaining =
     finiteNumber(record['outageDaysRemaining']) ?? 0;
   const generatorFuelL = finiteNumber(record['generatorFuelL']) ?? 0;
+  const generatorKw = finiteNumber(record['generatorKw']);
+  const autoTransfer =
+    typeof record['autoTransfer'] === 'boolean'
+      ? record['autoTransfer']
+      : undefined;
   const installedAutomationLoadKw =
     finiteNumber(record['installedAutomationLoadKw']) ?? 0;
   const generatorReserveHours =
@@ -131,6 +140,8 @@ export function powerSeamReadout(
     ...(typeof cause === 'string' && cause.length > 0 ? { cause } : {}),
     outageDaysRemaining,
     generatorFuelL,
+    ...(generatorKw === undefined ? {} : { generatorKw }),
+    ...(autoTransfer === undefined ? {} : { autoTransfer }),
     installedAutomationLoadKw,
     generatorReserveHours,
     ...(nightsLeft === undefined ? {} : { nightsLeft }),

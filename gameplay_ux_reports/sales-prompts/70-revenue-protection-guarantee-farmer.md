@@ -134,3 +134,22 @@ Legend: yes = the flow exists end to end; partial = the data or a control exists
 - RMA crop profiles, premium rates, subsidy shares, price discovery and indemnity math are engine calibration.
 - Night posting and policy year scoping are finance-system rules.
 - Timeliness rules and claim keys are engine rules.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: in-progress.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`.
+- **Delivered since the report:** market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - The guarantee formula is never assembled: `insuranceGuaranteeCentsPerAcre` exists in the engine (`insurance-engine.ts:365-370`) as `aph x coverageLevel x projectedPrice`, but the UI shows three unrelated fields.
+  - The harvest price is a first-class policy term (`insurance-engine.ts:217,401`) and drives the final indemnity, yet no screen shows it beside the projected price.
+  - `get_insurance_status` already returns a `coverageBasis` block with `coverageLadder`, `guaranteeBuPerAcre`, `aph`, `aphSource`, `subsidyPct` and `premiumRateSource` (`observe.ts:1188-1290`), but none of it is projected into `TurnContext` or rendered.
+  - `aphHistory` is returned as an empty array from the status tool (`observe.ts` insurance status block), so the history chart has no source even though `aphYieldFromHistory` can derive it (`insurance-engine.ts:436`).
+  - There is no coverage comparison: the player enrolls through the generic schema form without seeing guarantee, premium and subsidy per level side by side.
+  - The sales-closing day is only a flat deadline row (`finance-desk.tsx:1020-1045`, `observe-alerts.ts:659-673`) and a compliance item, not a countdown on a policy card.
+  - The claim wizard is generic: no revenue-specific cause, no document checklist and no dedupe display (`insurance-plan.ts:47-56`).
+  - The indemnity estimate is a best-effort field match (`insurance-plan.ts:138-152,208-221`), not a reconciliation of guaranteed revenue, actual revenue and shortfall.
+  - Insurance is not dry-runnable (`registry.ts:218-230`), so the Review step cannot ask the engine for the guarantee or indemnity.
+  - No empty state teaches the sales-closing deadline before the first policy: the wizard only says "No insurance policy is on file" (`insurance-claim-wizard.tsx:118-121`).
+  - No hint, suggestion or tutorial objective mentions revenue protection (`hints.ts`, `suggestions.ts:260-270`, `tutorial.ts:72-105`).
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

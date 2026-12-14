@@ -129,3 +129,18 @@ Legend: yes = fully supported for that mode; partial = some support with a named
 - Line capacities, labour and energy rates and spoilage shares are engine models.
 - Traceability gates and finished-good sale blocks are engine authority.
 - If the engine has no flower NAV bucket, the desk shows the combined bucket with a note rather than a made-up split.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): flower stand/lot detail; unified sale-gate banner across livestock/milk/flower/grain; workspace tabs; ~75 code sentences.
+- **Still open:**
+  - No Workshop desk: lines, batches, shelf life and spoilage live behind the generic processing desk and Manual tools.
+  - `DeskViews.valueAdded` is an untyped `unknown` slice (`src/_elysia/app/src/protocol.ts:949`), and no component reads it, so the engine's workshop status never reaches a player surface.
+  - No lines panel: line id, kind, capacity per day, condition and today's batches run are not shown together.
+  - No batch builder preview: input lot, expected output, yield ratio, labour, energy, capacity left and output shelf life are not assembled before commit.
+  - Packaging is a boolean argument on `process_value_added_batch`, not a lot state with a visible wrapper tag or sale-state upgrade.
+  - No shelf-life board: finished lots are not sorted by days remaining, and amber-under-three-days is not implemented.
+  - No lineage drawer: the chain finished lot -> batch -> raw stem lot -> field is only a tool payload (`src/farmbench/tools/registry/quotes.ts:640-668`).
+  - Spoilage is delivered as a Night notice and an alert, not a visible lot-card transition with the loss amount; no flower glossary terms exist.
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

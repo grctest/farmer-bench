@@ -126,3 +126,20 @@ Legend: `yes` = shipped and legible in that mode; `partial` = data or a control 
 - Construction-review thresholds, MMP fees and penalty rules are server-side compliance.
 - Setback distances, winter dates and nutrient effects are engine rules.
 - A field-scout facility read is not exposed today; the UI shows the barn card until it is.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-12-processing-manure-and-logistics.md`):
+  - typed manure/value-added/postharvest slices
+  - Manure hub
+- **Still open** (this report's own Gaps):
+  - **No lagoon card and no forecast.** `storageGauges` already extracts `fillPct`, `used`, `capacity`, `daysToFull`, `overflowFineCents` and `spillDays` from records (`manure-plan.ts:45-81`), but it is used only by the spread wizard's storage select, and that select is empty because facility records are kind `facility`, not `lagoon` (`manure-desk.tsx:16-18`, `src/_elysia/app/src/sessions/records.ts:77-92`). - still open
+  - **The observation is not wired.** `manureReadiness.storage[]` carries exactly `fillPct` and `daysToFull` per facility (`observe.ts:3078-3100`, `3228-3265`) yet `TurnContext` has no manure projection (`protocol.ts:1191-1219`). - still open
+  - **The largest-fine message is absent.** The lagoon's 18,000-cent fine versus the pit's 12,000 and stockpile's 8,000 (`manure-storage.ts:89-94`) is never stated to the player, so the "big liquid store" fantasy has no number behind it. - still open
+  - **No construction-review surface.** The threshold is 1,000 AU in the calibrated framework (`manure-management.ts:70-84`), capacity from storage feeds the AU count (`manure-management.ts:38-60`), and an overdue review posts a one-time penalty (`compliance.ts:571-595`, `623-720`). The player sees none of this until the penalty lands. - still open
+  - **The empty state is generic and wrong for the feature.** The desk says "No manure or nutrient records match" (`manure-desk.tsx:311-314`) instead of teaching what a lagoon is for. - still open
+  - **No pump framing.** The only verbs are haul/sell and the field-application form; there is no "pump to field" step with the volume, rate or land needed. - still open
+  - **Spill is a notification, not a scene.** On overflow the engine posts the fine and a `MANURE_OVERFLOW` notice (`manure-storage.ts:588-620`); the UI has no spill report, no pinned gauge and no `Pump now`. - still open
+  - **Winter rules are invisible.** The split snow/frozen windows for liquid manure above 500 AU (`manure-application.ts:118-163`) are not shown before the player commits a lagoon spread. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

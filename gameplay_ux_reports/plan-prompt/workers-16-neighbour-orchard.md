@@ -138,3 +138,19 @@ Legend: yes = the surface does the job today; partial = some raw or adjacent sup
 - Drift risk, buffer enforcement, standing deltas and pollinator interactions are engine rules; the UX shows them.
 - The orchard catalog entry (45 acres, pumpkin, 1.2 km east, sensitive flag) is catalog data; the UX reads it.
 - A neighbour-notification record and its standing courtesy effect are not modelled today; adding them is engine work.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-10-people-and-contractors.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: crew readiness + worker cards, counterparty standing, contractor shelf/peak marker, consult reply card, delegation board.
+- **Still open** (this report's own Gaps):
+  - `src/_astro/src/game/action-catalog.ts:1188-1264` covers no community tool, so `get_drift_risk`, `respond_to_complaint` and `trade_with_neighbour` arrive through the specialist branch (`:1233-1252`) as `humanize(tool.name)` buttons in the tool index, not as orchard verbs. - still open
+  - `src/_astro/src/components/game/neighbours-desk.tsx:26-44` tests `record.kind` for "neighbour", but `records.ts:78-90` has already reduced every entry in `state.neighbours` to kind `neighbour`, so Orchard Ridge, Cedar Creek and Milltown share one "Neighbour" group and `RELATION_TEXT` never reaches its farm/town/water lines. - still open
+  - `src/_elysia/app/src/sessions/observation.ts` never projects `externalities.neighbours` (`observe.ts:2716-2727`), which already carries name, distance, bearing, sensitiveCrop, standing, lastInteractionDay and donations; the client only sees the capped generic records (`records.ts:125-165`). - still open
+  - `src/_astro/src/game/counterparty-plan.ts:337-343` invents a trusted/good/neutral/watch/blacklisted band while `neighbours-desk.tsx:31` uses Hostile/Strained/Neutral/Friendly/Ally and `engine/community.ts:132-139` publishes ally/friendly/neutral/strained/hostile - three vocabularies for one score. - still open
+  - `src/_astro/src/components/game/counterparty-panel.tsx:178-188` renders standing through `MetricGauge` with its default `%` unit (`game-ui.tsx:45-49`), so a 0-100 score reads "50%", while `counterparty-plan.ts:400` writes "50/100". - still open
+  - The spray dialog is the shared `action-dialog.tsx`; nothing there reads the orchard, wind direction or drift risk, and `PreviewResult.details` (`protocol.ts:1240-1248`) has no buffer fields to show even if the engine returned them. - still open
+  - `src/_astro/src/game/language.ts:3-30` has no entry for `LABEL_VIOLATION`, `DRIFT_RISK_EXCEEDED` or `UNKNOWN_NEIGHBOUR`, so the outcome banner falls back to "Label violation." with no orchard, wind or next step (`outcome-banner.tsx:179-191`). - still open
+  - No record type carries a standing change: `counterparty-plan.ts:287-305` can only show a complaint's text, never "+4 because you notified before spraying". - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

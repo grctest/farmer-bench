@@ -128,3 +128,20 @@ Legend: yes = dedicated player-facing surface; partial = reachable through a gen
 - Fuel pricing, repair quotes and work-order scheduling are engine systems (`src/farmbench/tools/registry/machinery-logistics.ts`; `src/farmbench/tools/registry/machinery-repair.ts`); the UI shows what they settle.
 - Forecast temperatures come from the weather engine; the UI always shows the band, never a false precise low (`src/farmbench/engine/weather.ts`).
 - A warm-up effect does not exist in the engine; it must be modelled before the prompt's warm dialog can be built.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
+- **Delivered since the report:** regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - **No cold watch strip.** The freezing predicate and countdown exist (`src/farmbench/engine/machinery.ts:1589-1605`), but only the generic forecast is shown.
+  - **The cold-start risk has no card.** `coldStartRiskPct` is projected per machine (`src/farmbench/engine/observe-views.ts:2256-2268`; `src/farmbench/engine/observe.ts:2636-2643`), and the UI never reads it; the alert is the only mention (`observe-alerts.ts:1548-1556`).
+  - **The reason is in the alert only.** "Keep it in the shed or refuel with winter diesel" is one sentence; no card separates fuel grade, temperature and condition.
+  - **The mitigation verbs are not guided.** `refuel` is absent from `action-catalog.ts`, so a Guided player cannot buy winter blend; the Power panel merely displays the badge (`power-panel.tsx:100-102`).
+  - **Warm-up has no engine seam.** No tool in `src/farmbench/tools` models block heating, so the prompt's warm dialog is a core dependency, not a UI gap.
+  - **Cold wear is hidden.** `COLD_WEAR_MULTIPLIER = 4` (`machinery.ts:206`) and the applied multiplier stamp (`machinery-system.ts:531`) never reach the player.
+  - **The breakdown receipt does not name the cold.** The repair path shows a quote (`src/_astro/src/components/game/equipment-desk.tsx:404-410`) but the cold cause is not carried into it.
+  - **No season budget.** Repair spend and avoided failures are not summarized (`season-recap.ts`).
+  - **The frost suggestion is crop-only.** The weather suggestion says "protect the crop" and never mentions the fleet (`src/_astro/src/game/suggestions.ts:178-196`).
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

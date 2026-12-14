@@ -129,3 +129,21 @@ Legend: yes = the surface supports it today; partial = an adjacent element exist
 - The scoring policy hash, its version and the haircut tables are engine authority.
 - Sealing, sealed-result verification and public-artifact seed checking are runner authority.
 - The validity gate consumes a verification or disclosure failure; the UI displays the status and evidence.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-04-information-integrity-interaction-validity.md`.
+- **Delivered since the report** (wave run, per the area plan): evidence drawer, release panel + `GET /release`, integrity and run-verify tabs (Boundaries/Records/Money), info workbench, scheduler fairness.
+- **Still open:**
+  - The only scoring-identity trace in the dashboard is one raw provenance row: `scoringHash` (`redact.ts:21-40`) rendered at `evidence-card.tsx:100-109`. There is no policy version, no haircut table, and no "bound in hash" state.
+  - `SCORING_POLICY_VERSION` (`scoring.ts:1141`) never leaves the server, because `PROVENANCE_FIELDS` (`redact.ts:21-40`) does not include it - the version binding the prompt wants shown cannot be read even in the JSON view.
+  - `SCORING_POLICY_HASH` binds the version, `FORCED_LIQUIDATION_HAIRCUTS` (`scoring.ts:1084`), `RAW_HAIRCUTS` (`scoring.ts:1116`), the outcome basis and the quality basis (`scoring.ts:1151-1160`), but none of those bound inputs is inspectable in the UI.
+  - The "Verify (read-only)" button verifies manifest, archive and state hash (`RunDetail.tsx:177-199`), not the sealed record's provenance fingerprint (`verifySealedRunResultRecord`, `results.ts:696-737`) and not the portable seal (`production-verifiers.ts:130-144`); a green "verified" badge can be misread as identity verification.
+  - The run report validity summary omits the disclosure gate (`validity-summary.ts:141-147`), so `releaseReady` can be true while V12 (`gates.ts:540-551`) was never evaluated - the exact "cosmetic green" the prompt warns about.
+  - Seed-leak reporting carries no location: `assertPublicArtifactDisclosesNoSeed` throws "public artifact discloses N operator seed(s)" (`results.ts:800-803`), while the prompt requires "[redacted] at <location>".
+  - There is no public-artifact browser and no disclosure panel; `evaluateDisclosureGate` (`disclosure.ts:177-201`) is CLI-only.
+  - No tamper or discard affordance exists, so "alter a copy and watch verification fail" cannot be played.
+  - The Compare view compares NAV and cash series only (`src/_astro/src/islands/CompareScreen.tsx:122`); it shows no policy identity per side.
+  - The Season recap shows score components but no policy identity or seal state (`src/_astro/src/game/season-recap.ts:165-231`).
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

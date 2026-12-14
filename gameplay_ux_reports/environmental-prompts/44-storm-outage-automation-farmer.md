@@ -127,3 +127,20 @@ Legend: yes = dedicated player-facing surface; partial = reachable through a gen
 - Automation execution and skip behaviour are engine rules (`src/farmbench/engine/automation.ts:700-820`); the UI explains them and never claims a rule ran when it did not.
 - Compound-disaster campaigns and incident playbooks are engine content (`src/farmbench/engine/weather-compound-disasters.ts`; `src/farmbench/engine/emergency-response.ts`); the UI shows the steps the campaign actually produces.
 - Any value the engine does not publish keeps an honest unavailable state with a reason.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
+- **Delivered since the report:** regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - **The power projection is not consumed.** `infrastructure.power` has grid state, cause, remaining days, reserve hours and paused assets (`observe-views.ts:2298-2316`); `PowerPanel` never reads it (`power-panel.tsx:112-133`).
+  - **No outage banner.** Nothing in the Guided shell announces "grid down, night 2 of a bounded 4".
+  - **No load list.** Critical systems (pumps, ventilation, milking, cold store) are never listed with a carried tag; the automation power draw exists only as a number (`automation-assets.ts:316-330`).
+  - **No night ledger.** The last night's executions persist in `lastAutomationNight` (`automation.ts:804-820`) and no surface renders them.
+  - **No recovery receipt.** Fuel cost is a ledger line (`power-system.ts:377-392`) with no morning reconciliation against the grid return.
+  - **The outage verbs are not guided.** `report_grid_outage` and `refuel_generator` are absent from `src/_astro/src/game/action-catalog.ts`; only a power-asset refuel exists in Manual.
+  - **Skip reasons are invisible.** The engine distinguishes "skipped" from "failed" (`automation.ts:700-745`), and the UI shows neither.
+  - **No continuity summary.** Nothing prices a protected night against fuel and loss (`season-recap.ts`).
+  - **The reserve gauge is a fuel percent, not hours.** `MetricGauge label="Fuel reserve (est.)"` (`power-panel.tsx:183-189`) mixes tank share with time, and the hint already calls it an estimate.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

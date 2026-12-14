@@ -128,3 +128,19 @@ Legend: yes = dedicated player-facing surface; partial = reachable through a gen
 - Field Fusarium risk comes from the engine's crop and pest model; the UI carries it onto the lot.
 - Outlet prices and grades are engine market data; the UI compares them without recomputing.
 - The counterfactual is only possible if the engine exposes an alternative bin state.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
+- **Delivered since the report:** regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - The index is not legible as a composition: the inputs are listed nowhere, and the field mark `donRiskPct` never reaches the dashboard (`protocol.ts:838-858`).
+  - The threshold line is invisible; a player cannot see how close the lot is to sample grade (`drying.ts:1240`).
+  - The sample-grade banner is only a badge, with no reason, no "at every outlet" statement and no link to the gate (`storage-desk.tsx:355`, `crop-quality.ts:2636-2680`).
+  - Bin climate actions exist in the tool but not the guided catalog (`action-catalog.ts:582-587` versus `storage.ts:2377-2382`), so cooling is not a player verb.
+  - The sale estimate collapses everything into one "Grade / standing haircut" row (`sale-estimate.ts:11-42`), so dockage, moisture and mycotoxin cannot be told apart.
+  - No outlet comparison exists; elevator slots are capacity and queue, not grade and net.
+  - No counterfactual and no index history, so the warm wet week is never connected to the outcome.
+  - The storage risk table only lists lots that already trip a flag (`storage-desk.tsx:375-408`), hiding the near-threshold lot that could still be saved.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

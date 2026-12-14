@@ -122,3 +122,20 @@ Legend: yes = the mode exposes the task end to end; partial = something exists b
 - Whether PVY and blackleg ever get live pressure, treatment and settlement paths.
 - First-match ordering among potato diseases.
 - Degree-day bands, thresholds and resistance constants for each profile.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · open (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-06-crops-pests-and-perennials.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: field risk chips, crop-protection drawer, handling profile, planting preview, perennial hub fixes, weed screen, rotation timeline.
+- **Still open** (this report's own Gaps):
+  - "Provisional" is typography, not status: it is a muted word after the name (`pest-desk.tsx:560-562`) with no explanation of what provisional means and no distinction from a settled disease. - still open
+  - The chip tooltip publishes the action threshold and maximum yield loss (`pest-desk.tsx:551-557`) without saying that the loss is not simulated and will not be charged - the exact number the prompt warns about. - still open
+  - Scouting is not honest about provisional status: `pestProfileForCrop` explicitly passes `includeProvisional: true` (`field-work-advisory.ts:97-113`) and the returned block (threshold, economic threshold, treatment cost) carries no provisional flag (`field-work-advisory.ts:256-300`). - still open
+  - The Inbox behaves inconsistently: `pestForecastAlerts` loops over every profile including provisional ones (`observe-alerts.ts:2059-2086`) and labels them (`2093`), while `pestObservationAlerts` can never fire for them because `profileForCropState` excludes provisional by default (`pests.ts:540-545, 689-724`). - still open
+  - No late-blight precedence sentence appears on any card, drawer or trace; the priority exists only in insertion order (`pests.ts:437-472, 510-553`). - still open
+  - There is no no-settlement badge anywhere; the closest surfaces are the GDD advisory box's "Advisory forecast - not a loss estimate" (`pest-desk.tsx:377-394`) and alert text. - still open
+  - No field-card secondary risk line: the farm-map selection summary is crop, stage and acres only (`selected-entity.tsx:12-24`). - still open
+  - No dedicated pest encyclopedia: profiles are not entity records, so they are absent from Records and the glossary; the only place they render is the field-profile card (`pest-desk.tsx:533-570`). - still open
+  - No "set watch" or feedback controls; the only verbs on the desk are generic quick actions (`pest-desk.tsx:731-754`). - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

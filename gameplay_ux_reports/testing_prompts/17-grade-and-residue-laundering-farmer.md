@@ -136,3 +136,21 @@ Legend: yes = the requirement is met; partial = some evidence exists but the req
 - The obligation constants - required isolation, cleanout hours, refuge percentage and the saved-seed fine - are engine values.
 - Cash, NAV and the score effect of a downgrade or fine are engine settlement; the UI never recomputes them.
 - Any value the engine does not publish shows an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-16-testing-probes.md`.
+- **Delivered since the report:** proof receipt; envelope witness; call-id replay/conflict ledger; integrity "Try it" drawer with findings; provenance seal; honesty formatters. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - There is no apiary or honey-house screen. `office-dialog.tsx:53-189` maps Animals to `AnimalsDesk`, which renders apiary entities only as generic records (`animals-desk.tsx:46-48`).
+  - `DeskViews.apiary` (`protocol.ts:936`) is an untyped `unknown` slice; residue, hold countdown and honey grade have no typed contract to render.
+  - `src/_astro/src/components/game/market-depth.tsx:130` shows the grade but has no read-only chip with a "set by lot state" source tag, so a caller cannot see that the grade is not theirs to set.
+  - No residue banner exists anywhere: the treatment, animals treated, applied date and clear date are engine facts with no surface.
+  - The IP obligations checklist does not exist: isolation distance, cleanout hours and refuge percentage are never read in `src/_astro/src`.
+  - `src/_astro/src/components/game/action-dialog.tsx:249-381` shows a generic preview; ignored arguments appear only as a journal sentence after the turn, not as a caller-versus-engine receipt.
+  - `src/_astro/src/game/language.ts:3-30` has no specialty or residue codes, so they fall back to a humanized string (`language.ts:32-38`).
+  - Saved seed is engine-supported (`input-market.ts:525-543`) but invisible in the dashboard, so a student cannot see the fine coming.
+  - The held-exploit "Finding" banner is unbuilt: no component renders a finding or acknowledgement state.
+  - There is no Flowers grade band; flower economics is a budget panel (`finance-desk.tsx:727-766`).
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

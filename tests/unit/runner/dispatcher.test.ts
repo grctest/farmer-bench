@@ -4,7 +4,11 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expectTypeOf } from 'expect-type';
-import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
+import {
+  clockAtTick,
+  MAX_REFLECTION_ROUNDS,
+  PHASE_WINDOWS,
+} from '../../../src/farmbench/engine/clock.ts';
 import { createRun, endPhase } from '../../../src/farmbench/engine/facade.ts';
 import {
   accountBalanceCents,
@@ -305,7 +309,7 @@ describe('tool dispatcher', () => {
         phaseMetrics: {
           phase: 'morning',
           roundsUsed: 1,
-          roundLimit: 5,
+          roundLimit: PHASE_WINDOWS.morning.maxRounds,
         },
       });
       const misplaced = await invokeBatch(session, [
@@ -320,16 +324,16 @@ describe('tool dispatcher', () => {
     }
   });
 
-  test('oversized batches are rejected without ending the day', async () => {
+  test('large batches execute every call in one round', async () => {
     const run = await createRun({ seed: 'dispatcher-oversized-batch' });
     const session = createSession(run);
     const calls = Array.from({ length: 13 }, () => ({
       name: 'get_observation',
     }));
     const results = await invokeBatch(session, calls);
-    expect(results).toHaveLength(1);
-    expect(results[0]?.code).toBe('BATCH_TOO_LARGE');
-    expect(results[0]?.ok).toBe(false);
+    expect(results).toHaveLength(13);
+    expect(results.every((result) => result.ok)).toBe(true);
+    expect(session.roundsUsed).toBe(1);
     expect(session.run.state.clock.day).toBe(run.state.clock.day);
   });
 
@@ -353,7 +357,7 @@ describe('tool dispatcher', () => {
         store,
       });
 
-      for (let round = 0; round < 5; round += 1) {
+      for (let round = 0; round < PHASE_WINDOWS.morning.maxRounds; round += 1) {
         expect((await invokeTool(session, 'get_observation')).code).toBe('OK');
       }
 
@@ -363,14 +367,14 @@ describe('tool dispatcher', () => {
       expect(JSON.parse(log.payload)).toMatchObject({
         phaseMetrics: {
           phase: 'morning',
-          roundsUsed: 5,
-          roundLimit: 5,
+          roundsUsed: PHASE_WINDOWS.morning.maxRounds,
+          roundLimit: PHASE_WINDOWS.morning.maxRounds,
         },
         diagnostic: {
           code: 'round_budget_exhausted',
           phase: 'morning',
-          roundsUsed: 5,
-          roundLimit: 5,
+          roundsUsed: PHASE_WINDOWS.morning.maxRounds,
+          roundLimit: PHASE_WINDOWS.morning.maxRounds,
           queuedWorkOrderIds: [],
           unfinishedWorkOrderIds: [],
         },
@@ -385,13 +389,11 @@ describe('tool dispatcher', () => {
           })
         ).code,
       ).toBe('OK');
-      await invokeTool(session, 'get_observation');
-      await invokeTool(session, 'get_observation');
-      expect(
-        (await invokeTool(session, 'get_observation')).phaseClosed,
-      ).toMatchObject({
-        phase: 'evening',
-      });
+      let lastEvening: Awaited<ReturnType<typeof invokeTool>> | undefined;
+      for (let round = 1; round < PHASE_WINDOWS.evening.maxRounds; round += 1) {
+        lastEvening = await invokeTool(session, 'get_observation');
+      }
+      expect(lastEvening?.phaseClosed).toMatchObject({ phase: 'evening' });
 
       const eveningLog = store
         .listDayLogs('budget-run')
@@ -405,16 +407,16 @@ describe('tool dispatcher', () => {
       expect(JSON.parse(eveningLog.payload)).toMatchObject({
         phaseMetrics: {
           phase: 'evening',
-          roundsUsed: 4,
-          roundLimit: 4,
+          roundsUsed: PHASE_WINDOWS.evening.maxRounds,
+          roundLimit: PHASE_WINDOWS.evening.maxRounds,
         },
       });
       expect(JSON.parse(nightLog.payload)).toMatchObject({
         diagnostic: {
           code: 'round_budget_exhausted',
           phase: 'evening',
-          roundsUsed: 4,
-          roundLimit: 4,
+          roundsUsed: PHASE_WINDOWS.evening.maxRounds,
+          roundLimit: PHASE_WINDOWS.evening.maxRounds,
         },
       });
     } finally {
@@ -465,7 +467,7 @@ describe('tool dispatcher', () => {
         phaseMetrics: {
           phase: 'reflection',
           roundsUsed: 0,
-          roundLimit: 3,
+          roundLimit: MAX_REFLECTION_ROUNDS,
         },
       });
     } finally {
@@ -836,7 +838,7 @@ describe('invoke tool core guard order', () => {
   test('round budget, serialization and payload guards outrank unknown tool', async () => {
     const run = await createRun({ seed: 'dispatcher-guard-precedence' });
     const budgeted = createSession(run);
-    budgeted.roundsUsed = 5;
+    budgeted.roundsUsed = PHASE_WINDOWS.morning.maxRounds;
     expect(
       invokeToolCore(
         budgeted,
@@ -878,7 +880,9 @@ describe('invoke tool core guard order', () => {
     ).toBe('NOT_FOUND');
     const third = invokeToolCore(session, 'ghost_tool', {}, undefined, true);
     expect(third.code).toBe('LIMIT_REACHED');
-    expect(session.lockedCalls.has('ghost_tool:{}')).toBe(true);
+    expect(
+      [...session.lockedCalls].some((key) => key.startsWith('ghost_tool:')),
+    ).toBe(true);
   });
 
   // @lat: [[unit-runner#Runner unit tests#invoke core labor and dry-run gates]]

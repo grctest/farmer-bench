@@ -126,3 +126,19 @@ Legend: yes = the surface supports the requirement end to end; partial = some pr
 - The pound-based oilseed profile and self-heating storage model.
 - The shared pathogen pressure between sunflower and dry bean.
 - Specialty oil contract terms and market pricing.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-06-crops-pests-and-perennials.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: field risk chips, crop-protection drawer, handling profile, planting preview, perennial hub fixes, weed screen, rotation timeline.
+- **Still open** (this report's own Gaps):
+  - No pound-based unit story: seed rate units come from the catalog (`observation.ts:1150-1167`), lots carry `unit` (`protocol.ts:842`), but nothing says "yield in lb/ac, price in ¢/lb" or prevents a reader from assuming bushels. - still open
+  - Test weight is settled in the field explain block (`observe.ts:852-854`) but the lot card has no test-weight basis, so the pound basis is unverifiable at sale. - still open
+  - Hive cost and seed-set boost are never shown together; the apiary desk and pollination contracts are elsewhere and read-only. - still open
+  - The bloom-spray warning is trapped inside the pest triage wizard; spraying from the Field card or the Guided season flow skips it. - still open
+  - Shared Sclerotinia risk is not surfaced; the dry-bean pest profile exists in the pest desk projection (`protocol.ts:986-992`) but the rotation chip does not connect it to sunflower. - still open
+  - Storage risk is boolean: `siloHeatingRisk`/`heating` badges (`crop-plan.ts:391-425`) with no fast-rising oilseed meter, no temperature trend and no recommendation sentence. - still open
+  - Harvest readiness uses a generic 15% gate; sunflower's 8-10% safe band and 15% severe gate are absent. - still open
+  - No oil-contract gate card and no season-review hive payback. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

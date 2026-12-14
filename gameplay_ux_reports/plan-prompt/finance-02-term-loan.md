@@ -140,3 +140,20 @@ Legend: yes = the mode exposes the task end to end; partial = something exists b
 - Underwriting, interest accrual and covenant evaluation live in the engine.
 - Refinance duplicate-id protection is a core guard (`registry/finance.ts:632-656`); the UI shows the outcome.
 - Collateral valuation is engine-side.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-11-finance-programs-land-and-competitors.md`):
+  - lender/tax cards
+- **Still open** (this report's own Gaps):
+  - No amortisation table anywhere: the loans table is a snapshot (`finance-desk.tsx:1089-1169`), so the interest/principal split, the remaining schedule and the total interest cannot be read. - still open
+  - No offer dialog: `request_credit` is a form with product and amount (`registry/finance-credit.ts:173-260`); APR, term, total interest, fees and collateral required are not previewed before the request is filed. - still open
+  - The rate build and standing are invisible; prime is an engine constant (`credit.ts:783`) and reputation is skipped from records (`sessions/records.ts:17-27`). - still open
+  - There is no "Finance this" option at the moment of a big purchase; `financed` is a hidden argument of `buy_machine` (`registry/machinery.ts:848-930`). - still open
+  - The collateral table does not say "cannot sell until released" on the asset itself; the constraint lives only in the engine's sale refusal. - still open
+  - Covenant check day and cure window are not reliably shown; published thresholds are `lender.ts:89-98` and the cure window is 7 days (`lender.ts:98-102`). - _likely addressed - verify_ (wave: "lender/tax cards")
+  - Refinance is a one-click tool with a hidden fee and rate step-up (`registry/finance.ts:656-700`); the player cannot compare schedules or see a break-even month before committing. - still open
+  - Late payment and default have no UI story: the `defaultedLoanId` state exists but no card explains the fee, standing hit or lender call. - _likely addressed - verify_ (wave: "lender/tax cards")
+  - Payoff date and total interest paid are absent from the loan detail. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

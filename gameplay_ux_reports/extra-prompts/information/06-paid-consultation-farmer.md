@@ -122,3 +122,19 @@ Legend: yes = a designed surface exists; partial = raw or partial data is shown;
 - The cap resets per crop year on `requestedYearIndex` (`consultation.ts:389-400`); a rolling window would be an engine change.
 - Specialist standing and reputation effects are engine-owned; the UI reports them, never adjusts them.
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-04-information-integrity-interaction-validity.md`.
+- **Delivered since the report** (wave run, per the area plan): evidence drawer, release panel + `GET /release`, integrity and run-verify tabs (Boundaries/Records/Money), info workbench, scheduler fairness.
+- **Still open:**
+  - No specialist directory: the six specialists and their domains (`consultation.ts:35-85`, `158-168`) reach the client only through the `status` verb, and no component reads the tool output.
+  - The cap is discovered only on refusal: `MAX_CONSULTS_PER_SPECIALIST = 6` and `MAX_CONSULTATIONS = 24` (`consultation.ts:95-101`), and the alert projection already carries used/max (`consultation.ts:1330-1400`), but the Alert tab shows one text line (`journal-panel.tsx:363-379`).
+  - The request form is a wall of schema fields: `manage_consultation` exposes `action` as a free string with no enum (`consultation.ts:43-62`), and the generic dialog renders schema-derived inputs (`action-dialog.tsx:86-100`), so the student must know `request`, `status`, `apply_advice`, `cancel` and the right specialist/topic/brief keys.
+  - No pending-replies card: a record has `arrivalDay`, `arrivalYearIndex` and `costCents` (`consultation.ts:216-238`), but there is no nights-remaining count or envelope.
+  - No reply letter: the scope stamp, confidence/age line and suggestion buttons do not exist; the reply is a row in "Information records".
+  - Error codes are mechanical: `RECORD_CAP_EXCEEDED`, `DUPLICATE_CONSULT` and `UNKNOWN_SPECIALIST` are missing from `CODE_TEXT` (`language.ts:3-30`), so the player gets "Record cap exceeded." with no reset season or alternative expert.
+  - Fees post to `professional_fees` (`consultation.ts:452-474`) and the Finance desk does not itemise consultations.
+  - No glossary entry for consultation, cap or scope (`glossary.ts:19-423`).
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

@@ -36,7 +36,7 @@ Errors **cost a round** but never advance or corrupt the sim. Unparseable JSON �
 
 ### 1.1 Batched operations (`items[]`)
 
-A phase has few rounds and each round has a call cap, but a farm can have far more chores than that (spraying twelve fields, feeding five herds, selling six lots). So every **mutating domain tool** (§4.0) takes an array of *similar* operations in one call, and read tools accept id lists.
+A phase has a bounded number of rounds, but a farm can have far more chores than rounds (spraying twelve fields, feeding five herds, selling six lots). So every **mutating domain tool** (§4.0) takes an array of *similar* operations in one call, and read tools accept id lists.
 
 ```json
 { "tool": "field_work", "action": "spray",
@@ -52,10 +52,10 @@ A phase has few rounds and each round has a call cap, but a farm can have far mo
 ```
 
 Rules:
-- **Homogeneous.** All items in one call share the same tool and `action`. Different actions go in separate calls in the same round (up to the call cap). This keeps each call's schema and validation specific; there is no catch-all "do farm things" call and no mixed-action batch.
+- **Homogeneous.** All items in one call share the same tool and `action`. Different actions go in separate calls in the same round. This keeps each call's schema and validation specific; there is no catch-all "do farm things" call and no mixed-action batch.
 - **Ordered and independent by default.** Items execute in array order, so an earlier item's reservation (crew, machine, cash, storage) is visible to later ones and a later item can legitimately return `QUEUED` or `INSUFFICIENT_FUNDS`. Each item returns its own result keyed by the caller's `ref`; one item failing does not fail the others. `"atomic": true` validates the whole batch first and applies all or nothing.
 - **Validation granularity.** A malformed envelope (unknown tool/action, bad JSON, over the size limit) rejects the whole call (`VALIDATION_ERROR`, `UNKNOWN_ACTION`, `BATCH_TOO_LARGE`). A bad item fails alone with its `ref` and the field path, unless `atomic`.
-- **One round, one call, N items.** A batch costs one call against the round's call cap and one round, however many items it contains. Provisional limits: **12 calls per round, 25 items per call** (frozen after the pilot, 14 Q2). The physical budget (01 §Phase Action Budget) is the real governor: every item reserves its own crew/machine/truck/field hours and cash, so batching is not a way to do more work than the farm can physically do.
+- **One round, N calls, N items.** A round costs one round however many calls and items it contains; there is no per-round call cap. The physical budget (01 §Phase Action Budget) is the real governor: every call and item reserves its own crew/machine/truck/field hours and cash, so batching is not a way to do more work than the farm can physically do. Calls in a round apply independently in order: an earlier reservation is visible to later ones, and one rejection never discards the others.
 - **Idempotency.** The call-level `idempotency_key` plus the item `ref` identify an item; a harness retry returns the original per-item results and charges nothing (§1).
 - **Spam rule per item.** The third identical failing item (same tool, action, arguments and error) within a phase is rejected with `LIMIT_REACHED`; the lock clears at the next phase (§5).
 - **Dry run.** `dry_run` applies to every item; items in a dry-run batch see the cumulative effect of earlier ones, so the preview matches what the live batch would do.
@@ -444,14 +444,14 @@ Cross-day memory is the typed **memory state** (§6.5), read and changed only th
 | Reflection | 3 | Memory only + `end_day` |
 | **Max/Day** | **16** | |
 
-Why these numbers: a round can carry up to 12 batched calls, so the cap limits *back-and-forth*, not the number of actions. Planning should be batched (check state → act on it in one round). Morning gets one more round because it carries the briefing triage and the heaviest ordering. The figures are provisional and are frozen only after the pilot reports observed rounds per phase (14 Q2); the engine records rounds used per phase from the first run so the cap can be set from data, with a target of the 95th percentile of rounds used on non-quiet days.
+Why these numbers: rounds bound *back-and-forth*, not the number of actions, because one round can carry any number of batched calls. Planning should be batched (check state → act on it in one round). The 10-round budget per interactive phase matches FoodTruck Bench's 10 rounds per phase, and reflection gets the same budget for memory work. The engine records rounds used per phase from the first run so budgets stay evidence-based.
 
 **Running out of rounds is never abrupt.** Every response carries `rounds_left`. When one round remains, the tool response includes a plain notice (`last round this phase: batch remaining actions, then end_phase`). On exhaustion the phase closes with an explicit `round_budget_exhausted` message that lists what was queued and what was left undone; orders already issued continue normally, nothing is rolled back, and unfinished intentions can be carried in a note at the next opportunity. The event is logged and counted as a diagnostic (22), not as an error.
 
 **Reporting.** Per run, the CLI runner records rounds per phase, quiet-pass and sleep counts, wake-trigger counts, provider/local token metrics where available, and latency per inference request (§6.4). Cost is reported and never ranked (23 §3e).
 
 **Failed calls, retries and spam (20 §2 rows 9, 12, 13):**
-- A call rejected at schema validation (`VALIDATION_ERROR`, `UNKNOWN_ID`) never touches state and is free of game cost, but still counts toward the round's call cap (provisional 12 calls per round, each carrying up to 25 `items[]`, §1.1).
+- A call rejected at schema validation (`VALIDATION_ERROR`, `UNKNOWN_ID`) never touches state and is free of game cost, but still consumes the round like any other call.
 - A call that reaches the engine and fails on a state rule (`INSUFFICIENT_FUNDS`, `FIELD_NOT_READY`, `CONTRACTOR_UNAVAILABLE`, …) is logged and costs nothing in game terms, and it still uses a round.
 - The **third identical failing call** (same tool, same arguments, same error) within a phase is rejected with `LIMIT_REACHED` without evaluation; the lock clears at the next phase.
 - Mutating calls carry idempotency keys (03 §1); a harness retry with the same key returns the original result and charges nothing.

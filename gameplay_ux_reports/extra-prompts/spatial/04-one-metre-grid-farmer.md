@@ -142,3 +142,19 @@ Primary flow: choose map detail → open a field → read the zoom badge and cel
 - The UI displays the cap and the fallback; it never invents a coverage mask.
 - Unavailable coverage is shown as unavailable, not as an estimate.
 - The threaded shard fan-out lives in the bench scripts, not the engine (`pool.ts:1-12`); the UI must not imply a worker-count control exists.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-03-observability-operations-spatial.md`.
+- **Delivered since the report** (wave run, per the area plan): notices/domains/capacity/cash-flow/spatial projections, Farm Desk shell, Zone Board with quality, Work Orders desk with coverage receipt, Grid telemetry drawer, Day Clock/sleep dialog, Night desk, spatial evidence card.
+- **Still open:**
+  - No detail selector exists. `CreateSessionRequestSchema` accepts mode, participant, seed, blindSeed, observability, stance, practice, days and maxRoundsPerPhase - no `cellM` (`protocol.ts:537-552`), and `manager.create` never passes a spatial override (`manager.ts:1184-1210`), so the player cannot choose 1 m, 5 m or 10 m even though the engine supports all three (`run-config.ts:118-131`).
+  - The map has no cells and no zoom. `FarmBoard` lays fields out by acres (`map-layout.ts:102-115`); there is no per-field cell view to inspect, paint or address.
+  - The cap meter does not exist; the only cap feedback is a post-hoc notice, and the receipt never says "simplified".
+  - The LOD ladder is invisible except as a code alert. `decideLOD`/`enforceLOD` produce a warning (`lod.ts:71-130`) that becomes a plain `GRID_LOD_DOWNGRADE` message (`grid-tick.ts:1174-1198`).
+  - The tick count is not reported anywhere; the player cannot see 1,460 ticks or a shortfall per phase.
+  - `get_grid_status` is deep but raw: it is reachable as a specialist form in Guided Farm and through the Manual tool index (`action-catalog.ts:1249-1266`; `tool-index-dialog.tsx:39-70`) with no purpose-built visual.
+  - The run detail's grid count is evidence-adjacent (persisted records), not a gameplay view, and it sits in RunDetail rather than in the season report.
+  - No Grid evidence section exists in the season recap (`season-recap.ts:295-303`).
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

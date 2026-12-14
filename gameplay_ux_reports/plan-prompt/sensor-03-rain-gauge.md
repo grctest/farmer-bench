@@ -116,3 +116,19 @@ Legend: **yes** = the surface exposes the requirement with real state; **partial
 - Hidden rainfall draws, noise multipliers, scouting math and residual valuation are engine-owned; the UI displays only the published band and scope.
 - Sensor catalog rows are content; the UI reads them.
 - Moisture and forecast truth belong to the probe and station; this feature only points at them.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-07-inputs-water-and-sensors.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: amendment profile drawer/picker, diesel depot, variety chooser, irrigation receipts, nutrient advice, water service in the wizard.
+- **Still open** (this report's own Gaps):
+  - No gauge anywhere in the player's path: the field detail has no Sensors strip, and the Info desk only lists kinds per field inside a generic table (`info-desk.tsx:539-578`). - still open
+  - The public sensor catalog data ships only the probe, weather station and yield monitor (`catalog/data/sensors/sensors.json`), while the engine catalog also defines the rain gauge and market terminal (`info-sensors.ts:34-93`); the shop cannot show a gauge row until the public catalog carries it. - still open
+  - No coverage explainer, so the likely misconception - a rain gauge measures soil moisture or predicts weather - is never addressed; the gauge's description only says "field rainfall and canopy-wetness observations" (`info-sensors.ts:41-53`). - still open
+  - The scouting read has no source label even though the multiplier is applied at request time (`info-economy.ts:646-663`, `scoutingSensorMultiplier` in `info-sensors.ts:219-232`); a student cannot tell a gauge-backed band from a farm estimate. - still open
+  - The field picker cannot show an existing gauge on a field, so the duplicate check happens only after submission (`info-economy.ts:325-340`). - still open
+  - No wrong-device recovery: asking a gauge for moisture produces no explanation and no link to the probe. - still open
+  - The Info desk's coverage matrix lists kinds, not readings, and has no "field-local vs farm-wide" distinction beyond a missing field id (`sensor-plan.ts:114-141`). - still open
+  - There is no `residualCents` in any record, so the honest NAV sentence never renders (`info-desk.tsx:246-264`). - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

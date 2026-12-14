@@ -16,6 +16,14 @@ const SHORTCUTS = [
   'fire_worker',
 ] as const;
 
+/** Player-facing names; the raw tool name stays in the button title. */
+const SHORTCUT_LABELS: Record<string, string> = {
+  hire_worker: 'Hire a worker',
+  manage_workforce: 'Manage the crew',
+  train_worker: 'Train a worker',
+  fire_worker: 'Let a worker go',
+};
+
 function asRecord(value: unknown): Record<string, unknown> {
   return typeof value === 'object' && value !== null
     ? (value as Record<string, unknown>)
@@ -153,10 +161,10 @@ export function WorkforcePanel({
               size="sm"
               variant="outline"
               disabled={!tool.available}
-              title={tool.prerequisite ?? tool.description}
+              title={`${tool.name} - ${tool.prerequisite ?? tool.description}`}
               onClick={() => onUseTool(tool.name)}
             >
-              {tool.name}
+              {SHORTCUT_LABELS[tool.name] ?? tool.name.replace(/_/g, ' ')}
             </Button>
           ))}
         </div>

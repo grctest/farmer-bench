@@ -1,7 +1,7 @@
 import type { FarmScoreView, SessionView, TurnContext } from '@/api/types.ts';
 import { money, shortHash, titleCase } from '@/lib/format.ts';
 import { fieldHistoryRow } from './crop-plan';
-import { asRecord } from './format';
+import { asRecord, qualityWord } from './format';
 import { amendmentProfileViews, nutrientAdviceViews } from './input-plan';
 import { explainCode, type JournalCategory } from './language.ts';
 import { irrigationSettlement } from './water-plan';
@@ -57,6 +57,17 @@ export interface SeasonRecapInput {
 }
 
 export const NOT_REPORTED = 'not reported';
+
+/**
+ * Whether a session status warrants the season recap. Only a finished season -
+ * the horizon reached or the farm bankrupt - is `completed`; failed, stopped
+ * and paused sessions keep their own status and must never open the recap.
+ */
+export function seasonRecapDue(
+  status: SessionView['status'] | undefined,
+): boolean {
+  return status === 'completed';
+}
 
 export const NEXT_STEPS = [
   'Start a new season',
@@ -190,6 +201,17 @@ function moneyRows(
     estimated.push({
       ...moneyRow('Borrowing base', lender.advanceCents, 'estimated'),
       detail: 'Lender advance on pledged collateral; not cash in hand',
+    });
+  }
+  const pasture = context?.desks?.pasture;
+  if (pasture !== undefined) {
+    const grazingRentCents = pasture.leases.reduce(
+      (total, lease) => total + lease.annualRentCents,
+      0,
+    );
+    estimated.push({
+      ...moneyRow('Grazing rent (annual)', grazingRentCents, 'estimated'),
+      detail: 'Contracted annual rent across grazing leases; not posted rent',
     });
   }
   return { settled, estimated };
@@ -509,6 +531,53 @@ function inputRows(context: TurnContext | undefined): readonly RecapRow[] {
       'Variety ids and per-variety yields are not published to the dashboard.',
     ),
   );
+  const pasture = context.desks?.pasture;
+  if (pasture !== undefined) {
+    rows.push({
+      label: 'Pasture',
+      state: 'reported',
+      value: `${pasture.pastureAcres} acres · ${pasture.paddocks.length} paddock(s) · ${pasture.stocking.length} herd(s)`,
+      detail: `1 AUM = ${pasture.acresPerAum} acre(s) at sustainable stocking.`,
+    });
+    const overstocked = pasture.stocking.filter((row) => row.overstocked);
+    rows.push(
+      overstocked.length === 0
+        ? {
+            label: 'Stocking',
+            state: 'reported',
+            value: 'Every herd is within the sustainable band',
+          }
+        : {
+            label: 'Stocking',
+            state: 'reported',
+            value: `${overstocked.length} herd(s) over the band: ${overstocked
+              .map((row) => row.herdId)
+              .join(', ')}`,
+            detail:
+              'Condition loss and mortality under overstocking are engine-priced; the season attributes them here.',
+          },
+    );
+    const reserve = pasture.reserve;
+    rows.push(
+      reserve === undefined
+        ? notReported(
+            'Forage reserve',
+            'No grazing reserve was published for this run.',
+          )
+        : {
+            label: 'Forage reserve',
+            state: 'reported',
+            value: `${reserve.estimatedHayKg} kg hay · silage ${reserve.silageQualityScore}/100`,
+            detail: `Basis: ${reserve.basis}`,
+          },
+    );
+    rows.push(
+      notReported(
+        'Per-field intake',
+        'The livestock tick returns one herd total, not the split across fields, so intake per field is not shown.',
+      ),
+    );
+  }
   return rows;
 }
 
@@ -545,12 +614,27 @@ function spatialRows(context: TurnContext | undefined): readonly RecapRow[] {
     (notice) => notice.code === 'GRID_SHARD_PARITY',
   );
   const capped = (context?.noticesDropped ?? 0) > 0;
+  const closed = fields.filter((field) => field.qDay !== undefined);
+  const settled = closed.filter((field) => field.qualitySource === 'settled');
+  const stripFields = fields.filter((field) => field.strips !== undefined);
+  const stripFailures = fields.filter(
+    (field) => field.stripsReconcile === false,
+  );
+  const neutralZones = stripFields.flatMap((field) =>
+    (field.strips ?? []).filter((zone) => zone.neutral),
+  );
+  const nutrientZones = fields.filter(
+    (field) => field.nutrientQByZone !== undefined,
+  );
   return [
     {
       label: 'Grid world',
       state: 'reported',
-      value: spatial.worldScope ?? 'not reported',
-      detail: 'Roll-up cache scope; GridWorld carries no separate id.',
+      value: 'not reported',
+      detail:
+        spatial.worldScope === undefined
+          ? 'GridWorld carries no id and no roll-up cache scope was published.'
+          : `GridWorld carries no id; the roll-up cache scope is ${spatial.worldScope}.`,
     },
     {
       label: 'Roll-up cache',
@@ -599,6 +683,73 @@ function spatialRows(context: TurnContext | undefined): readonly RecapRow[] {
         (capped
           ? `The notice slice was capped (${context?.noticesDropped ?? 0} dropped), so a parity event may be outside it.`
           : 'No parity event was recorded this season.'),
+    },
+    {
+      label: 'Day close',
+      state: closed.length === 0 ? 'not reported' : 'reported',
+      ...(closed.length === 0
+        ? {
+            detail:
+              'No day has closed on this grid yet; quality settles at Night.',
+          }
+        : {
+            value:
+              settled.length === closed.length ? 'pass' : 'diagnostic only',
+            detail: `${closed
+              .slice(0, 3)
+              .map(
+                (field) =>
+                  `${field.fieldId} ${qualityWord(field.qDay ?? 0)} ${(field.qDay ?? 0).toFixed(2)}`,
+              )
+              .join(' · ')}${settled.length === closed.length ? '' : ' - some values are last-tick stats, not the settled seam'} · channel means are not published`,
+          }),
+    },
+    {
+      label: 'Zone strips',
+      state: stripFields.length === 0 ? 'not reported' : 'reported',
+      ...(stripFields.length === 0
+        ? {
+            detail:
+              'No live grid has allocated strips; strips appear with the first Night tick.',
+          }
+        : {
+            value: stripFailures.length === 0 ? 'pass' : 'fail',
+            detail: `${stripFields.length} field(s) with strips${
+              neutralZones.length === 0
+                ? ''
+                : ` · ${neutralZones.length} zone(s) with no cells (neutral)`
+            }${stripFailures.length === 0 ? '' : ` · ${stripFailures.map((field) => field.fieldId).join(', ')} do not reconcile`}`,
+          }),
+    },
+    {
+      label: 'Layer inventory',
+      state:
+        spatial.layers === undefined ? 'not reported' : 'reported',
+      ...(spatial.layers === undefined
+        ? { detail: 'The observation published no layer names.' }
+        : {
+            value: `${spatial.layers.length} name(s)${
+              spatial.liveChecksum === undefined
+                ? ''
+                : ` · checksum ${shortHash(spatial.liveChecksum)}`
+            }`,
+            detail: `The memory estimate counts ${spatial.estimateLayers ?? '?'} arrays for ${spatial.namedLayers ?? '?'} named layers and channels - a deliberate divergence, not an error.`,
+          }),
+    },
+    {
+      label: 'Burn threshold',
+      state:
+        spatial.burnThresholds === undefined ? 'not reported' : 'reported',
+      ...(spatial.burnThresholds === undefined
+        ? { detail: 'No burn threshold table was published.' }
+        : {
+            value: `${spatial.burnThresholds.length} rule(s) · per cell`,
+            detail: `${nutrientZones.length} field(s) publish burn-adjusted nutrient quality; ${
+              nutrientZones.length === 0
+                ? 'the per-cell burn summary itself is not published'
+                : 'a low zone value is a burn signal'
+            }.`,
+          }),
     },
     notReported(
       'Codec verification',

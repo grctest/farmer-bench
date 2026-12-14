@@ -134,3 +134,21 @@ Legend: yes = the surface covers it; partial = some data or step exists but the 
 - The 35 °C drying limit, moisture gates and grade discounts are catalog and engine truth.
 - Settlement, shrink and NAV are engine settlement; the UI reconciles the ticket.
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-01-consequence-chains.md`.
+- **Delivered since the report** (wave run, per the area plan): work-window strip with wrap-around, alert ranking/dedupe/critical floor, HUD deadline pin, herd care-due card.
+- **Still open:**
+  - The shatter deadline is invisible until the alert text appears: `DRY_BEAN_SHATTER_DEADLINE_DAY` and the 12 lb/day curve (`crop-quality.ts:2097-2120`) are never read by the client, and the alert (`observe-alerts.ts:1373-1390`) has no countdown, pod count or projected pounds before the deadline.
+  - No dryer control exists, so the 35 °C limit (`drying.ts:1904`, `:1910-1915`) cannot be respected or violated deliberately; the "Bins & dryer" panel (`crop-desk.tsx:1180-1222`) is a lot list.
+  - The 22% severe gate (`crop-quality.ts:2199`) is replaced in the UI by a generic 15% harvest note (`crop-plan.ts:338-344`) and a 15% storage warning (`lot-quality.ts:389-393`, `:648-658`).
+  - Sclerotinia's sunflower link (`crop-quality.ts:1624-1626`) is not explained by `rotationHint` (`crop-plan.ts:216-247`), which reads only the predecessor id and prints legume notes.
+  - Splits and foreign material cannot be diagnosed: the protocol lot view has `crackedGrainPct` and `dockagePct` but no splits or foreign-material share (`protocol.ts:647-679`), so a refusal reason from `cropQualityRefusal` (`crop-quality.ts:2260-2310`) cannot be shown line by line.
+  - Heat damage is not itemised: the engine carries `overheated` into germination and refusal (`crop-quality.ts:2149-2170`, `:2324-2345`), but the lot passport shows no heat-damage line.
+  - The recondition action is engine-only; the frontend catalog has no reconditioning verb (`action-catalog.ts:44-947`).
+  - Bin heat is a badge, not a page: `storage-desk.tsx:349-357` shows "heating" with no temperature, trend or aeration preview.
+  - No dry-bean, shatter, splits or Sclerotinia terms in the glossary (`src/_astro/src/game/glossary.ts:18-422`).
+  - `TurnContext.fields` is `readonly unknown[]` (`protocol.ts:1199`), so the crop desk guesses keys (`crop-desk.tsx:78-98`).
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

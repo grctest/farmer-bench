@@ -131,3 +131,19 @@ Legend: yes = the mode exposes the task end to end; partial = something exists b
 - Certification exam definitions and machine specialty requirements are catalog and engine rules (`workforce.ts:39-44`; `scheduler/index.ts:195-201, 250-270`).
 - The wage-band key versus role-string naming is an engine/catalog detail the UI surfaces only as a plain wage label.
 - Calibration and cold-start machinery state are engine values (`machinery-system.ts:380-528`).
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-10-people-and-contractors.md`):
+  - delegation board
+- **Still open** (this report's own Gaps):
+  - **No checklist at the point of decision.** The engine knows every gate (`scheduler/index.ts:287-410`), but the player picks an operator from a text box and learns the reason only from a refusal code. - still open
+  - **The operator's terms are hidden.** Shift hours, specialty, no-show probability, CDL exemption miles, qualified operations and hours used today are all in `readiness.crew` (`observe-views.ts:4090-4116`) and none of it is read by the client. - still open
+  - **The fatigue scale disagrees with itself.** The wizard gauge warns at 50 and turns danger at 80 (`worker-task-wizard.tsx:171-181`), the coverage gap starts at 70 (`crew-plan.ts:467-468`), and the hard stop is 90 (`labor.ts:465-476`). - still open
+  - **Overtime is a warning, not a number.** `taskWageEstimate` computes base pay only (`worker-plan.ts:55-69`); no 1.5x line or post-shift hours appear before confirm. - still open
+  - **Machine readiness is a separate room.** Calibration lives under Equipment (`equipment-desk.tsx:981-1010`) and is not echoed on the assignment form; cold-start risk is not projected at all. - still open
+  - **Certification is paperwork without a face.** Exams run inside `manage_workforce` (`workforce.ts:37-60`), with retry days in the People desk training list (`people-desk.tsx:996-1041`), but no badge, expiry or "required for spray" link. - still open
+  - **The default hire is not explained.** Nothing tells the player that leaving the role blank yields an operator. - still open
+  - **No recovery shortcut.** `rest_worker` exists (`labor.ts:830-875`) but no UI offers `Rest` beside an exhausted operator. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

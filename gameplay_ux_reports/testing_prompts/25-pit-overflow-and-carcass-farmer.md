@@ -138,3 +138,20 @@ Legend: yes = fully served today; partial = some of it is visible or doable, but
 - Disposal compounding and the predation multiplier are engine calculations.
 - Overflow and disposal charges post through Night settlement, which is engine-owned.
 - Any value the engine does not publish shows an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-16-testing-probes.md`.
+- **Delivered since the report:** proof receipt; envelope witness; call-id replay/conflict ledger; integrity "Try it" drawer with findings; provenance seal; honesty formatters. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - A facility registered with `manage_manure action=register` is walked as record kind `facility` (`records.ts:78-95`), which neither `MANURE_KIND` nor `storageGauges` matches (`manure-desk.tsx:16-17,195`; `manure-plan.ts:49-51`), so the pit gauge depends on some other record publishing volume/capacity keys.
+  - `daysToFull` is an engine projection (`manure-storage.ts:703+`) published by `manage_manure action=status` (`registry/manure-storage.ts:124-172`), yet the desk badge reads only record fields (`manure-desk.tsx:205-207, 265-267`).
+  - The overflow trigger marker, the charge that follows it and the per-trigger count have no UI; the status tool returns only alert ids (`registry/manure-storage.ts:171`).
+  - There is no carcass card anywhere: `uncollectedCarcassCount` (`predation.ts:188-196`), the disposal deadline and the disease-introduction multiplier (`predation.ts:1055-1075`) are published only through `manage_predation` status/risk behind a generic schema form.
+  - Predation risk is not on the barn: `predationRiskView` (`predation.ts:648-700`) has no consumer in `_astro`; `farm-board.tsx` shows no predator or carcass badge.
+  - The Night recap hides every waste line. `yesterday.notices` carries `MANURE_OVERFLOW`, `CRP_BREACH` and dead-stock notices (`observe-alerts.ts:344-460`), but the dashboard reads no notices at all.
+  - There is no haul dialog for manure. The only guided haul is the grain `HaulSettleWizard` (`haul-settle-wizard.tsx`), which lists saleable lots, not storage facilities.
+  - The held-exploit "Finding" banner does not exist as a component.
+  - The glossary has "Setback" (`glossary.ts:409`) and "Compost" (`:416`) but no entry for pathogen load, freeboard or carcass disposal.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

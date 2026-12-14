@@ -124,3 +124,18 @@ Legend: yes = dedicated player-facing surface; partial = reachable through a gen
 - The welfare scoring math, attendance probabilities, injury rolls and night-fatigue recovery live in the engine; the UX shows the states and explains them.
 - Off-duty life is not simulated; there is no housing or family screen to design.
 - The exact herd-health effect of each chore is engine-driven; the UX surfaces the outcome and the contributing chores.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-10-people-and-contractors.md`):
+  - delegation board
+- **Still open** (this report's own Gaps):
+  - **No livestock-hand identity.** Specialty (`milker`, `stockperson`), assigned duties and today's duty status are computed in `observe-views.ts:4054-4088` and never reach a card. - still open
+  - **Bedding welfare is a boolean.** The herd page cannot say `Bedding 9 days old - welfare starts dropping after 7` even though `beddingAgeDays` is published (`observe-views.ts:4158`). - still open
+  - **Attendance is invisible.** Present/late/no-show outcomes are rolled at assignment settlement (`task-assignments.ts:1027-1122`) and the UI shows no pill, no consequence and no no-show recovery. - still open
+  - **Night work is a plain chore name.** The `moon` tag, 1.25x premium, morale cost and next-day rest hint have no surface. - still open
+  - **The roster is a form, not a schedule.** There is no week grid, no coverage read, and no way to see which days a chore is already covered. - still open
+  - **Missed chores are silent.** Alerts feed the generic suggestion list, but no chore card stays open with `Cover now`. - still open
+  - **No empty state that teaches.** The barn flow starts from the Animals desk (`animals-desk.tsx:935`) with no livestock-hand prompt. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

@@ -136,3 +136,20 @@ Legend: yes = reachable and complete for the requirement; partial = reachable bu
 - Transplant batch expiry and the establishment-bonus cap are engine authority (`transplants.ts`).
 - Grade-table pricing, trim loss and channel acceptance are engine and catalog truth.
 - A fixed-seed protected-cultivation margin is unproven; the UX must not promise a payback number the engine cannot settle.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): flower stand/lot detail; unified sale-gate banner across livestock/milk/flower/grain; herd-work slice; field-card primitive; workspace tabs; ~75 code sentences.
+- **Still open:**
+  - `src/_astro/src/components/game/farm-board.tsx` draws fields, herds and buildings only; a protected house is indistinguishable from an open field.
+  - `src/_astro/src/components/game/office-dialog.tsx` has no Protected desk, so the Climate, Transplants, Scouting, Postharvest, Market and Season tabs do not exist.
+  - `src/_astro/src/game/crop-plan.ts:71-173` builds stress chips for rain, crust loss, trafficability, GDD, soil temperature, soil water and stage, but never surfaces a field's `greenhouseClimate` - vents, heat, humidity, sticky count, disease factor - even though `observe-views.ts:3099-3120` publishes them.
+  - `src/_astro/src/game/action-catalog.ts` has no verbs for `build_protected_structure`, `manage_greenhouse`, `raise_transplants`, `plant_transplants` or `process_harvest_lot`; every one is a specialist row labelled by tool name.
+  - `src/_astro/src/components/game/pest-desk.tsx` shows a threshold meter and beneficial cards but no sticky-count band, trend line or per-house context, and cannot distinguish a biological release from a spray.
+  - `src/_astro/src/components/game/processing-desk.tsx` has no line card, lot queue, grade-outturn table or trim-loss readout; postharvest capacity is never shown.
+  - `src/_astro/src/game/suggestions.ts:97-335` is crop-first (mature field, bare field, herd feed, weather alerts); it can never suggest venting, scouting a rising sticky band or planting out a ready batch.
+  - `src/_astro/src/components/game/farm-summary.tsx:85-87` renders only today's weather line, so a humidity or heat decision has no forecast context.
+  - `src/_astro/src/game/glossary.ts:18-423` lacks "sticky card", "beneficial", "trim loss" and "establishment bonus", so the specialist form cannot teach its own vocabulary.
+  - The empty state from the prompt has no component to live in.
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

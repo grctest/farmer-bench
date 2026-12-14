@@ -1,26 +1,23 @@
-export interface OnboardingStep {
+export interface OnboardingCard {
   readonly title: string;
   readonly body: string;
+  readonly bullets: readonly string[];
 }
 
-export const ONBOARDING_STEPS: readonly OnboardingStep[] = [
-  {
-    title: 'This is your farm',
-    body: 'The map shows your fields, herds and buildings. Click anything on it to select it, then use the quick actions for that entity. The top bar shows the day, weather, cash, debt and rounds left.',
-  },
-  {
-    title: 'Do a few chores',
-    body: 'Pick a chore from the action dock. Each confirmed action (or plan) uses one round, so batch several chores into a plan when you can. Read the preview before you commit.',
-  },
-  {
-    title: 'Read what happened',
-    body: 'The journal records every result in plain language. Inbox holds answers from informational tools, and the Alerts and Deadlines tabs show what needs attention.',
-  },
-  {
-    title: 'When you need more',
-    body: 'Office is your record book, market board and domain workspace. Shop buys seed, animals and equipment. More tools exposes every remaining tool. Advance the phase when the work is done.',
-  },
-];
+/**
+ * One short welcome card instead of a tour. The rest is taught in context by
+ * the coach mark, the quest ladder and the recommended chore.
+ */
+export const ONBOARDING_CARD: OnboardingCard = {
+  title: 'You run the farm',
+  body: 'Pick one chore at a time and the farm crew does the heavy lifting. There is no wrong first move - the farm tells you what it needs.',
+  bullets: [
+    'Start with the recommended chore in the action dock.',
+    'Each chore uses one round; the pips in the top bar show what is left.',
+    'Press Next phase when the work is done, or Rest to skip ahead.',
+    'Sound is off by default - turn it on in Settings.',
+  ],
+};
 
 const KEY_PREFIX = 'farmbench:game:onboarded:';
 

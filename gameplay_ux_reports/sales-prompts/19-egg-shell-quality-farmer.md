@@ -137,3 +137,20 @@ Primary flow: open the hen-house card → read shell meter and guide status → 
 - Poultry production, health and housing models that set shell quality.
 - Buyer standards, breaker demand and price data for egg channels.
 - Automation rule semantics for a crack-rate alert.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: in-progress.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`.
+- **Delivered since the report:** market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - The egg room does not exist. The only egg-facing card is the herd page's generic production line (`animals-desk.tsx:136-145`), so the player never sees grade counts, cracks, dirt or value at a glance.
+  - `shellQualityPct` is a first-class engine value (lay multiplier `engine/poultry.ts:646-655`, B grade below 80% `:90-114`) but it is not in the herd observation sent to the dashboard; the player can read it only by running `manage_poultry action=status` (`tools/registry/poultry.ts:244-280`).
+  - Floor-egg breakage and contamination are priced (`poultry.ts:720-765`) yet have no visible share; a contaminated lot can only be discovered at sale refusal or after paying the $25.00 disposal (`food-safety.ts:765-800`).
+  - The housing premium and shell multiplier are applied silently at settlement (`registry-livestock-sales.ts:1238-1242`). The sale preview (`game/sale-estimate.ts:14-44`) shows base, haircut and net only, so the premium is never a named line.
+  - No guide card maps housing, nesting, range, feed or enrichment to the premium. The player cannot tell whether 1.12 was earned or missed.
+  - The sale table is grain-shaped: columns Lot / Crop / Qty / Grade / Net / Haircut / Moisture (`market-depth.tsx:79-149`), with inspection gauges limited to wet holding, moisture, test weight, mycotoxin and dockage (`game/lot-quality.ts:259-313`) - none of which is an egg defect.
+  - There is no breaker outlet, no storage limit shown, and no way to set cracked eggs aside; the loss is simply absorbed into the collected total.
+  - The shell-quality alert (`poultry.ts:977-984`) is the only causal message, and it names no lever; heat, crowding, age and calcium are all possible in the model but none is offered as a next action.
+  - Automation exists as an engine profile but the crack-rate alert rule is not offered, and the automation log is not surfaced as egg-specific history.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

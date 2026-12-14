@@ -126,3 +126,19 @@ Legend: yes = a dedicated, reachable surface; partial = only through a generic f
 - Drilling-versus-planting agronomy, emergence and residue handling are engine-owned; the UI translates their outcomes.
 - Cover-crop benefits (erosion, nutrients, grazing) are separate core systems; this prompt only shows what exists.
 - Whether drilling and planting share one crew pool or two is a simulation design question; the UX reflects the configured pool.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-10-people-and-contractors.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: crew readiness + worker cards, counterparty standing, contractor shelf/peak marker, consult reply card, delegation board.
+- **Still open** (this report's own Gaps):
+  - `contractor-booking-wizard.tsx:164-196`: drilling and planting are adjacent buttons with no explanation - a student cannot see the different crop fit, price or pool size. - still open
+  - `contractor-desk.tsx:246-259`: the Drilling row cannot book, and the wizard's week strip does not mark low crew-days. - still open
+  - `crew-plan.ts:79-115`: the cheapest-week badge is the only emphasis; the small pool and spring peak (`PEAK_WEEK.drill = 6`, `contractor-capacity.ts:82`) are invisible. - still open
+  - `crop-desk.tsx:186-251`: the Plant button is crop-generic; no cover-crop or small-grain phrasing tells the player this is the drill path. - still open
+  - `field-stand-card.tsx:156-266`: the stand card does not name the seeding method or residue handling, and there is no report immediately after drilling. - still open
+  - `plan-tray.tsx:35-118`: booking and drilling are separate entries with no hand-off chip. - still open
+  - `suggestions.ts:97-341`: no suggestion mentions the closing cover-crop window or the tight drill pool. - still open
+  - `glossary.ts:65-71`: `Cover crop` exists, but drill versus planter, seed units and the crew pool are not explained. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

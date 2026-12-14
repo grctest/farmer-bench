@@ -135,3 +135,20 @@ Legend: yes = dedicated player-facing surface; partial = reachable through a gen
 - Whether the field buffer is packaged into the harvest gate is engine behaviour; the UI reports the settled grade.
 - Protection capacity and per-night arm limits are engine rules; the UI shows them but cannot raise them.
 - Forecast uncertainty is engine weather data; the UI must always show the band and never a false precise low.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
+- **Delivered since the report:** regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - **No frost surface in the Crop desk.** `CropDesk` has stand rows and a harvest-readiness card, but nothing renders the next cold nights, hardiness or capacity; the frost watch exists only for perennial blocks (`src/_astro/src/components/game/perennial-desk.tsx:218-253`).
+  - **The suggestion sends frost to the wrong verb.** A frost alert becomes `Protect the crop from frost` with action `spray` (`src/_astro/src/game/suggestions.ts:76-94,175-190`), while the real protection is `manage_water_ops` arming, which is not in the action catalog (`src/_astro/src/game/action-catalog.ts`).
+  - **The planting gate is a warning at the bottom of a preview.** Tender crops are gated with an override (`src/farmbench/engine/water-rights.ts:1260-1312`), yet the player meets it as text inside a generic form after choosing the crop, not as a banner with the crop list and a risk statement.
+  - **Capacity is invisible until it fails.** `MAX_FROST_ARMS_PER_NIGHT = 4` (`src/farmbench/engine/water-operations.ts:76`) is never shown as a gauge, and the failure state returns a code rather than a "which two fields?" choice.
+  - **The night receipt is a notice string.** `survival 0.70` is engine shorthand; there is no per-field card with the reached temperature, the band it did or did not beat, and the stand outcome.
+  - **Protection looks stronger than it is.** A successful guard is 0.70 (0.85 on mild nights) (`src/farmbench/engine/water-rights.ts:1364-1378`), plus 3 °C for the guard night (`src/farmbench/engine/water-operations.ts:63`), yet nothing tells the player it is a partial save, not immunity.
+  - **The buffer is a hidden modifier.** Structure degrees (`src/farmbench/engine/protected-cultivation.ts:92-97`) change the gate silently.
+  - **No grade preview.** The player commits to harvest without seeing `grade if today` versus `grade if frost first` and the price difference.
+  - **No glossary.** `hardiness`, `frost protection` and `frost gate` are absent from `src/_astro/src/game/glossary.ts`.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

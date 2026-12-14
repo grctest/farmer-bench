@@ -122,3 +122,19 @@ Legend: yes = a designed surface exists; partial = raw or partial data is shown;
 - Subscription cancellation does not exist in the engine or registry; it needs an engine command before the UX can ship.
 - Scheduled deliveries do not exist - a subscription reduces noise, waives covered visit fees and shortens lag; a delivery timeline needs engine delivery records or stays an honest purchase/expiry view.
 - Ledger itemisation of subscription fees is an accounting change, not a UI string.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-04-information-integrity-interaction-validity.md`.
+- **Delivered since the report** (wave run, per the area plan): evidence drawer, release panel + `GET /release`, integrity and run-verify tabs (Boundaries/Records/Money), info workbench, scheduler fairness.
+- **Still open:**
+  - The subscription projection carries `availableSubscriptions`, `coveredSourceIds` and a combined `noiseMultiplier` (`observe.ts:3456-3470`), and the Info desk reads none of them - it rebuilds a weaker list from entity records (`info-desk.tsx:234`, `sensor-plan.ts:155-180`).
+  - `subscriptionStatus` cannot find a term because `ActiveSubscription` has no `durationDays` field (`sensor-plan.ts:162-164`; `info-state.ts:44-56`), so every row reads "term not published".
+  - The renewal banner names the wrong verb: `information['enablingTool']` is `get_advice` in the desk projection (`observe.ts:3523`), so `info-desk.tsx:607-609` says "Renew with get_advice" when renewal is `subscribe`.
+  - No delivery timeline is possible as described: the engine schedules no deliveries, it only waives visit fees and shortens advice lag (`info-subscriptions.ts:176-208`).
+  - No lag comparison: `lagReductionDays` and the per-source `advisedLagDays` result (`info-subscriptions.ts:194-208`) are never shown beside the published base lag (`info-advice.ts:538-543`).
+  - No cash itemisation: the fee is a `professional_fees` debit (`info-common.ts:59`) and the Finance desk's expense surface does not separate subscription fees from other professional fees.
+  - Cancellation does not exist at any layer; there is no tool, route or engine command to cancel a subscription.
+  - The only fidelity number shown to a player is the noise multiplier buried in a sensor record, not a "what this plan does for you" line.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

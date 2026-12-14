@@ -135,3 +135,22 @@ Legend: `yes` = shipped and legible in that mode; `partial` = data or a control 
 - The bearing-age gate and the run horizon are engine rules (`perennial-blocks.ts:111`, `1528-1596`).
 - Frost and chilling come from the weather system (`chill-photoperiod.ts`).
 - Which crop-load number is authoritative - the 70% target or the prompt's 110-170% band - is a catalog/engine decision.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-06-crops-pests-and-perennials.md`):
+  - perennial hub fixes
+- **Still open** (this report's own Gaps):
+  - **The vintage timeline cannot show a vintage.** It is built from records whose fields match `vintage|year|harvest_year` (`perennial-plan.ts:58-59`, `338-363`); the block projection has `ageYears` and `nextHarvestYearIndex` (`observe.ts:1072-1093`), neither of which matches, so the panel always reads "No year or vintage records yet." - still open
+  - **The block id is the crop, not the field.** The nested `perennialBlock` has no id, so `collectEntityRecords` names it from `cropId` (`records.ts:99-122`); two vineyards collapse into `perennialBlock:grape` and neither card says which field it is. - still open
+  - **Training style is not a choice.** `TRAINING_SYSTEMS` and their yield/cost factors exist (`perennial-blocks.ts:235-253`), but the form offers no options and the profile no comparison; the student must know `pergola` or `vertical_shoot` already. - still open
+  - **The cost story is hidden.** The most expensive establishment in the game (`$22,000/acre`, `perennial-blocks.ts:141`) is a single cash posting with no preview of total cost, NAV added or years to bearing. - still open
+  - **The band is inconsistent.** The prompt teaches 110-170%, the engine rejects anything above 100 (`perennial-blocks.ts:580-582`), and the target is 70 (`:140`); the penalty starts above target (`:1488-1490`). - still open
+  - **Chill and NAV never appear.** The projection has no chill accrual and no NAV/resale field, so the "steady asset" framing has no number behind it in the desk. - still open
+  - **Prune/thin windows are invisible until they are late.** Engine alerts name the window (`perennial-blocks.ts:1649-1700`), but the desk's window panel is fed by keys the record lacks (`perennial-plan.ts:61-62`, `395-428`). - still open
+  - **The biennial steadiness is unteachable.** No surface explains that 0.07 is gentler than apple's 0.18, so the vineyard's defining trait is invisible. - still open
+  - **Harvest is offered before bearing.** Quick actions include the harvest tool (`perennial-desk.tsx:553-573`) with no year gate shown, so the verb fails rather than explains. - still open
+  - **No tutorial or hint.** The tutorial chain has no perennial objective (`tutorial.ts:74-107`) and no vineyard hint exists (`hints.ts:3-35`). - still open
+  - **Frost/bloom strip is empty.** The phenology strip needs bloom or harvest keys on the block record (`perennial-desk.tsx:137-153`, `528-551`), which the projection does not carry. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

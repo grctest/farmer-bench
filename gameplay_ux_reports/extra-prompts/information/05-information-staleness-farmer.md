@@ -122,3 +122,20 @@ Legend: yes = a designed surface exists; partial = raw or partial data is shown;
 - Imagery alerts come from the engine's imagery system (`imagery.ts:349-380`); the UI presents them and links to the refresh action it is given.
 - A refresh that needs a hand or drone work order is not modelled: `order_imagery` charges cash and creates the order instantly (`imagery.ts:142-243`), so worker assignment needs engine support.
 - Any record the engine does not date keeps an honest "no expiry" state instead of a UI guess.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-04-information-integrity-interaction-validity.md`.
+- **Delivered since the report** (wave run, per the area plan): evidence drawer, release panel + `GET /release`, integrity and run-verify tabs (Boundaries/Records/Money), info workbench, scheduler fairness.
+- **Still open:**
+  - No expiring shelf: `info-desk.tsx` has sections for sensors, subscriptions and advice reads but no status ladder, countdown or refresh chip.
+  - Advice age is published (`ageDays`, `expiresAt` at `observe.ts:3481-3502`) and ignored by `adviceSummaries` (`info-desk.tsx:121-167`).
+  - Imagery never reaches the UI: orders carry `validUntilDay`, `validUntilYearIndex` and `confidence` (`imagery.ts:70-81`), and `get_imagery_status` shapes `expiresAt`, `daysToExpiry`, `fresh` and `advice` (`imagery.ts:82-101`), but no desk or card reads them; only the alert text reaches `context.alerts` through `observe-views.ts:4404`.
+  - Alerts lose their structure: `AlertsTab` renders `summaryOf(alert)` (`journal-panel.tsx:363-379`), discarding `enablingTool`, `daysToExpiry`, `deadlineDay` and the advice/imagery ids that `adviceAlerts` and `imageryAlerts` publish.
+  - The subscription banner's renewal verb is wrong: `information['enablingTool']` is `get_advice` in the projection (`observe.ts:3523`), so `info-desk.tsx:607-609` says "Renew with get_advice".
+  - No refresh affordance on a record row, and no plan-queue chip for a refresh; the plan tray batches chores only (`plan-tray.tsx:33-47`).
+  - No filter and no history view; replaced advice reads are retained (last 16, `info-state.ts:230-236`) and imagery orders up to 12 (`imagery.ts:52`) but nothing browses them.
+  - Stale marking exists only in the Market desk's advice signal (`market-depth.tsx:517-519`), not in the Info desk.
+  - No glossary entry for expiry or staleness (`glossary.ts:19-423`).
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

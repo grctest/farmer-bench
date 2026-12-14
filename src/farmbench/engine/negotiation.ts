@@ -112,18 +112,45 @@ const NEGOTIATED_SALE_MAX_PRICE_MULTIPLE = 2;
 /** Min multiple of the engine mark allowed when a negotiated sale settles. */
 const NEGOTIATED_SALE_MIN_PRICE_MULTIPLE = 0.5;
 
+/** Published settlement band around the engine mark for a negotiated sale. */
+export interface NegotiatedSaleBand {
+  readonly minCents: number;
+  readonly maxCents: number;
+  readonly minMultiple: number;
+  readonly maxMultiple: number;
+}
+
+/**
+ * Returns the published settlement band around a positive engine mark.
+ * Purpose: the desk and the settlement gate read one band instead of
+ * re-deriving the multiples. Owner: engine/negotiation.ts. Sync: the
+ * multiples above are the only authority; a non-positive mark publishes no
+ * band rather than a guessed range.
+ */
+export function negotiatedSaleBand(
+  markCents: number,
+): NegotiatedSaleBand | null {
+  if (!Number.isFinite(markCents) || markCents <= 0) return null;
+  return {
+    minCents: Math.max(
+      1,
+      Math.floor(markCents * NEGOTIATED_SALE_MIN_PRICE_MULTIPLE),
+    ),
+    maxCents: Math.ceil(markCents * NEGOTIATED_SALE_MAX_PRICE_MULTIPLE),
+    minMultiple: NEGOTIATED_SALE_MIN_PRICE_MULTIPLE,
+    maxMultiple: NEGOTIATED_SALE_MAX_PRICE_MULTIPLE,
+  };
+}
+
 /** Checks an agreed price against the published engine-mark settlement band. */
 export function negotiatedSalePriceWithinBand(
   markCents: number,
   priceCents: number,
 ): boolean {
-  if (!Number.isFinite(markCents) || markCents <= 0) return false;
   if (!Number.isSafeInteger(priceCents) || priceCents <= 0) return false;
-  return (
-    priceCents >=
-      Math.max(1, Math.floor(markCents * NEGOTIATED_SALE_MIN_PRICE_MULTIPLE)) &&
-    priceCents <= Math.ceil(markCents * NEGOTIATED_SALE_MAX_PRICE_MULTIPLE)
-  );
+  const band = negotiatedSaleBand(markCents);
+  if (band === null) return false;
+  return priceCents >= band.minCents && priceCents <= band.maxCents;
 }
 
 /** Output subjects are sold by the farmer; every other subject is paid for. */
@@ -562,6 +589,20 @@ export function reopenNegotiationSession(
     offers: [],
     note: 'reopened',
   };
+}
+
+/**
+ * Walks away from an open negotiation. Purpose: the player can end a session
+ * without settling or burning the buyer; the relationship score and offer
+ * history are kept so `reopen_negotiation` can resume under the same id.
+ * Owner: engine/negotiation.ts. Sync: `withdrawn` is an accepted session
+ * status and reopen treats it like expired or refused.
+ */
+export function withdrawNegotiationSession(
+  session: NegotiationSessionState,
+): NegotiationSessionState {
+  if (session.status !== 'open') return session;
+  return { ...session, status: 'withdrawn', note: 'withdrawn' };
 }
 
 /** Expires a session once its date has passed without agreement. */

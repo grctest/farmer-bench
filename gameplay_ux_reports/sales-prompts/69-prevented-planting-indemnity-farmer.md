@@ -138,3 +138,22 @@ Legend: yes = the flow exists end to end; partial = the data or a control exists
 - The multi-day event and its loss determination come from the event system.
 - Dedupe keys and Night settlement are engine rules.
 - Acreage report requirements are compliance rules.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: in-progress.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`.
+- **Delivered since the report:** market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - Guided Farm has no insurance surface at all: the money desk is a portfolio ledger, not a policy card (`finance-desk.tsx:203-512`).
+  - `claimCauses` lists hail, frost, drought, flood, disease, fire, wind and other, so a prevented-planting claim is filed as a generic loss (`insurance-plan.ts:47-56`).
+  - The final plant date is calibrated (`calibrated-finance.ts:145,158,171`) and the notice is a compliance item (`compliance-system.ts:74-80`), but no UI reads either.
+  - APH history is available to the engine (`aphYieldFromHistory`, `insurance-engine.ts:436`; `aphHistoryYears`, `insurance-engine.ts:246`) yet the player sees a single number in a table.
+  - The premium split is unprojected: `subsidyPct` (`insurance-engine.ts:209`) never reaches a component, so the policy drawer shows gross premium only.
+  - The acreage report is a separate tool with no link from the claim wizard; the wizard collects only policy, cause, acres and a free-text note (`insurance-claim-wizard.tsx:28-35,148-195`).
+  - Dedupe and cumulative-acre rules are enforced in the handler (`insurance.ts:843-889`) but the UI cannot show an existing claim before the attempt.
+  - The indemnity line is a best-effort field match with " · estimate" appended (`insurance-plan.ts:138-152,208-221`), not a reconciliation of guarantee, acres, factor and reduction.
+  - The empty state stops at "No insurance policy is on file" (`insurance-claim-wizard.tsx:118-121`) with no next action, and the wizard is only reachable from the finance desk's "Guided claim" toggle (`finance-desk.tsx:503-511`).
+  - Insurance is absent from `DRY_RUN_DOMAINS` (`registry.ts:218-230`), so the Review step can never be an engine preview; it is a client-side estimate.
+  - No insurance hint, suggestion or tutorial objective exists (`hints.ts`, `suggestions.ts:260-270`, `tutorial.ts:72-105`), so nothing teaches when to buy or claim.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

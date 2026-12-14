@@ -125,3 +125,17 @@ Legend: yes = the surface fully supports it; partial = some support or only in o
 - Canonical state, tool payloads and settlement are engine-owned; the UI compares and displays them but does not recompute them.
 - Persisting the level and the mismatch report needs a small server route; the audit trail belongs beside the run manifest.
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-04-information-integrity-interaction-validity.md`.
+- **Delivered since the report** (wave run, per the area plan): evidence drawer, release panel + `GET /release`, integrity and run-verify tabs (Boundaries/Records/Money), info workbench, scheduler fairness.
+- **Still open:**
+  - The engine contract is strong: `observability.ts:1-8` documents a deterministic, read-only, seed-addressed transform that never includes or mutates farm state; `applyObservability` returns the input unchanged at `full` (`observability.ts:168-173`), and `applyAgentObservability` (`observability.ts:342-366`) is used only on agent-facing data (`dispatcher-transcript.ts:60-99`, `dispatcher.ts:244-247`).
+  - The player never sees that contract. The only control is an unexplained dropdown on the AI run form (`AIScreen.tsx:610-626`), and the only Guided trace is a read-only label row (`SettingsScreen.tsx:82-85`).
+  - There is no comparison surface. `Hud` already renders fields, cash, debt, NAV and weather in a fixed order (`farm-summary.tsx:34-96`), so a pinned before/after strip is a small frontend addition, but nothing captures the "before".
+  - The manifest records the level (`run-manifest.ts:25,44-45,67`; `RunDetail.tsx:264-271`), but the level is not shown on the run timeline or beside a tool result, so a reviewer cannot tell which view produced a given observation.
+  - Difficulty tiers silently set the level - standard `full`, hard `noisy`, stress `delayed` (`difficulty.ts:49,60,72`) - and no screen explains that a harder tier changes the reporting, not the farm.
+  - `noisy` and `missing` inject notes such as "Alerts may be ambiguous" (`observability.ts:190-205`) into the observation, but the Guided shell has no slot to display them, so the honest explanation is lost.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

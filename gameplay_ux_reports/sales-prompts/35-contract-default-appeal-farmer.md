@@ -129,3 +129,19 @@ Legend: yes = the surface exists and is named; partial = the capability exists o
 - Haircut percentage, collection delay, recovery rate and appeal evidence rules are engine calibration.
 - Default probability and buyer behavior come from the reputation and contract systems.
 - What an appeal legally restores is engine policy; the UI must describe it exactly.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: in-progress.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`.
+- **Delivered since the report:** market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - No receivable or default record is projected. The player sees a contract id in a list and a red buyer name, not the promised amount, recovered amount, haircut or delay.
+  - The appeal form is schema-generated: it shows an evidence text field but not the evidence that actually satisfies the gate (a recorded buyer-default marker, a safety-inspection sign-off or a filed force-majeure record, `marketing-contracts.ts:181-188`).
+  - `appealEvidenceReady` is one boolean with no explanation of which evidence is present or missing, and no `find document` path.
+  - The pre-appeal effects are nowhere stated. A granted appeal clears the blacklist and default markers, restores standing and reputation and costs a filing fee (`market-channels.ts:307`, `355-427`); the 50% collection haircut is already permanent (`marketing-contracts.ts:148-163`).
+  - The marker is not linked to a contract, buyer card or history, so the player cannot tell which default is open. - likely addressed - verify (matches delivered: buyer card)
+  - Refused attempts leave no player-visible record; the tool returns denial data (`APPEAL_DENIED` with a reason and `evidenceTool`, `market-channels.ts:296-305`) that lands in inbox text.
+  - Collection timing is invisible even though the engine schedules it.
+  - The AI cockpit shows the tool call but not the evidence or the gate result in one place.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

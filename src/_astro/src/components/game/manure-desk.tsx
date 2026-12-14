@@ -14,6 +14,7 @@ import {
   massStrip,
   mmpMeter,
   mmpStatus,
+  penaltyNotices,
 } from '@/game/manure-plan';
 import { liveMetricsFor } from '@/game/record-context';
 import type { GameActionView } from '@/game/types';
@@ -422,7 +423,7 @@ function StoragePanel({
               onClick={() =>
                 open(manureAction.id, {
                   action: 'register',
-                  __raw: { kind: 'stockpile' },
+                  kind: 'stockpile',
                 })
               }
             >
@@ -857,10 +858,12 @@ function CompliancePanel({
 
 function WasteBoard({
   context,
+  hub,
   actions,
   open,
 }: {
   context: DeskProps['context'];
+  hub: ManureView | undefined;
   actions: readonly GameActionView[];
   open: DeskProps['onOpenAction'];
 }) {
@@ -907,6 +910,10 @@ function WasteBoard({
     )
     .slice(-8)
     .reverse();
+  const penalties = penaltyNotices(context.notices ?? []);
+  const riderAction = actions.find(
+    (action) => action.toolName === 'activate_pollution_rider',
+  );
   return (
     <Card>
       <CardContent className="space-y-2">
@@ -919,8 +926,44 @@ function WasteBoard({
             Due soon: {dueSoon.length}
           </Badge>
           <Badge variant="secondary">Clear: {clear.length}</Badge>
-          <Badge variant="outline">Rider: not published</Badge>
+          {hub?.pollutionRider === undefined ? (
+            <Badge variant="outline">Rider: not published</Badge>
+          ) : (
+            <Badge
+              variant={hub.pollutionRider.active ? 'secondary' : 'outline'}
+            >
+              Rider:{' '}
+              {hub.pollutionRider.active
+                ? `${money(hub.pollutionRider.capCents)} cover`
+                : 'none'}
+            </Badge>
+          )}
         </div>
+        {hub?.pollutionRider === undefined ? null : hub.pollutionRider
+            .active ? (
+          <p className={`text-xs ${MUTED}`}>
+            Pollution rider: {money(hub.pollutionRider.capCents)} cover; the{' '}
+            {money(hub.pollutionRider.premiumCents)} premium is paid once and
+            absorbs spill penalties up to the cap.
+          </p>
+        ) : (
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <p className={MUTED}>
+              No pollution rider - a spill penalty is carried in full.
+            </p>
+            {riderAction === undefined ? null : (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={!riderAction.available}
+                title={riderAction.reason ?? riderAction.description}
+                onClick={() => open(riderAction.id, {})}
+              >
+                Add pollution rider
+              </Button>
+            )}
+          </div>
+        )}
         {urgent.length === 0 ? null : (
           <div
             role="alert"
@@ -1041,32 +1084,62 @@ function WasteBoard({
             })}
           </div>
         )}
-        <section>
+        <section className="space-y-1">
           <h4 className={LABEL}>Penalty history</h4>
-          {fines.length === 0 ? (
+          {penalties.length === 0 ? (
             <p className={`text-xs ${MUTED}`}>
-              No fines are posted in the journal window.
+              No penalty notices in the inbox window.
             </p>
           ) : (
-            <ul className="space-y-0.5 text-xs">
-              {fines.map((fine) => (
-                <li
-                  key={`${fine.id}-${fine.amountCents}`}
-                  className="flex flex-wrap gap-2"
-                >
-                  <span className="font-mono">{fine.id}</span>
-                  <span>day {fine.day}</span>
-                  <span className="tabular-nums">
-                    {money(fine.amountCents)}
-                  </span>
-                  <span className={MUTED}>{fine.memo}</span>
-                </li>
-              ))}
-            </ul>
+            <div className="space-y-1 text-xs">
+              {[...new Set(penalties.map((entry) => entry.yearIndex))].map(
+                (year) => (
+                  <div key={year}>
+                    <p className="font-medium">Year {year}</p>
+                    <ul className="space-y-0.5">
+                      {penalties
+                        .filter((entry) => entry.yearIndex === year)
+                        .map((entry) => (
+                          <li
+                            key={entry.id}
+                            className="flex flex-wrap gap-2"
+                          >
+                            <Badge variant="outline">{entry.code}</Badge>
+                            <span className="tabular-nums">
+                              day {entry.day}
+                            </span>
+                            <span className={MUTED}>{entry.message}</span>
+                          </li>
+                        ))}
+                    </ul>
+                  </div>
+                ),
+              )}
+            </div>
+          )}
+          {fines.length === 0 ? null : (
+            <>
+              <h4 className={`${LABEL} mt-1`}>Journal window</h4>
+              <ul className="space-y-0.5 text-xs">
+                {fines.map((fine) => (
+                  <li
+                    key={`${fine.id}-${fine.amountCents}`}
+                    className="flex flex-wrap gap-2"
+                  >
+                    <span className="font-mono">{fine.id}</span>
+                    <span>day {fine.day}</span>
+                    <span className="tabular-nums">
+                      {money(fine.amountCents)}
+                    </span>
+                    <span className={MUTED}>{fine.memo}</span>
+                  </li>
+                ))}
+              </ul>
+            </>
           )}
           <p className={`text-[11px] ${MUTED}`}>
-            Year grouping is not published: a ledger posting carries the day but
-            not the crop year.
+            Notices carry their crop year, so they are grouped; a ledger posting
+            carries the day only and stays ungrouped.
           </p>
         </section>
       </CardContent>
@@ -1211,7 +1284,12 @@ export function ManureDesk({
         );
       })()}
 
-      <WasteBoard context={context} actions={actions} open={open} />
+      <WasteBoard
+        context={context}
+        hub={hub}
+        actions={actions}
+        open={open}
+      />
 
       <div role="tablist" aria-label="Manure sections" className={TAB_LIST}>
         {HUB_TABS.map((entry) => (

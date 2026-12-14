@@ -141,3 +141,20 @@ Legend: yes = reachable and complete for the requirement; partial = reachable bu
 - Payroll settlement, workers' comp, penalties and filing deadlines are engine/Night truth.
 - Morale, resignation risk, injury and scheduling capacity are engine models; the UI shows their bands and results.
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-15-scenario-personas-business.md`): desk KPI chrome; inbox receipt with state hash/NAV/entity refs.
+- **Still open:**
+  - `people-desk.tsx:284-360` cannot show the org the engine actually enforces: spans (`delegation.ts:35-39`), cycles and non-foreman supervisor refusals (`delegation.ts:145-167`) are invisible, and there is no Assign report action in the chart.
+  - `delegation.ts:217-265` review logic and `delegation.ts:727-730` approval logic have no UI; `observe.ts:2820-2824` already publishes `reviewBacklog` with task ids that nobody reads.
+  - `crew-plan.ts:577-601` payroll is an hourly-rate table; the due date, wages payable, penalty and withholding live in labour state (`observe-alerts.ts:3737-3771`) and never reach the desk.
+  - Spend limits, autonomy policies and PPE are engine concepts with no surface.
+  - No compliance calendar, even though filings drive alerts (`observe-alerts.ts:815-834`).
+  - `worker-performance.ts` exists but no performance card renders quality, reliability and review discipline as separate scores.
+  - `worker-task-wizard.tsx:10-25` hard-codes a chore list in the frontend; it can drift from the engine's task kinds and does not offer duties from the roster.
+  - `farm-board.tsx` has no team badges, so the map cannot show which crew owns which field.
+  - `suggestions.ts` never surfaces the review backlog, payroll due date, span pressure or resignation risk.
+  - The People desk is a long scroll with no hierarchy between "needs you now" and "reference", against the one-screen rule for a deep crew.
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

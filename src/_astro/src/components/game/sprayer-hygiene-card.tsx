@@ -1,0 +1,461 @@
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { sprayerHygieneDesk } from '@/game/desk-views';
+import { asRecord } from '@/game/format.ts';
+import { money } from '@/lib/format';
+import type { DeskProps } from './desk-types';
+
+const MUTED = 'text-muted-foreground';
+const HEAD =
+  'mb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground';
+
+/**
+ * Sprayer care card: tank residue by machine, stored product with shelf life,
+ * pollinator notices with their validity, rinsate records and contamination.
+ * Every number repeats the server projection; missing values print
+ * `Not published` with the engine's reason.
+ */
+export function SprayerHygieneCard({
+  context,
+  actions,
+  onOpenAction,
+}: Pick<DeskProps, 'context' | 'actions' | 'onOpenAction'>) {
+  const sprayer = sprayerHygieneDesk(context);
+  const open = actions.find(
+    (action) => action.id === 'tool:manage_sprayer' && action.available,
+  );
+  const run = (values: Record<string, unknown>): void => {
+    if (open !== undefined) onOpenAction(open.id, values);
+  };
+  if (sprayer === undefined) {
+    return (
+      <Card size="sm">
+        <CardHeader>
+          <CardTitle>Sprayer care</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-2 text-xs">
+          <p className={MUTED}>
+            No sprayer registered yet. Register your machine to begin tracking
+            residue and storage.
+          </p>
+          {open === undefined ? (
+            <p className={MUTED}>
+              The sprayer tool is not available in this phase.
+            </p>
+          ) : (
+            <Button size="sm" onClick={() => run({ action: 'register' })}>
+              Register a sprayer
+            </Button>
+          )}
+        </CardContent>
+      </Card>
+    );
+  }
+  const residueLoads = sprayer.machines.filter(
+    (machine) => machine.residueProductId !== undefined,
+  ).length;
+  const expiredNotices = sprayer.notices.filter(
+    (notice) => notice.expired,
+  ).length;
+  const expiredStock = sprayer.storage.filter((item) => item.expired).length;
+  const bloomAlerts = context.alerts
+    .map((raw) => asRecord(raw))
+    .flatMap((entry) => {
+      const id = typeof entry['id'] === 'string' ? entry['id'] : undefined;
+      const message =
+        typeof entry['message'] === 'string' ? entry['message'] : undefined;
+      if (id === undefined || message === undefined) return [];
+      return /bloom|pollinator|apiary/i.test(`${id} ${message}`)
+        ? [{ id, message }]
+        : [];
+    })
+    .slice(0, 4);
+  return (
+    <Card size="sm">
+      <CardHeader>
+        <CardTitle>Sprayer care</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-3 text-xs">
+        <div className="flex flex-wrap gap-1.5">
+          <Badge variant="outline">
+            {sprayer.machines.length} machine
+            {sprayer.machines.length === 1 ? '' : 's'}
+          </Badge>
+          <Badge variant={residueLoads > 0 ? 'destructive' : 'outline'}>
+            {residueLoads} residue load{residueLoads === 1 ? '' : 's'}
+          </Badge>
+          <Badge variant="outline">
+            {sprayer.notices.length} notice
+            {sprayer.notices.length === 1 ? '' : 's'}
+            {expiredNotices > 0 ? ` · ${expiredNotices} expired` : ''}
+          </Badge>
+          <Badge variant="outline">
+            {sprayer.rinsate.length} rinsate record
+            {sprayer.rinsate.length === 1 ? '' : 's'}
+          </Badge>
+          {expiredStock === 0 ? null : (
+            <Badge variant="destructive">{expiredStock} expired stock</Badge>
+          )}
+        </div>
+
+        <section aria-label="Registered sprayers">
+          <h4 className={HEAD}>Machines &amp; tank residue</h4>
+          {sprayer.machines.length === 0 ? (
+            <p className={MUTED}>No machine is registered yet.</p>
+          ) : (
+            <ul className="space-y-1.5">
+              {sprayer.machines.map((machine) => (
+                <li
+                  key={machine.machineId}
+                  className="flex flex-wrap items-center gap-1.5 rounded border p-1.5"
+                >
+                  <span className="font-mono">{machine.machineId}</span>
+                  {machine.residueProductId === undefined ? (
+                    <Badge variant="outline">Clean to load</Badge>
+                  ) : (
+                    <Badge variant="destructive">
+                      Residue: {machine.residueProductId}
+                      {machine.residueMode === undefined
+                        ? ''
+                        : ` (${machine.residueMode})`}
+                    </Badge>
+                  )}
+                  <span className={MUTED}>
+                    {machine.lastCleanoutDay === undefined
+                      ? 'No cleanout recorded'
+                      : `Last cleanout day ${machine.lastCleanoutDay}`}
+                  </span>
+                  {machine.changeoverRequirement === undefined ||
+                  machine.changeoverRequirement === null ? null : (
+                    <Badge variant="destructive">
+                      Changeover required: {machine.changeoverRequirement} -
+                      clean before loading another product class
+                    </Badge>
+                  )}
+                  <span className={`${MUTED} tabular-nums`}>
+                    Cleanout {money(sprayer.cleanoutCostCents)} ·{' '}
+                    {sprayer.cleanoutLabourHours} crew h ·{' '}
+                    {sprayer.cleanoutWaterLitres} L water
+                  </span>
+                  {open === undefined ? null : (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() =>
+                        run({
+                          action: 'clean',
+                          machineId: machine.machineId,
+                        })
+                      }
+                    >
+                      Clean · {money(sprayer.cleanoutCostCents)}
+                    </Button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+
+        {sprayer.labelCheck === undefined ? null : (
+          <section aria-label="Label pre-flight">
+            <h4 className={HEAD}>Label pre-flight</h4>
+            <dl className="grid gap-x-3 gap-y-0.5 sm:grid-cols-2">
+              <div className="flex justify-between gap-2">
+                <dt className={MUTED}>Crop stage</dt>
+                <dd>{sprayer.labelCheck.stage ?? 'Not published'}</dd>
+              </div>
+              <div className="flex justify-between gap-2">
+                <dt className={MUTED}>Product</dt>
+                <dd>{sprayer.labelCheck.productId ?? 'None selected'}</dd>
+              </div>
+              <div className="flex justify-between gap-2 tabular-nums">
+                <dt className={MUTED}>Rate</dt>
+                <dd>
+                  {sprayer.labelCheck.rateLbPerAcre} lb/ac
+                  {sprayer.labelCheck.annualAppliedLbPerAcre === 0
+                    ? ''
+                    : ` · ${sprayer.labelCheck.annualAppliedLbPerAcre} lb/ac this year`}
+                </dd>
+              </div>
+              <div className="flex justify-between gap-2 tabular-nums">
+                <dt className={MUTED}>Buffer</dt>
+                <dd>
+                  {sprayer.labelCheck.bufferM} m required
+                  {sprayer.labelCheck.distanceToSensitiveM === undefined
+                    ? ' · distance Not published'
+                    : ` · ${sprayer.labelCheck.distanceToSensitiveM} m to sensitive site`}
+                </dd>
+              </div>
+              <div className="flex justify-between gap-2 tabular-nums">
+                <dt className={MUTED}>Pending harvest</dt>
+                <dd>
+                  {sprayer.labelCheck.harvestDay === undefined
+                    ? 'None'
+                    : `Day ${sprayer.labelCheck.harvestDay}`}
+                </dd>
+              </div>
+              <div className="flex justify-between gap-2 tabular-nums">
+                <dt className={MUTED}>Hours since application</dt>
+                <dd>{sprayer.labelCheck.hoursSinceApplication ?? '-'}</dd>
+              </div>
+              <div className="flex justify-between gap-2 tabular-nums">
+                <dt className={MUTED}>Plant-back</dt>
+                <dd>
+                  {sprayer.labelCheck.plantBackElapsedDays === undefined
+                    ? 'Not published'
+                    : `${sprayer.labelCheck.plantBackElapsedDays} of ${sprayer.labelCheck.plantBackRequiredDays ?? '?'} days`}
+                </dd>
+              </div>
+              <div className="flex justify-between gap-2">
+                <dt className={MUTED}>Mode of action</dt>
+                <dd>{sprayer.labelCheck.modeOfAction ?? 'Not published'}</dd>
+              </div>
+              <div className="flex justify-between gap-2">
+                <dt className={MUTED}>Strict label mode</dt>
+                <dd>{sprayer.labelCheck.strict ? 'On' : 'Off'}</dd>
+              </div>
+            </dl>
+            {sprayer.labelCheck.reasons.map((reason) => (
+              <p key={reason} className="text-destructive">
+                Block: {reason}
+              </p>
+            ))}
+          </section>
+        )}
+
+        <section aria-label="Stored pesticide">
+          <h4 className={HEAD}>Stored product</h4>
+          {sprayer.storage.length === 0 ? (
+            <p className={MUTED}>No stored pesticide is recorded.</p>
+          ) : (
+            <ul className="space-y-0.5">
+              {sprayer.storage.map((item) => (
+                <li
+                  key={`${item.productId}:${item.expiryYearIndex}:${item.expiryDay}`}
+                  className="flex flex-wrap items-baseline gap-2 tabular-nums"
+                >
+                  <span className="font-mono">{item.productId}</span>
+                  <span>{item.quantityL} L</span>
+                  <span className={MUTED}>
+                    expires year {item.expiryYearIndex} day {item.expiryDay}
+                  </span>
+                  {item.expired ? (
+                    <Badge variant="destructive">Expired</Badge>
+                  ) : (
+                    <Badge variant="outline">
+                      {item.daysToExpiry} days left
+                    </Badge>
+                  )}
+                  <span className={MUTED}>
+                    efficacy ×{item.efficacy.toFixed(3)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+          {open === undefined ? null : (
+            <Button
+              size="sm"
+              variant="outline"
+              className="mt-1"
+              onClick={() => run({ action: 'inventory' })}
+            >
+              Record stored product
+            </Button>
+          )}
+        </section>
+
+        <section aria-label="Pollinator notices">
+          <h4 className={HEAD}>Pollinator notices</h4>
+          {sprayer.notices.length === 0 ? (
+            <p className={MUTED}>
+              No apiary notice yet. A notice covers a bloom spray for{' '}
+              {sprayer.noticeValidDays} days.
+            </p>
+          ) : (
+            <ul className="space-y-0.5">
+              {sprayer.notices.map((notice) => (
+                <li
+                  key={notice.id}
+                  className="flex flex-wrap items-baseline gap-2 tabular-nums"
+                >
+                  <span className="font-mono">{notice.fieldId}</span>
+                  <span className={MUTED}>apiary {notice.apiaryId}</span>
+                  <span className={MUTED}>
+                    issued year {notice.issuedYearIndex} day {notice.issuedDay}
+                  </span>
+                  {notice.expired ? (
+                    <Badge variant="destructive">Expired - notify again</Badge>
+                  ) : (
+                    <Badge variant="outline">
+                      {notice.daysRemaining} days left
+                    </Badge>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+          {bloomAlerts.length === 0 ? null : (
+            <ul className="mt-1 space-y-0.5">
+              {bloomAlerts.map((alert) => (
+                <li key={alert.id} className="text-destructive">
+                  Bloom spray alert: {alert.message}
+                </li>
+              ))}
+            </ul>
+          )}
+          {open === undefined ? null : (
+            <Button
+              size="sm"
+              variant="outline"
+              className="mt-1"
+              onClick={() => run({ action: 'notify' })}
+            >
+              Notify an apiary
+            </Button>
+          )}
+        </section>
+
+        <section aria-label="Rinsate disposal">
+          <details className="rounded border p-1.5">
+            <summary className="cursor-pointer text-[11px] font-medium uppercase tracking-wide">
+              Rinsate drawer · {sprayer.rinsate.length} record
+              {sprayer.rinsate.length === 1 ? '' : 's'}
+            </summary>
+            <div className="mt-1 space-y-1">
+              <p className={MUTED}>
+                Litres on hand: Not published - the engine records disposal
+                records, not a tank volume.
+              </p>
+              <p className={MUTED}>
+                Legal disposal costs {money(sprayer.rinsateDisposalCostCents)}.
+              </p>
+              <p className="text-destructive">
+                Illegal dump: {money(sprayer.illegalRinsateFineCents)} fine at{' '}
+                {Math.round(sprayer.rinsateDetectionProbability * 100)}%
+                detection, and residue stays in the tank.
+              </p>
+              {sprayer.rinsate.length === 0 ? (
+                <p className={MUTED}>No rinsate disposal record yet.</p>
+              ) : (
+                <ul className="space-y-0.5">
+                  {sprayer.rinsate.map((row) => (
+                    <li
+                      key={row.id}
+                      className="flex flex-wrap items-baseline gap-2 tabular-nums"
+                    >
+                      <span className="font-mono">{row.id}</span>
+                      <Badge variant={row.legal ? 'outline' : 'destructive'}>
+                        {row.legal ? 'Legal' : 'Illegal'}
+                      </Badge>
+                      {row.legal ? null : (
+                        <span className={MUTED}>
+                          {row.detected ? 'detected' : 'undetected'}
+                        </span>
+                      )}
+                      <span>cost {money(row.costCents)}</span>
+                      {row.fineCents === 0 ? null : (
+                        <span className="text-destructive">
+                          fine {money(row.fineCents)}
+                        </span>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {open === undefined ||
+              sprayer.machines[0] === undefined ? null : (
+                <div className="flex flex-wrap gap-1.5">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() =>
+                      run({
+                        action: 'rinsate',
+                        machineId: sprayer.machines[0]?.machineId,
+                        legal: true,
+                      })
+                    }
+                  >
+                    Dispose legally · {money(sprayer.rinsateDisposalCostCents)}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="destructive"
+                    onClick={() =>
+                      run({
+                        action: 'rinsate',
+                        machineId: sprayer.machines[0]?.machineId,
+                        legal: false,
+                      })
+                    }
+                  >
+                    Record an illegal dump
+                  </Button>
+                </div>
+              )}
+            </div>
+          </details>
+        </section>
+
+        {sprayer.contamination.length === 0 ? null : (
+          <section aria-label="Contamination">
+            <h4 className={HEAD}>Contamination</h4>
+            <ul className="space-y-0.5">
+              {sprayer.contamination.map((row) => (
+                <li
+                  key={`${row.machineId ?? 'field'}:${row.fieldId}`}
+                  className="flex flex-wrap items-baseline gap-2 tabular-nums"
+                >
+                  <span className="font-mono">{row.fieldId}</span>
+                  {row.machineId === undefined ? null : (
+                    <span className={MUTED}>{row.machineId}</span>
+                  )}
+                  <span>
+                    {Math.round(row.efficacyDebit * 100)}% efficacy debit
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
+        {sprayer.boomSpills.length === 0 ? null : (
+          <section aria-label="Boom spills">
+            <h4 className={HEAD}>Boom spills</h4>
+            <ul className="space-y-0.5">
+              {sprayer.boomSpills.map((spill) => (
+                <li
+                  key={spill.id}
+                  className="flex flex-wrap items-baseline gap-2"
+                >
+                  <span className="font-mono">{spill.fieldId}</span>
+                  <span className={MUTED}>{spill.machineId}</span>
+                  <Badge variant={spill.contained ? 'outline' : 'destructive'}>
+                    {spill.contained ? 'Contained' : 'Uncontained'}
+                  </Badge>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
+        {sprayer.unpublished.length === 0 ? null : (
+          <section aria-label="Not published">
+            <h4 className={HEAD}>Not published</h4>
+            <ul className="space-y-0.5">
+              {sprayer.unpublished.map((row) => (
+                <li key={row.field} className={MUTED}>
+                  <span className="font-medium">{row.field}:</span> Not
+                  published - {row.reason}
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+      </CardContent>
+    </Card>
+  );
+}

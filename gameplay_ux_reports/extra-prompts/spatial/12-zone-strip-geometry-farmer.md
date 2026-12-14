@@ -126,3 +126,19 @@ Legend: yes = the mode can do this today; partial = a fragment exists but not th
 - Zone geometry, strip building and cell addressing are engine-owned (`field-zones.ts`, `grid-tick.ts` `zoneStripsForField`).
 - Acreage definitions and headland rules are engine-owned (`headlandAcres`, `ZONE_ACRES_TOLERANCE`).
 - When a zone has no cells, the UI shows a neutral state rather than a guess.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Not supported** · status `triage` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-03-observability-operations-spatial.md`.
+- **Delivered since the report** (wave run, per the area plan): notices/domains/capacity/cash-flow/spatial projections, Farm Desk shell, Zone Board with quality, Work Orders desk with coverage receipt, Grid telemetry drawer, Day Clock/sleep dialog, Night desk, spatial evidence card.
+- **Still open:**
+  - `src/_astro/src/game/view-model.ts:130` `fieldTiles` drops the zone array published by `observe.ts:3721`, so the map cannot draw zone bands even though the data reaches the client.
+  - `src/_astro/src/components/game/farm-board.tsx:118` has no layer model, no headland hatch and no legend; every field is a single acreage rectangle.
+  - `src/_astro/src/components/game/field-desk.tsx:160` hints skip array values (`scalarEntries`, `:120`), so strip ranges and covered cells cannot appear there.
+  - `src/farmbench/tools/registry/grid.ts:125` already returns per-zone strips with `startRow`, `startCol`, `rows`, `cols` and `coveredCells` plus `headlandRows`; the dashboard renders them as an unlabelled definition list.
+  - A zone with no rows is silently represented as an empty array (`grid-tick.ts:425`), and no component says "contributes nothing" or suggests raising detail or enlarging the zone.
+  - There is no field layout editing surface at all: zones are built once at run creation, so the "preview then confirm" loop has no host screen.
+  - `src/_astro/src/game/glossary.ts` has no "headland" or "strip" entry.
+  - The zone records in the Office show acres but not the share of the field, so a student cannot see 70/30 at a glance.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

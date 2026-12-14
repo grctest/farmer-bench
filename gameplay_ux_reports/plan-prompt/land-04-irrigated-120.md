@@ -138,3 +138,23 @@ Legend: yes = the mode exposes the task end to end; partial = something exists b
 - Whether a pivot controller exists as an automation asset is a separate automation feature (`automation-plan.ts`).
 - A+ rent multipliers, auction bids and NAV are engine scoring (`lease-engine.ts`).
 - The setback and water permit rules around the pivot are engine and community rules.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-11-finance-programs-land-and-competitors.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: certification/program matching, capacity ownership split, lien release card, typed readouts, position book, lender/tax cards.
+- **Still open** (this report's own Gaps):
+  - The premium is unexplained: `A+` soil and the pivot are catalog features (`parcels.json:40-49`), but `ParcelRow` drops both (`land-plan.ts:8-15`), so the player sees a price with no reason. - still open
+  - A water right is a row of numbers, not a status: remaining ML, acres and expiry appear (`water-desk.tsx:702-731`), and renewals show days left (`739-818`), but there is no status word, no coverage statement and no `Renew` / `Secure` next step. - still open
+  - The right is enforced quietly: the irrigation wizard marks the right `ok · N ML left` or `unknown` (`irrigation-pass-wizard.tsx:186-190, 286-300`), which is honest but only visible inside the wizard. - still open
+  - No stage schedule: the stage window is read from the field (`water-plan.ts:293-340`) and shown in the wizard, then lost; there is no strip of stages with suggested depths and a `Today` marker. - still open
+  - The irrigation card is thin: no pivot runtime, no water used this season on the wizard, no days since the last pass even though the budget record has `lastIrrigationDay` (`irrigation-pass-wizard.tsx:139-145`). - still open
+  - The pivot panel is a uniformity gauge and a machine status (`water-desk.tsx:831-888`); condition, last service and pressure are not shown, and the coverage is not mapped or tabulated. - still open
+  - The freeze deadline is not a countdown: `Winterise by day X` and tonight's temperature appear (`water-desk.tsx:903-907`), but there is no `First freeze expected Day 290` line and no overdue state after the deadline. - still open
+  - A burst is a number, not an event: `Burst repair estimate $X` (`water-desk.tsx:947-951`) and the repair window (`997-1008`) exist, but no Inbox card names the affected acres, offers `Repair` and warns about stress if ignored. - still open
+  - No zone map, only the zone factors table (`water-desk.tsx:1014-1084`). - still open
+  - No purchase/sale quote and no A+ rent multiplier in words (`land-desk.tsx:563-624`; `action-catalog.ts:829-841`). - still open
+  - The 7-day weather outlook, including wind and rain, is only in Manual (`weather-card.tsx:71-140`), while Guided Farm shows today (`farm-summary.tsx:83-87`). - still open
+  - The AI cockpit has no irrigation-specific view; the model's stage and depth decisions are raw log lines (`AIScreen.tsx:806-820`). - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

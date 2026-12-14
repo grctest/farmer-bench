@@ -134,3 +134,21 @@ Legend: yes = the mode has a working, feature-specific path; partial = reachable
 - Event generation, loss evaluation, rate and pool constants, acreage caps, the 45-day posting and recovery-stacking rules are engine-owned; the UI displays them and never computes an authoritative amount.
 - Insurance and other recovery overlap is settled by the finance/insurance systems; the UI shows the combined outcome but does not decide it.
 - Whether the pool is replenished is a core rule; the UI only reports the pool it is given.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-11-finance-programs-land-and-competitors.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: certification/program matching, capacity ownership split, lien release card, typed readouts, position book, lender/tax cards.
+- **Still open** (this report's own Gaps):
+  - The notice the prompt centres on cannot exist yet: `get_disaster_aid_status` filters out any event without an already-filed, fully documented filing (`engine/disaster-aid.ts:271-284`), so the 30-day clock is invisible before the player files. - still open
+  - There is no event projection in `TurnContext` (`protocol.ts:1191-1219`), no notice in the journal (events appear only in the previous day's recap at `observe-alerts.ts:310-322`), and no countdown chip anywhere. - still open
+  - Filings are stored as string keys in `programsState.applications` (`tools/registry/disaster-aid.ts:288-299`); `collectEntityRecords` walks objects only (`records.ts:189-224`), so claims never appear in Programs, Records or the All-records list. - still open
+  - The pending receivable appears as a bare `grant_payment` deadline with an amount and no enabling tool or "other income" label (`observe-alerts.ts:471-490`). - still open
+  - The pool bar, recovery cap and prior recovery are only inside the tool result; `EngineSlice`-style rendering of `programHints` shows the raw application string (`market-desk.tsx:727`, `observe-views.ts:1253-1263`). - still open
+  - No document status model reaches the client: missing, attached and rejected documents exist only as error payloads (`logistics.ts:2208-2216`). - still open
+  - `language.ts` has no entries for `ALREADY_FILED`, `FUNDS_EXHAUSTED`, `MISSING_DOCUMENT`, `DEADLINE_PASSED`, `NO_LOSS_RECORD`, `DISASTER_PREREQUISITE_MISSING` or `RATES_PENDING`, so every refusal falls back to a humanized code (`language.ts:32-38`). - still open
+  - `hints.ts` has no disaster hint (`hints.ts:3-32`), `glossary.ts` has no disaster-aid, notice-window or pool entry, and `suggestions.ts` never proposes a claim (`suggestions.ts:97-341`). - still open
+  - The engine's own profit opportunity "Claim feed or grazing disaster aid" (`profit-opportunities.ts:266-271`) is not read by any frontend component. - still open
+  - The claim form cannot show an estimate before commitment; `paymentCents` is returned only after the ledger entry is posted. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

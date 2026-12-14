@@ -133,3 +133,21 @@ Legend: yes = the mode exposes the task end to end; partial = an action exists b
 - Export share, buy price and export tariff are server constants (`power-system.ts:56-59`).
 - Grid outage gating and lien-release rules are engine-side gates the UI can only surface.
 - Whether the optional power-availability NAV bucket has a producer is a core question.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-09-automation-infrastructure-energy.md`):
+  - power & backup card
+- **Still open** (this report's own Gaps):
+  - The power panel never shows the export meter. `PowerPanel` is a fuel/backup/alert card (`power-panel.tsx:160-280`); `exportMeterKwh`, the tariff and the quote live in a different desk's raw slice. - _likely addressed - verify_ (wave: "power & backup card")
+  - The quote is not designed: `Energy export` renders camelCase keys (`exportMeterKwh`, `tariffCentsPerKwh`, `creditCents`, `digesterAnnualRevenueCents`, `enablingTool`) with no kWh unit formatting and no dollar headline (`market-depth.tsx:594-638`). - still open
+  - Grid status is not in the panel and Sell is never disabled. `gridUp` and `outageDaysRemaining` are in the power state (`power-system.ts:39-60`) and in `get_power_status` (`operations.ts:877-948`), but the Guided Sell button stays enabled and fails with `GRID_DOWN`. - still open
+  - Manual invites the player to type the very fields the engine ignores. `SchemaForm` does not honor the schema's `readOnly` hint (`schema-form.tsx` renders every property), so `priceCents` and the newly admitted `exportKwh` and `tariffCentsPerKwh` appear editable; the handler returns them in `ignoredArgs` only after submission. - still open
+  - No receipt: a sale posts cash and resets the meter (`power-system.ts:730-748`), but the UI shows a generic outcome and a collapsed details list, and the meter value is not visible before or after. - still open
+  - No history and no way to see yesterday's export: once the meter is zero the Market Desk slice vanishes (`observe-views.ts:1346`), and ledger entries are skipped by the record walker (`records.ts:12-26`). - still open
+  - Lien handling stops at the code: the reason, the held amount and the `release_lien` path are in details, but the banner shows only "The guard held" plus a generic sentence (`language.ts:3-43`). - still open
+  - Duplicate settlement has no memory: `already settled` is a sentence with no date, amount or link to the prior receipt. - still open
+  - The two income streams are separated by geography, not design: contract settlement is a More Tools action while export is a Market Desk fact, so a player has no single place to see "this year I made $A contracted and $B exported". - still open
+  - No teaching moment: the first settlement does not mention that the meter was credited, and there is no one-step settle -> meter -> sell tutorial. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

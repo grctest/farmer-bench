@@ -60,6 +60,21 @@ export function HaulSettleWizard({
         ];
   const action = actions.find((entry) => entry.id === nextActionId);
   const canNext = state.step === 0 ? lot !== undefined : action !== undefined;
+  const rankAction = actions.find(
+    (entry) => entry.toolName === 'get_elevator_matrix',
+  );
+  const rankLotKey = rankAction?.propertyKeys.find((entry) =>
+    /^(lot_id|lotId|inventory_lot_id)$/.test(entry),
+  );
+  const rank = (rankLotId?: string): void => {
+    if (rankAction === undefined) return;
+    onOpenAction(
+      rankAction.id,
+      rankLotId === undefined || rankLotKey === undefined
+        ? {}
+        : { [rankLotKey]: rankLotId },
+    );
+  };
 
   const confirm = (): void => {
     if (action === undefined || lot === undefined) return;
@@ -167,7 +182,12 @@ export function HaulSettleWizard({
               ))}
             </ul>
           )}
-          <DestinationBoard context={context} maxRows={3} />
+          <DestinationBoard
+            context={context}
+            maxRows={3}
+            {...(lot === undefined ? {} : { lotId: lot.lotId })}
+            {...(rankAction === undefined ? {} : { onRank: rank })}
+          />
         </div>
       ) : (
         <div className="space-y-2">

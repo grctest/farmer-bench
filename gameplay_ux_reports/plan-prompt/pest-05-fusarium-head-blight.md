@@ -145,3 +145,23 @@ Legend: **yes** = the surface exposes the requirement with real state; **partial
 - The mycotoxin risk index model and how grade/dockage settle at each sale outlet.
 - Whether wheat should join barley in `CROP_SPRAY_WINDOWS` (`pests.ts:1250-1282`).
 - Season scoring and the price simulation behind the final sale.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-06-crops-pests-and-perennials.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: field risk chips, crop-protection drawer, handling profile, planting preview, perennial hub fixes, weed screen, rotation timeline.
+- **Still open** (this report's own Gaps):
+  - No head-blight chip or flowering countdown on the field card; the most time-critical disease in the game looks like every other field. - still open
+  - The flowering window exists only as engine data: `predictedFloweringDay` on the stand, a barley-only `CROP_SPRAY_WINDOWS` entry (`pests.ts:1262-1270`) and a text alert (`observe-alerts.ts:1312-1335`). Wheat, the prompt's primary host, has no window rule at all. - still open
+  - No window strip, so "pre-flower / flowering / past" with a green safe zone and a red late zone is missing; a late spray cannot be shown as late. - still open
+  - No mycotoxin risk card at the field level. The lot index exists in storage and market depth (`lot-quality.ts:149-156`), but the player meets it after harvest with no pre-season warning, and no band words (Low / Watch / Elevated / High) are attached to it. - still open
+  - No buyer-acceptance rule is shown anywhere. The malting acceptance path checks `fusariumRejected` and DON risk (`crop-quality.ts:1916-1921`) and market channels read the flag (`market-channels.ts:171-197`), but the UI only shows a price. - still open
+  - `fusariumTimingAdjustment` decides US No. 1 / 2 / 3 / sample from `sprayedAtHead` and disease pressure (`crop-quality.ts:1968-1994`), yet the harvest lot never explains that cause. - still open
+  - The treatment compare never shows $24/acre, 60% efficacy, 30% max loss or PHI; the profile tooltip omits efficacy and cost. - still open
+  - The pressure gauge usually lacks a threshold because the nested `treatment` object is dropped in record projection (`records.ts:149-165`); the advisory 400-degree-day ghost is absent. - still open
+  - Resistance modes stored in nested spray effect data never reach the resistance meter, and the tank-mix increment has no warning. - still open
+  - The bloom pollinator note in the triage wizard fires on any "flowering" stage (`pest-triage-wizard.tsx:185-207`), including wind-pollinated wheat and barley, diluting the warning that matters for canola and soybean. - still open
+  - No fusarium empty state, no alert subscription and no automation entry. - still open
+  - The AI cockpit cannot replay the flowering decision; there is no timeline of stage, forecast and spray day. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

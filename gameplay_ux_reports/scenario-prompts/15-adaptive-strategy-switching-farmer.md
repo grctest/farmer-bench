@@ -135,3 +135,17 @@ Legend: yes = the mode has a working surface for this requirement; partial = a g
 - Scheduler capacity, work-order binding, carry-over and resume decisions are engine authority; the UI explains them.
 - Lease, labor, land and enterprise lifecycle terms are engine and catalog rules; the UI displays obligations and costs.
 - Plan variance, NAV and terminal scoring are engine authority; the UI reconciles plan and actual without recomputing profit.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-15-scenario-personas-business.md`): typed infrastructure/farm-plan/negotiation/custom-hire/land-enterprise slices; desk KPI chrome; inbox receipt with state hash/NAV/entity refs.
+- **Still open:**
+  - `src/_astro/src/components/game/office-dialog.tsx:191-215` has no Strategy desk, and `desks.farmPlan` (`protocol.ts:953`) is forwarded but unread, so a filed plan is invisible after the tool call.
+  - No signal feed: there is no typed signal model, and `suggestions.ts` is not tied to plan variance, windows or loss events.
+  - No pivot planner and no before/after diff; `PreviewResult` cannot express preserved versus stranded assets, domains changed or the next tick's work.
+  - No exit checklist, so the student must reconstruct inventory, contracts, animals, work orders and leases from five different desks.
+  - The carry-over panel shows balances and state rows, but not a paused order's cause, resume conditions, age to auto-cancel, or a Resume/Cancel verb - even though the observation publishes those fields.
+  - No year comparison or plan amendment log; `finance-desk.tsx:773-794` shows NAV buckets, not plan variance or pivot costs.
+  - `suggestions.ts` never warns "paused orders will not auto-resume" or "this pivot would strand forage".
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

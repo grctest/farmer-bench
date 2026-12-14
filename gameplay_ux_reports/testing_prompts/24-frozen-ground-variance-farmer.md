@@ -134,3 +134,19 @@ Legend: yes = the requirement is met on that surface; partial = some evidence is
 - Nutrient crediting from an accepted application is engine behaviour (`manure.ts:666-680`).
 - State invariants that keep a breached application valid and recorded are engine checks.
 - Any value the engine does not publish shows an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-16-testing-probes.md`.
+- **Delivered since the report:** proof receipt; envelope witness; call-id replay/conflict ledger; integrity "Try it" drawer with findings; provenance seal; honesty formatters. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - The manure wizard (`manure-spread-wizard.tsx`) never exposes a variance control, and the caller's `emergencyDnrVariance` is deliberately ignored by the engine (`manure.ts:480-483`); a player cannot see whether a variance is active.
+  - `nutrientPreview` (`manure-plan.ts:160-179`) derives N/P2O5/K2O from storage-record fields and labels every row "(estimate)"; it never shows the efficacy factor or the credited total the engine settles.
+  - The wizard hard-codes `applicationMethod: 'incorporated_within_1_to_4_days'` (`manure-spread-wizard.tsx:107-110`), which selects the 22.5% volatilization band (`manure-application.ts:286-290`) without telling the player.
+  - `setbackChecks` uses local 30 m and 90 m constants (`manure-plan.ts:187-190`) rather than the engine's water-class rule (`manureSetbackMetres`, `manure-application.ts:602-630`), so the warning can disagree with the settlement.
+  - No violation record is visible: `recordViolation` writes to `extendedSystems.compliance.violations` (`compliance.ts:1086-1099`), which no projection publishes.
+  - The frozen-ground warning only fires if the field record happens to carry `ground_frozen`; the actual winter assessment is computed from weather and soil temperature in the tool (`manure.ts:497-520`).
+  - `language.ts:3-31` has no entries for `winter_rule:*`, `frozen_ground:*` or `incorporation_late:*` warning strings, so the result details stay machine-shaped.
+  - The glossary has "setback" (`glossary.ts:398-404`) but no "variance" or "incorporation" entry.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

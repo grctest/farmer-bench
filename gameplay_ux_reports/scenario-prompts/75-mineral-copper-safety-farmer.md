@@ -130,3 +130,17 @@ Legend: yes = fully supported for that mode; partial = some support with a named
 - Mineral balancing, deficiency validation, copper assessment and consequences, withdrawal days and sale-gate authority are engine-owned; the UI displays their results.
 - Per-flag source and age need persisted provenance in the mineral state; the UI cannot invent it from bare flag strings.
 - The gate now publishes `attributionCapped` and `attributionCapHead`; forwarding and rendering them is frontend work, not an engine change.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): unified sale-gate banner across livestock/milk/flower/grain; herd-work slice; workspace tabs; ~75 code sentences.
+- **Still open:**
+  - `HerdObservation.mineral` and `HerdObservation.withdrawalClocks` reach the client, but `herd-plan.ts` has no mineral reader and the herd page has no Minerals card or copper row (`src/_astro/src/game/herd-plan.ts:128-235`).
+  - There is no Guided entry for `minerals`, `assess_mineral_status` or `assess_copper_risk` in the action catalog; the only path is More tools -> `manage_livestock` with a free-text `action`.
+  - The copper risk confirm does not exist: `assessCopperRisk` is never called by the minerals form, so the band is not shown before the dose.
+  - A toxic dose is reported as `code: OK` with `outcome: COPPER_TOXICITY`; `OutcomeBanner` classifies it as "Done" and `language.ts` has no copper text (`src/_astro/src/components/game/outcome-banner.tsx:69-83,179-191`, `src/_astro/src/game/language.ts:3-30`). The head lost, vet cost and withdrawal live only in unrendered details.
+  - `attributionCapped` is computed by the gate but not forwarded by the sale tools (`src/farmbench/tools/livestock/registry-livestock-sales.ts:421-460`), so the UI cannot state the cap even in words.
+  - Deficiency flags are bare strings with no source or age; the prompt's "source and age" requirement needs engine work, not just UI.
+  - No mineral/vet/NAV cost lines exist to compare two dosing cycles.
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

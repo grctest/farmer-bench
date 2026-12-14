@@ -129,3 +129,19 @@ Legend: yes = a dedicated surface exists today; partial = reachable through a ge
 - Machine bounds, calibration math, moisture measurement and skill effects are engine-owned; the UX only presents their comparisons.
 - Whether an audit should consume crew capacity is a scheduler question; the UI reflects the configured behaviour.
 - Full precision-agronomy analytics are separate systems; this surface buys a verification outcome, not an agronomy model.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-10-people-and-contractors.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: crew readiness + worker cards, counterparty standing, contractor shelf/peak marker, consult reply card, delegation board.
+- **Still open** (this report's own Gaps):
+  - No verification entry point in the Guided Farm: the field card and work-order surfaces never offer "Verify work", and the action catalogue has no verify chore (`action-catalog.ts:40-946` covers plant, spray, harvest, certification, residue and others, but not verification). - still open
+  - The eight check kinds and their gates are hidden inside the tool schema and handler; the checklist, gate chips and "what we will compare" lines from the prompt have no UI. - still open
+  - No result card exists. The only feedback is the generic outcome banner and, later, inbox text with the tool message; rework hours and downstream codes are not presented as a plan. - still open
+  - No rework tracker: the engine keeps the issue open until a later clean record (`scheduler.ts:710-730`, `verification.ts`), but the player cannot see open issues grouped by field or a re-verify button. - still open
+  - The $50 clean-audit credit is invisible until it posts; `get_verification_status` already reports `cleanAuditCreditCents` and `unmetPrerequisites` (`records.ts:85-135`), but no card renders them. - still open
+  - No ecosystem-credit claim panel with required evidence and a refusal message; the tool is a specialist form. - still open
+  - `hints.ts:3-32`, `suggestions.ts:120-341` and `glossary.ts` have no verification, rework or clean-audit entries. - still open
+  - Work orders live only in the Equipment desk, so a verification task is not connected to the field or bin it inspects. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

@@ -1,2 +1,2 @@
-v6:4f34fb5d0020ea52b3a9ad0541c474bda6045d97
-{"path":"src/farmbench/tools/registry/emergency-response.ts","symbols":[{"name":"emergencyResponseToolEntries","kind":"const","startLine":19,"endLine":119,"signature":"const emergencyResponseToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":2.9018019999930402,"hashMs":0.05401900000288151,"cacheReadMs":2.250763999996707,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.8669179999997141}}
+v6:fbe34dcfcaac4b71b7c2f5f0b649570f7d7b6925
+{"path":"src/farmbench/tools/registry/emergency-response.ts","symbols":[{"name":"emergencyResponseToolEntries","kind":"const","startLine":19,"endLine":136,"signature":"const emergencyResponseToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":1.6934190000029048,"hashMs":0.039409000004525296,"cacheReadMs":1.7074869999996736,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.7626840000011725}}

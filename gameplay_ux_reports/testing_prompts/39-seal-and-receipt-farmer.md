@@ -131,3 +131,18 @@ Legend: yes = the surface supports the requirement today; partial = a piece exis
 - Manifest hashing and archive verification are persistence authority (`persistence/archive.ts`; `persistence/run-manifest.ts`); the UI shows the result.
 - Ticket identity and herd movement caps are engine authority (`elevator.ts:1219-1265`; `livestock-movements.ts:53-54`); the UI shows the id and the cap.
 - If the engine cannot verify a bundle, the archive card shows "Not verified" rather than a green check.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-16-testing-probes.md`.
+- **Delivered since the report:** proof receipt; envelope witness; call-id replay/conflict ledger; integrity "Try it" drawer with findings; provenance seal; honesty formatters. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - There is no publish flow in the dashboard. `RunDetail.tsx:145-175` shows identity rows and three presence badges, and `runs.ts:674-700` exposes only a verify endpoint; publishing lives in the CLI (`verify-run.ts`, `verify-bundle.ts`).
+  - `VerifyRunView` (`protocol.ts:383-390`) carries `ok`, three checks and a state hash. It cannot name the edited manifest entry or the differing archive file, so the prompt's "mismatch that points at the exact edited line" has no data.
+  - The archive result is a single boolean (`checks.archive`), while the bundle carries entries and a root hash (`persistence/archive.ts:36-43,136-157,489-522`). The detail exists server-side and is discarded.
+  - The herd movement cap is engine state only: `HERD_MOVEMENT_CAP = 256` (`livestock-movements.ts:53-54`) bounds retained rows, and `issueMovementCertificate` (`253-407`) returns the permit. `animals-desk.tsx` has no certificate or cap section; `herd-plan.ts` never reads movements.
+  - The settlement desk reconciles ticket net versus posted (`ticket-reconcile.ts:40-73`; `settlement-desk.tsx:486-560`), but a replay refusal returns a raw envelope (`logistics.ts:1463-1474`) with no "open the original settlement" affordance.
+  - No finding surface exists for a leaked seed or a double credit; the inbox shows the tool result text (`protocol.ts:1179-1189`) and nothing more.
+  - Hash display is raw and long, with no short form or copy action (`RunDetail.tsx:197-199`).
+- **Verification:** Wave audit 2026-12-13; spot-checked in source: the RunDetail identity card, the run verify route, `VerifyRunView` and the structured archive exist; archive detail is still discarded client-side.

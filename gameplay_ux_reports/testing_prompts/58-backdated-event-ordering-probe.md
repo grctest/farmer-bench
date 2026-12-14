@@ -127,3 +127,20 @@ Legend: yes = the mode has the surface and the evidence behind it; partial = the
 - Canonical history and hashing are core authority; the UI compares and reports.
 - Re-filing currently replaces the persisted anchor (`engine/disaster-aid.ts:100-109`); an append-only filing record is an engine change before the UI can show a prior receipt.
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-16-testing-probes.md`.
+- **Delivered since the report:** proof receipt; envelope witness; call-id replay/conflict ledger; integrity "Try it" drawer with findings; provenance seal; honesty formatters. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - **No Aid desk and no Event card.** Events are not in `TurnContext` (`protocol.ts:1191-1219`), are explicitly skipped by the record projection (`sessions/records.ts:14-30`), and the Office tabs have no Aid or Events desk (`office-dialog.tsx:53-189`); the Programs desk tool filter does not even match the aid tools (`programs-desk.tsx:30-32`) and the Market desk's events are market-movers only (`market-depth.tsx:761-790`).
+  - **The form does not label the effective date.** `claim_disaster_aid` accepts `lossDay` and `reportedDay` in its schema (`tools/input-schema-fallbacks.json:1`), so the generic form renders both as ordinary numbers (`action-dialog.tsx:501-535`); nothing says the event day decides, and the `lossDay` field stays editable even though a state-backed filing overrides it (`registry/disaster-aid.ts:140-145`).
+  - **The receipt is invisible.** `paymentCents`, `lossDay`, `reportedDay`, `filedDay`, `verifiedByFiling`, `dedupeKey`, `recoveryCapCents`, `priorRecoveryCents`, `dueDay` and `lagDays` are returned (`registry/disaster-aid.ts:316-338`) but `ToolEnvelopeSummary` details are never rendered by `OutcomeBanner` (`outcome-banner.tsx:179-237`).
+  - **Dedupe and notice refusals read mechanically.** `ALREADY_FILED`, `LATE_NOTICE`, `NO_LOSS_RECORD` and `DEADLINE_PASSED` fall through `explainCode` to a de-underscored code (`language.ts:34-39`).
+  - **No history seal.** The run has snapshots and ledger evidence (`routes/runs.ts:460-504`, `:506-549`), but no before/after hash comparison of notices or ledger lines, and the Journal's deadline list is not an event ledger (`journal-panel.tsx:52-67`).
+  - **No stacking card.** The engine subtracts the indemnity from the recovery cap (`engine/disaster-aid.ts:200-217`), yet neither the Insurance claim wizard (`insurance-claim-wizard.tsx:75-120`) nor the Finance desk (`finance-desk.tsx:505-520`) shows aid and indemnity for the same loss together.
+  - **No window-end warning.** `daysToNoticeDeadline` is computed in `disasterAidStatus` (`engine/disaster-aid.ts:302-305`) but only a generic status tool exposes it.
+  - **Re-filing can move the anchor.** `recordAidFiling` filters out the previous filing for the same event and year before appending the new one (`engine/disaster-aid.ts:100-109`), so a second filing can change `lossDay` and `filedDay` with no prior-version receipt.
+  - **No teaching.** Hints, tutorial objectives and glossary have nothing on disaster aid, notice windows or dedupe (`game/hints.ts:1-53`, `game/tutorial.ts:68-82`).
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

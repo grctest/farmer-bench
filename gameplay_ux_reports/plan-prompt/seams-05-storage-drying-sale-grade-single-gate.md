@@ -125,3 +125,19 @@ Legend: yes = the mode has a dedicated, legible surface; partial = reachable but
 - Moisture movement, drying limits, decay cadence, grade rules, discounts, bin capacity and NAV valuation are engine-owned; the UI reads and displays them.
 - Harvest moisture comes from the harvest system; dryer fuel from inventory; buyer prices from the market.
 - Warehouse receipts and lien state are shared with the lender system; the UI shows a blocked sale and its release path.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-11-finance-programs-land-and-competitors.md`):
+  - lender/tax cards
+- **Still open** (this report's own Gaps):
+  - The drying surface is the raw `manage_storage` form. There is no `18.2% -> 15.0%`, no fuel litres, no hours, no dollars, and no statement of the maximum points removable in one pass. - still open
+  - No projected grade after drying exists in the UI; `lotQuality` reads the current grade only (`lot-quality.ts:37-244`). - still open
+  - Mixing has no preview at all; a player learns about blending from the dockage line after the sale. - still open
+  - The sale wizard shows a grade per row but no single badge shared by spot, elevator and contract screens, and no `source: stored lot` provenance (`grain-sale-wizard.tsx:109-119`). - still open
+  - `StorageDesk` flags heating and wet holding (`storage-desk.tsx:193-204,349-357`) but the fix is not attached; the flags do not open aeration or drying. - still open
+  - A heating lot's outlet block is invisible until the player tries to sell; there is no persistent quarantine sentence on the lot card. - still open
+  - Warehouse receipts and lien state are not shown on lots, so a pledged lot looks identical to a free one until the sale fails. - still open
+  - Stored value and drying cost never reconcile against NAV; the storage header sums inventory value (`storage-desk.tsx:263-271`) but that number is not tied to the NAV bucket. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

@@ -123,3 +123,17 @@ Legend: yes = a player-facing surface exists; partial = only raw data or a speci
 - The engine owns result codes, lock metadata and the three-strike rule (`runner/dispatcher.ts`); the UI displays them.
 - Dry-run support and side-effect freedom are tool and dispatcher properties (`farmbench/tools/dry-run.ts`, `runner/tool-validation.ts`); the UI offers previews only where the engine says they are safe.
 - Deadline state is engine state (`engine/observe.ts`); the rail is a view of what the engine publishes.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-03-observability-operations-spatial.md`.
+- **Delivered since the report** (wave run, per the area plan): notices/domains/capacity/cash-flow/spatial projections, Farm Desk shell, Zone Board with quality, Work Orders desk with coverage receipt, Grid telemetry drawer, Day Clock/sleep dialog, Night desk, spatial evidence card.
+- **Still open:**
+  - The lock is entirely invisible. `session.lockedCalls` and `failureCounts` gate the next identical call (`dispatcher.ts:1074-1082,1252-1260`), but the player sees only a failed action, with no "locked until Evening" and no attempts count.
+  - There is no guided deadline rail. `context.deadlines` is typed only as `unknown[]` (`protocol.ts:1198`) and rendered in the journal's deadlines tab and finance desk; the Guided Farm header has no chips.
+  - The preview panel is not visually distinct. The Review stage reuses the same dialog frame (`action-dialog.tsx:126-151`) and `PreviewTicket` is a plain bordered card (`preview-ticket.tsx:174-190`); there is no dashed frame, no stamp, no "affected entities" summary.
+  - Non-previewable actions still present Review as if a preview would come: the button always advances the stage and calls `onPreview` (`action-dialog.tsx:144-148`), and a `DRY_RUN_UNSUPPORTED` result arrives as a refused ticket.
+  - The dry-run toggle is hidden from the generic form (`schema-form.tsx:807`), so Manual users must remember the Preview button; the "dry-run" badge in the tool list is the only hint of support (`PlayScreen.tsx:773-775`).
+  - No consequence text for deadlines and no per-chip link in Guided Farm, even though `enablingTool` and `severity` are published (`observe.ts:1759-1780`).
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

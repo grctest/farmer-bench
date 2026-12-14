@@ -6,6 +6,13 @@ export function asRecord(value: unknown): Record<string, unknown> {
     : {};
 }
 
+/** Plain word for a 0-1 quality mean, always shown beside the number. */
+export function qualityWord(quality: number): string {
+  if (quality < 0.4) return 'poor';
+  if (quality < 0.7) return 'fair';
+  return 'good';
+}
+
 export function summaryOf(value: unknown): string {
   const record = asRecord(value);
   for (const key of ['message', 'title', 'summary', 'label', 'kind', 'id']) {

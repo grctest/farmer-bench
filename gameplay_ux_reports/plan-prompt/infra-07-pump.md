@@ -139,3 +139,21 @@ Legend: yes = the mode has a working surface today; partial = reachable but miss
 - Power availability and its interaction with the pump come from the power seam (`power-system.ts:177-190`).
 - Storm damage and NAV pricing come from the engine (`scoring-nav-helpers.ts:35-48`).
 - The 110-day clock and inspection risk are engine rules (`infrastructure-service.ts:69-70`).
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-09-automation-infrastructure-energy.md`):
+  - power & backup card
+- **Still open** (this report's own Gaps):
+  - Pump assets are invisible in the Water desk: the Drainage card's filter excludes `pump` (`water-desk.tsx:369-373`) and the record list keys on record kind, while infrastructure assets project as kind `asset` (`records.ts:78-83`). - still open
+  - The blocked irrigation order has no dedicated surface: the tool returns `IRRIGATION_ASSET_FAILED` (`field-work-irrigation-gates.ts:56-66`), but no banner names the pump, lists the field, or offers `Repair pump` / `Cancel order` / `Queue`. - still open
+  - A post-dispatch failure is one notice line (`infrastructure-assets.ts:2861-2878`) buried in the generic Inbox; the order is not visibly paused with a next action in the plan. - still open
+  - Stock water on the herd card is a bare `waterReserveL` read (`animals-desk.tsx:798`), not the engine's `waterSystemStatus` (`water-operations.ts:272-330`); a failed pump shows as zero reserve with no cause. - still open
+  - No pressure state exists: there is nothing between the pump asset's condition and the irrigation order, so `normal` / `low` / `off` cannot be shown honestly without new derived state. - still open
+  - Power and pump are not connected: the prompt's `No power - pump idle` has no engine backing, because no pump path reads the power seam. - _likely addressed - verify_ (wave: "power & backup card")
+  - `desks.infrastructure.assetWatch` pairs well and pump rows (`observe-views.ts:1959-1960`, `observe-views.ts:1980`) and is projected every turn (`observe-views.ts:2253`), but nothing renders it. - still open
+  - No pump deadline, low-condition warning, drought-window warning or stock-tank warning is pushed to the deadline list (`observe-alerts.ts:860-900`). - still open
+  - `explainCode` has no `PUMP_DEPENDENT_ORDER_BLOCKED`, `IRRIGATION_ASSET_FAILED` or `NO_POWER` copy (`language.ts:3-30`), and `GLOSSARY` has no `pump`, `stock water`, `pressure` or `derated` term (`glossary.ts:18-430`). - still open
+  - NAV and storm effects are silent: the write-down is folded into the aggregate (`scoring-nav-helpers.ts:35-48`) with no pump receipt. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

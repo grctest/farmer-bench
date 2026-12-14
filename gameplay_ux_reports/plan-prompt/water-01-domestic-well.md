@@ -140,3 +140,20 @@ Legend: yes = the flow exists and is legible end to end; partial = a generic or 
 - Daily well capacity, stage weights and the drought cut are engine math (`water-rights.ts:286-324`, `831-905`); the UI only displays them.
 - Burst occurrence, repair window and setback distances are engine rules (`water-rights.ts:951-1100`, `1393`).
 - Yield response to water stress is engine calibration; the UI shows direction and a range, not the formula.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-07-inputs-water-and-sensors.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: amendment profile drawer/picker, diesel depot, variety chooser, irrigation receipts, nutrient advice, water service in the wizard.
+- **Still open** (this report's own Gaps):
+  - The well is a row, not a place: flow, limit, tariff, acres and expiry sit in a flat `FieldList` (`water-desk.tsx:270-285`) beside river and pivot rows; condition, last test and the right's field never group into one dossier. - still open
+  - Today's well capacity is a farm-wide sum compared to `limit/365`, not the field's own `wellCapacityMm` (`water-rights.ts:286`) minus pumped-today mm that the gate compares (`water-rights.ts:643-780`). - still open
+  - `waterService` is fully projected per field - source, flow per hour, tariff, reliability, curtailment, status, next rejection code and reason, expiry, enabling tool (`observe-alerts.ts:3391-3440`) - and no component reads it. - still open
+  - No in-place renewal: the renewals table lists days left and fee but offers no action; buying again is a quick action whose `sourceId` is free text because `entity-options.ts:46-57` has no water-source options. - still open
+  - No water on the map or field card, so the well is invisible until Office -> Water is opened (`office-dialog.tsx:122-126`). - still open
+  - Setbacks are checked only at order time; the player never sees "inside 30 m of the wellhead" before choosing a depth. - still open
+  - Drought is one gauge with no sentence and no well-specific cut; the river and well read identically. - still open
+  - The winterisation deadline lives only in the frost card and an overdue alert; it is not a named deadline (`namedDeadlines` `observe-alerts.ts:506-538` carries contracts and filings). - still open
+  - The burst banner shows an id and an estimate; the affected field and days left appear only if a record publishes `repairWindow` (`water-plan.ts:649-662`). - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

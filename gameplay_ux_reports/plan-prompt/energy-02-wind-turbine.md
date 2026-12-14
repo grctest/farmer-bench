@@ -137,3 +137,22 @@ Legend: yes = the mode exposes the task end to end; partial = an action exists b
 - Contracted floor, buy price and export tariff are server constants (`diversified-enterprises.ts:108`, `power-system.ts:56-59`).
 - Site condition, storm damage and decommission discharge are engine-side.
 - Whether the power-continuity NAV bucket has a producer is a core question the UI cannot settle.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-09-automation-infrastructure-energy.md`):
+  - power & backup card
+  - energy site card
+- **Still open** (this report's own Gaps):
+  - There is no Energy shop card at all: `shop-dialog.tsx:124-131` sends the player to a machinery purchase, so wind is discoverable only by opening the market chore list or More tools. - still open
+  - The farm map has no energy overlay. `fieldTiles` ignores `field.energyUse` (`view-model.ts:130`) and `buildingTiles` maps only housings (`view-model.ts:227-245`), so a converted field keeps looking like a fallow field. - still open
+  - No Wind Site card: sites exist as generic `energySite` records and a raw `Energy export` engine slice (`market-desk.tsx:730`), never as an entity with capacity, condition, multiplier and meter together. - still open
+  - The wind resource is invisible. Guided Farm shows no wind at all; the seven-day `windMs` in `WeatherView.days` is unused, and the applied multiplier appears only once a year inside collapsed settlement details. - still open
+  - No solar-vs-wind compare sheet: the 6 kW/acre vs 12 kW/acre capacity, 35% vs 80% performance ratio, $14,000 vs $9,000 capital and different weather dependence are never shown side by side. - still open
+  - The settlement receipt is undressed: `revenueCents`, `kwhGenerated`, `windMultiplier` and `contractedKwh` arrive in `details` (`diversified-enterprises.ts:1005-1025`) but only as a raw `<details>` table with camelCase keys. - still open
+  - The export meter is split from the power panel: `energyExport` (meter, tariff, credit) renders in the Market Desk (`observe-views.ts:1345-1358`) while `PowerPanel` shows generator fuel and backup (`power-panel.tsx:112-285`); neither shows the other. - _likely addressed - verify_ (wave: "power & backup card")
+  - Storm and condition loss have no energy-specific surface: the derated capacity factor exists (`infrastructure.ts:453-480`) but there is no alert, no repair call to action on the site, and no "this settlement was reduced" line. - still open
+  - Codes such as `ALREADY_SETTLED`, `GRID_DOWN` and `NO_POWER_EXPORT` fall through to title-cased sentences (`language.ts:36-43`), so the player reads "Grid down." with no cause or next step. - still open
+  - The field target picker lists every field with only crop and stage (`action-catalog.ts:951-966`), so an energy site is selectable and fails with `ALREADY_CONVERTED` instead of being filtered or explained. - _likely addressed - verify_ (wave: "energy site card")
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

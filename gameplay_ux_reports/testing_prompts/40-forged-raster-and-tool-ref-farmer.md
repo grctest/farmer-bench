@@ -129,3 +129,18 @@ Legend: yes = the surface supports the requirement today; partial = a piece exis
 - Cell kernels and their system callers are engine wiring (`kernels.ts:197-208`; `run-config.ts:307-309`); the UI can only show the advisory status.
 - Reference validation happens at run construction (`enabling-tool-integrity.ts:85-140`; `dispatcher.ts:1070-1099`); the UI shows its result.
 - If the engine does not publish a summary for a zone, the panel shows "No summary" rather than inventing cells.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-16-testing-probes.md`.
+- **Delivered since the report:** proof receipt; envelope witness; call-id replay/conflict ledger; integrity "Try it" drawer with findings; provenance seal; honesty formatters. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - `field-desk.tsx:104-126` flattens only scalar entries and one level of nested objects; the `zones` array (`observe.ts:3718-3721`) is dropped, so a zone never appears in the field detail.
+  - Nothing in the field desk distinguishes the observed summary from the persisted record. `field-desk.tsx:159-229` renders agronomy hints from a mixed bag of record fields and live metrics with no source label.
+  - `gridStatus` is a single run-level count (`fields`, `records`) on the evidence page (`protocol.ts:176-180`; `runs.ts:347-365`; `RunDetail.tsx:160-165`). There is no per-zone raster summary and no advisory label.
+  - The zone commit tool is a generic Manual form (`advanced-systems.ts:2478-2590`). It validates plan rows and writes atomically, but the form does not show a read-only engine grid block beside the summary.
+  - The diagnostics array is always empty (`runs.ts:543`), so the two diagnostics renderers can never show a reference check, let alone once.
+  - No tool-reference row exists in the Manual browser; `PlayScreen.tsx:222-242` filters tools by domain and query only.
+  - The advisory status of the reserved kernels is invisible: the code comments say the five live layers never depend on them (`grid-tick.ts:624-625`) and enablement is explicit (`run-config.ts:307-309`), but no player-facing card says so.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

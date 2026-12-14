@@ -131,3 +131,21 @@ Legend: yes = the surface covers it; partial = some data or step exists but the 
 - Pollination sensitivity, crusting and storage-heating models are engine calibration (`bees.ts`, `crop-quality.ts`).
 - The legume-credit predicate, grade discounts and settlement are engine truth (`crop-zones.ts`, `crop-completion-harvest.ts`); the UI displays them.
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-01-consequence-chains.md`.
+- **Delivered since the report** (wave run, per the area plan): work-window strip with wrap-around, alert ranking/dedupe/critical floor, HUD deadline pin, herd care-due card.
+- **Still open:**
+  - The rotation hint contradicts the crop's truth: `rotationHint` (`src/_astro/src/game/crop-plan.ts:216-247`) reads only the predecessor and prints "legume N credit possible" on a canola field after soybeans, while the engine grants canola nothing (`src/farmbench/engine/crop-zones.ts:1547-1549`).
+  - The 0.65 stand is unlabelled: the catalog's `typical_final_stand_fraction` never reaches the UI, so the stand card reads a low population as failure instead of the expected canola stand (`field-stand-card.tsx:206-237`).
+  - Crust recovery is a replant, not a crust break: the only button is Replant this field (`field-stand-card.tsx:241-257`), while the engine's roll-pass crust-breaking effect (`registry-work-order-activation.ts:227`) has no action entry.
+  - Shatter is invisible until the ticket shrinks: `canolaShatterPct` and its 25% cap (`crop-quality.ts:2075-2093`) and the grade ceiling (`crop-completion-harvest.ts:1166-1168`) are unread by the frontend.
+  - Pollination is engine-only: the `pollination` limiter and `pollinationPct` are projected (`observe-views.ts:2618-2628`, `:2726-2728`) but no canola screen shows hives or a bloom deadline.
+  - Self-heating is a passport flag with no action (`lot-quality.ts:444-446`; badge at `crop-desk.tsx:1213-1215`).
+  - The test-weight gauge is on a 60 lb/bu scale with a warning below 54 (`lot-quality.ts:282-291`), while canola's catalog weight is 50 lb/bu (`src/farmbench/catalog/data/grain-handling.json`) - a permanent false alarm.
+  - No canola, crust, shatter or self-heating terms in the glossary (`src/_astro/src/game/glossary.ts:18-422`).
+  - `TurnContext.fields` is `readonly unknown[]` (`src/_elysia/app/src/protocol.ts:1199`), so `crop-desk.tsx:78-98` guesses keys instead of reading a typed contract.
+  - The Guided season wizard never names the fine seedbed or the expected stand (`src/_astro/src/components/game/crop-season-wizard.tsx:43-152`).
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

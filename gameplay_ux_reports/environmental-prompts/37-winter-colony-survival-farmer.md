@@ -129,3 +129,20 @@ Legend: yes = dedicated player-facing surface; partial = reachable through a gen
 - The calibrated winter-survivor curve, ration penalty, feed ticks, queen failure fields and mite carryover are engine-owned (`calibrated-livestock.ts:375-470`, `bees.ts:1446-1640`).
 - The day-60 penalty and the starvation debit belong to the apiary simulation (`bees-winter-storage.ts:59-87`).
 - Honey grade and settlement remain engine authority (`apiary-quality.ts:128-396`).
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
+- **Delivered since the report:** regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - **No apiary desk.** The Farm Office registry has no apiary desk (`office-dialog.tsx:191-213`); hive records fall into the Animals kind regex (`animals-desk.tsx:45-48`) but get no live metrics because `record-context.ts:17-34` maps no apiary array.
+  - **No prep checklist.** Stores, queen, mites and strength are all projected per colony (`observe-views.ts:3738-3794`) and none is grouped into four actionable rows.
+  - **No feed gauge or day-60 marker.** The feed ETA exists as a number and an alert threshold (`bees.ts:935-945`), not as a gauge with days of cover or a checkpoint.
+  - **No winter timeline.** The settlement happens on day 365 night (`bees.ts:1574-1582`) with no band from the autumn checkpoint to the first flight.
+  - **The survivor curve is invisible.** The calibrated band (`CALIBRATED_APIARY.winterLossPct`, `calibrated-livestock.ts:383`) and the midpoint expectation (`apiaryWinterSurvivors`, `calibrated-livestock.ts:405-412`) never reach the player, so the loss reads as random.
+  - **Losses are not explained by cause.** The settlement rolls per colony but the notice reports only a count (`bees.ts:1624-1636`); no row says starvation, queenless, mites or unknown.
+  - **No queen card.** Acceptance can fail (`bees.ts:1168-1190`) and recovery has a rate (`apiary.json:27`), but the player sees only a queenless alert.
+  - **Mite carryover has no readout.** The band exists in `winterRisk` (`bees.ts:357-370`) and in the loss formula (`calibrated-livestock.ts:466-468`) with no explanation of its contribution.
+  - **The AI trace maps bees to `other`.** `domainOfTool` has no `manage_bees` prefix (`decision-trace.ts:24-93`), so the winter calls cannot be grouped.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

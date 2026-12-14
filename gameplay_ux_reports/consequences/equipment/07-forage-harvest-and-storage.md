@@ -132,3 +132,20 @@ Legend: yes = the dashboard does this today; partial = some of it exists; no = n
 - Moisture, heating, combustion, rot, feed quality and cover termination are engine models (`forage.ts:680-1595`); the UI displays them.
 - Forage price factors, testing cost and turnaround, storage capacity and settlement are engine/catalog truth (`forage-constants.ts:7-35`).
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-01-consequence-chains.md`.
+- **Delivered since the report** (wave run, per the area plan): work-window strip with wrap-around, alert ranking/dedupe/critical floor, HUD deadline pin, herd care-due card.
+- **Still open:**
+  - No forage planner: `manage_forage` (`registry-work-order-forage.ts:38-43`) schedules mow/rake/bale work orders but is absent from the action catalog and from both the Equipment and Field desk filters (`equipment-desk.tsx:49-50`, `field-desk.tsx:13-14`), so it is All-tools-only.
+  - No cut-window strip even though `forageCutWindow` (`forage.ts:1208-1221`) returns a `canCut` verdict and a plain detail string from the three-day forecast.
+  - The moisture card is a raw number in a lot row (`equipment-desk.tsx:1505-1506`); the severe threshold (`forage.ts:157`) and the "will heat" verdict are never computed in the UI.
+  - Forage lots omit storage kind, days stored and the sale block: `ForageLotView` (`protocol.ts:1138-1150`) carries none of them, and `forageLotSaleBlockReason` (`forage.ts:325`) is not projected.
+  - No feed-cover card: `forageCoverDays` (`forage.ts:1462`) and the winter budget closure (`:1511-1590`) exist in the engine, while the UI shows only a kg reserve meter with a per-head estimate (`herd-plan.ts:371-421`).
+  - No storage risk card with isolation: the structure badge says "heating" but there is no list of lots inside, no highest-risk value and no isolate action; `coStorageIsolationOnceKey` (`drying.ts:1496`) has no UI.
+  - No empty state for forage: the equipment section simply says "No baled forage on hand" (`equipment-desk.tsx:1493`).
+  - No forage-specific warnings: `forageAlerts` (`forage.ts:1595`) and the bale-blocked notice (`forage.ts:1169`) never reach the alert lane.
+  - The four forage implements are just machine rows; their calibration stamps and tractor pairing are available in the dossier but not summarised on a tile.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

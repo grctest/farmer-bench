@@ -5,6 +5,7 @@ import {
   amendmentSlots,
   fuelLadder,
   labelChecks,
+  nitrogenPlannerViews,
   nutrientAdviceViews,
   nutrientGauges,
   phStatus,
@@ -78,6 +79,21 @@ describe('pH status', () => {
       ph: 5.9,
       target: 6.5,
     });
+  });
+
+  test('reads the engine lime advisory for pH and target', () => {
+    expect(
+      phStatus([
+        {
+          id: 'F-1',
+          limeAdvice: {
+            ph: 5.9,
+            targetPh: 6.5,
+            optimalBand: { min: 6.1, max: 6.8 },
+          },
+        },
+      ]),
+    ).toEqual({ ph: 5.9, target: 6.5 });
   });
 });
 
@@ -272,6 +288,92 @@ describe('nutrient advice views', () => {
       ]),
     ).toEqual([{ id: 'F-3', soilPh: 5.9 }]);
     expect(nutrientAdviceViews([{ id: 'F-4' }])).toEqual([]);
+  });
+});
+
+describe('nitrogen planner', () => {
+  const field = {
+    fieldId: 'F-1',
+    soilNitrateKgHa: 22,
+    soilAmmoniumKgHa: 4,
+    activeOrganicNKgHa: 60,
+    residueKgHa: 900,
+    nitrogenProcessFlux: {
+      mineralizationKgHa: 1.2,
+      denitrificationKgHa: 0.4,
+      leachingKgHa: 2.5,
+    },
+    nutrientAdvice: {
+      soilNitrogenLbPerAcre: 118,
+      sufficiency: {
+        nitrogen: {
+          uptakeFraction: 0.44,
+          status: 'deficient',
+          actualUptakeKgHa: 42,
+          potentialUptakeKgHa: 96,
+        },
+      },
+      mrtn: {
+        previousCropId: 'soybean',
+        minimumRateLbNPerAcre: 135,
+        maximumRateLbNPerAcre: 160,
+        mrtnRateLbNPerAcre: 148,
+      },
+      credits: {
+        residueLbPerAcre: 40,
+        legumeLbPerAcre: 12,
+        organicMatterLbPerAcre: 30,
+        totalLbPerAcre: 82,
+      },
+    },
+  };
+
+  test('joins the soil pool, flux, MRTN, credits and the fertilizer quote', () => {
+    expect(
+      nitrogenPlannerViews(
+        [field, { id: 'F-2', soilWaterMm: 34 }],
+        [{ productId: 'fertilizer-n', priceCents: 55, unit: 'lb' }],
+      ),
+    ).toEqual([
+      {
+        id: 'F-1',
+        soilNitrateKgHa: 22,
+        soilAmmoniumKgHa: 4,
+        activeOrganicNKgHa: 60,
+        residueKgHa: 900,
+        mineralisationKgHa: 1.2,
+        denitrificationKgHa: 0.4,
+        leachingKgHa: 2.5,
+        soilNitrogenLbAc: 118,
+        uptakeFraction: 0.44,
+        uptakeStatus: 'deficient',
+        actualUptakeKgHa: 42,
+        potentialUptakeKgHa: 96,
+        mrtn: {
+          previousCropId: 'soybean',
+          lowLbAc: 135,
+          highLbAc: 160,
+          rateLbAc: 148,
+        },
+        credits: {
+          residueLbAc: 40,
+          legumeLbAc: 12,
+          organicMatterLbAc: 30,
+          totalLbAc: 82,
+        },
+        fertilizerPriceCentsPerLb: 55,
+        mrtnCostCents: 8140,
+      },
+    ]);
+  });
+
+  test('falls back to the field leaching reading and drops an unusable quote', () => {
+    const [row] = nitrogenPlannerViews(
+      [{ id: 'F-3', leachingKgHa: 1.5 }],
+      [{ productId: 'fertilizer-n', priceCents: 55, unit: 'ton' }],
+    );
+    expect(row).toEqual({ id: 'F-3', leachingKgHa: 1.5 });
+    expect(nitrogenPlannerViews([{ id: 'F-4' }])).toEqual([]);
   });
 });
 

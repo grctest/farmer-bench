@@ -128,3 +128,20 @@ Legend: yes = a dedicated working surface; partial = a generic or read-only surf
 
 - Suppression math, pest-pressure modelling and harvest settlement are core-owned (`beneficials.ts:335-383`); the UI presents the provisional band and observed outcomes.
 - Beneficial product rows do not exist in the catalog, so purchasing is cash-only until real lots exist (`beneficials.ts:68-74`).
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-05-livestock-and-wildlife.md`):
+  - pond/wildlife/beneficial cards
+  - shop species cards
+- **Still open** (this report's own Gaps):
+  - The two-target story cannot be told. The client never receives `targetPestIds` or species names (`protocol.ts:1191-1219`), and no component renders target chips for a beneficial. - _likely addressed - verify_ (wave: "pond/wildlife/beneficial cards")
+  - No coverage matrix exists, so a player comparing lacewing with a single-target species or a spray has no target-breadth column; the triage wizard only lists existing release records (`pest-triage-wizard.tsx:161-174`). - still open
+  - There is no target filter or "scouting is stale" state; the release form accepts any `beneficialId` string and only the engine rejects an incompatible crop after submit (`beneficials.ts:141-143`, `field-work.ts:1732-1738`). - _likely addressed - verify_ (wave: "pond/wildlife/beneficial cards")
+  - The active card loses the two-target meaning: `beneficialRelease` keeps a deduplicated `targets` array from any `target|pest|species` field (`pest-plan.ts:429-448`) and the row prints it as one comma line (`pest-desk.tsx:604-606`). - _likely addressed - verify_ (wave: "pond/wildlife/beneficial cards")
+  - Expiry is ambiguous at year end: `untilDay` is `min(365, day + persistenceDays)` (`beneficials.ts:198-201`), so a late-season 35-day release is shorter and winter-kills; the UI has no copy for that. - _likely addressed - verify_ (wave: "pond/wildlife/beneficial cards")
+  - Cap, duplicate and incompatibility rejections are raw codes with no plain-language mapping (`language.ts:5-31`). - still open
+  - No batch preview exists: each field's cost and cap would have to be shown separately before one submitted round, and the plan queue does not group releases by field. - still open
+  - Post-release scouting is not annotated: `scout_field` reports `beneficialReleases` in its result (`field-work.ts:993`), but the desk record keeps only one pressure value (`field-work.ts:917-957`). - _likely addressed - verify_ (wave: "pond/wildlife/beneficial cards")
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

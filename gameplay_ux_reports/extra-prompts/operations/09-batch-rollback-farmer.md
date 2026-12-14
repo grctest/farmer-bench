@@ -121,3 +121,17 @@ Legend: yes = a player-facing surface exists; partial = only raw data or a speci
 - The engine owns the session snapshot, the restore and the batch execution (`runner/session-snapshot.ts`, `runner/dispatcher.ts`); the UI displays the result and never simulates a rollback.
 - Which mutable seams the snapshot captures is an engine property; the receipt can only enumerate what the engine reports.
 - Tool error envelopes and the restore trigger are runner behavior; the UI presents the failing step and its code.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-03-observability-operations-spatial.md`.
+- **Delivered since the report** (wave run, per the area plan): notices/domains/capacity/cash-flow/spatial projections, Farm Desk shell, Zone Board with quality, Work Orders desk with coverage receipt, Grid telemetry drawer, Day Clock/sleep dialog, Night desk, spatial evidence card.
+- **Still open:**
+  - The tray is a list, not a composer with structure: entries are labeled by action name and call count (`plan-tray.tsx:51-91`), with no expected delta per step and no grouping by what each step touches.
+  - Preflight exists but is not a preflight: it invokes every call in dry-run and prints a ticket, and the button stays enabled whatever the result. `DRY_RUN_UNSUPPORTED` (`manager.ts:712-724`) is one line among many, not a per-step block.
+  - There is no batch-level receipt. `TurnResultView.results` is a flat list of `ToolEnvelopeSummary` (`protocol.ts:1221-1238`), and the dispatcher's rollback correction - earlier results rewritten to `ok: false` with `reason: 'ROLLED_BACK'`, `rolledBack: true`, `failedIndex` (`dispatcher.ts:1780-1805`) - is not surfaced as "steps 1-2 were undone".
+  - The snapshot's coverage is invisible. A student cannot tell that grid rasters, locks, rounds and transcript are restored (`session-snapshot.ts:67-112`) while kept items may survive.
+  - No compare panel: after a failed batch the player has no way to verify that the farm matches the pre-batch state, and no run id is shown to anchor the comparison.
+  - Retry has no entry point from the failure: the failing step is a journal line, not a button.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

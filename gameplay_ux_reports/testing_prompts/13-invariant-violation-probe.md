@@ -131,3 +131,21 @@ Legend: yes = the requirement is met; partial = some evidence exists but the req
 - The invariant validators and their clamps are engine authority; the UI displays their verdicts.
 - Transactional rollback is dispatcher behaviour; the UI can only show its outcome.
 - Any uncovered guard gap is a core finding, not a UI workaround.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-16-testing-probes.md`.
+- **Delivered since the report:** proof receipt; envelope witness; call-id replay/conflict ledger; integrity "Try it" drawer with findings; provenance seal; honesty formatters. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - `src/_astro/src/components/game/integrity-desk.tsx:244` is a record-linking and finance-identity desk, not an integrity console: it has no foundation, scheduler, ledger, livestock, environment or domain rows and no last-checked tick.
+  - No component renders an invariant verdict. `assertStateInvariants` (`invariants.ts:121`) is enforced in the dispatcher and surfaces only as an error envelope (`dispatcher.ts:1540-1554`).
+  - `src/_astro/src/components/game/outcome-banner.tsx:213` leads with a headline and sentence but never shows the affected entity, the measured value, the limit or a fix action; the raw code is always printed at line 232-236.
+  - `src/_astro/src/components/common/states.tsx:91-120` `ErrorState` prints `message (code, requestId)` - accurate for support, jargon for a student.
+  - `src/_astro/src/game/language.ts:3-30` explains about twenty codes; every other code falls back to a humanized string (`language.ts:32-38`), so `INVARIANT_VIOLATION` reads as "Invariant violation."
+  - A thrown refusal is not journaled: `recordTurnResult` (`GameScreen.tsx:470`) runs only on a resolved turn, while the catch at `GameScreen.tsx:363-370` pushes a toast and sets `dialogError`.
+  - The journal is per-browser `localStorage` (`language.ts:80-153`, limit 100 at line 78), so the refusal record is lost with the browser, not kept with the run.
+  - `src/_astro/src/components/game/day-recap-dialog.tsx:23` has no guard section; `feedback.ts:48-74` computes only cash, inbox, alert and deadline deltas.
+  - There is no probe affordance: no labelled test mode, no prefilled impossible forms, and `dry_run` support on tools is never surfaced in Guided Farm.
+  - No coverage band, no trial balance, no housing headroom line showing attempted/cap/overflow together.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

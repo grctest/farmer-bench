@@ -132,3 +132,20 @@ Legend: yes = the surface exists and is named; partial = the capability exists o
 - Fee bands, buyback pricing, evidence requirements and relief rules are calibrated finance and compliance values.
 - Which events qualify as force majeure is engine policy.
 - Spot prices for the buyback come from the market system.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: in-progress.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`.
+- **Delivered since the report:** market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - No options drawer exists. The three actions are separate tool entries with no shared comparison, so the player never sees the costs together.
+  - The exact roll fee and cancel buyback are engine-computed (`get_contract_terms`, `quotes.ts:744-753`; `contractCancelOutcome`, `advanced-systems.ts:1696-1710`) but no preview dialog shows fee, cash after and the new contract state before commit.
+  - The fee band is an unlabeled list of `kind - $/bu` rows with no "this is your fee" tie to the chosen action.
+  - Force majeure is split across three tools (`get_force_majeure`, `file_force_majeure`, `claim_force_majeure`) with no single dialog, no event selector and no checklist. Evidence is validated from state, not from typed booleans (`advanced-systems.ts:1841-1868`).
+  - The roll's price outcome is opaque: the contract is re-priced at the delivery-day quote and the captured spread is reported as unrealized (`advanced-systems.ts:1315`), but the form does not show either number.
+  - The cancel buyback price is engine-set and the player cannot type it, which is correct, but the UI does not say so.
+  - No warning compares cancel versus roll, and no calendar blocks a roll past the final window.
+  - No receipt panel; the outcome lands in the inbox.
+  - The AI cockpit does not summarize the action choice, fee or evidence.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

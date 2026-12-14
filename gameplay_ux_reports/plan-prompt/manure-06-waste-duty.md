@@ -137,3 +137,23 @@ Legend: `yes` = shipped and legible in that mode; `partial` = data or a control 
 - The pollution rider premium rate, cap and liability math are engine pricing (`waste-system.ts:883-947`).
 - Whether disposal compounding applies under a ruleset is engine configuration.
 - The Night tick that advances waste deadlines and posts fines is server-side; the UI reflects settled state.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-12-processing-manure-and-logistics.md`):
+  - typed manure/value-added/postharvest slices
+  - Manure hub
+- **Still open** (this report's own Gaps):
+  - **The duty wheel is a number.** The Manure desk's only waste signal is `Open waste duties: N` (`manure-desk.tsx:257-278`); the player cannot see which duty is due, when, or what a miss costs. - still open
+  - **Dead stock has no card.** The 24-72 hour deadline (`waste-system.ts:71-74`, `358-373`) surfaces only inside an overdue notice sentence (`predation.ts:1045`); there is no countdown, animal list or disposal chooser. - still open
+  - **Notices are unactionable text.** `AlertsTab` prints the first ten alert summaries as plain lines (`journal-panel.tsx:346-361`) even though actionable notices carry `enablingTool` (`observe-views.ts:4527-4552`). - still open
+  - **No notice-to-comply surface.** The notice, its issue day, the 14-day countdown and the $5/day fine (`waste-system.ts:47-56`, `395-425`) never appear as a card with a Respond verb. - still open
+  - **The rider is invisible.** The persisted rider (`extendedSystems.pollutionRider`, `waste-system.ts:919-947`) has no id, so it never becomes a record for the desk; the only player verb is an unlabeled quick action. - still open
+  - **Penalty history is not kept as waste history.** Fines are ledger lines and generic turn entries; there is no list of miss → cause → fine → resolution. - still open
+  - **The collection schedule is derived, not shown.** `get_waste_status` explains `collectionDaySource` in tool JSON (`operations.ts:97-135`), but the desk shows only a days-to-full badge. - still open
+  - **Related duties read as tool ids.** `dutyLine` appends `titleCase(enablingTool)` (`manure-desk.tsx:161-169`), producing text like "Notice to comply · in 9d · Get waste status". - still open
+  - **The urgency ladder does not exist.** Dead-stock, notice and routine pickup all arrive through the same alert channel at the same volume. - still open
+  - **Nothing is capped or aged.** Alerts and deadlines are sliced to ten in the journal (`journal-panel.tsx:352`, `370`) and notices cap at 100 (`observe-views.ts:31`), so an old notice can silently drop. - _likely addressed - verify_ (wave: "typed manure/value-added/postharvest slices")
+  - **No teaching.** The tutorial chain stops at plant, tend, harvest, sell and day 7 (`tutorial.ts:74-107`); no waste objective exists. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

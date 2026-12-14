@@ -127,3 +127,20 @@ Legend: yes = dedicated player-facing surface; partial = reachable through a gen
 - Feasibility and the annual-limit gate are engine authority; the UI renders the decision and its inputs.
 - Where the engine does not raise pumping energy in drought, the UI shows the flat price honestly rather than implying a surcharge.
 - Yield loss from water stress and NAV settlement remain engine authority.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
+- **Delivered since the report:** regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - The drought-discounted capacity is engine truth (`water-rights.ts:286-325`, `catalog/water.ts:60-100`) but the desk's well gauge depends on a `waterBudget` field that is never projected, so it never renders.
+  - The drought gauge is dead data: `droughtBand` (`water-plan.ts:819-846`) has no source on `context.fields`.
+  - The wizard never compares required litres with deliverable litres, so the clamp is a surprise at settlement instead of a preview (`irrigation-pass-wizard.tsx:235-345` versus `water-rights.ts:606-780`).
+  - The annual-limit check is a boolean `leftMl > 0`, not the per-pass gate with shortfall.
+  - No refusal card quotes intended versus applied ML, the capacity at the time, or the enabling action.
+  - Energy is shown as a raw estimate with no statement about whether drought raises it or whether the price is flat.
+  - Stage weight and the peak window are computed (`water-rights.ts:831-905`) but not shown, so the player cannot weigh where scarce water goes.
+  - Priority year, seniority and curtailment risk are absent from the rights card (`water-desk.tsx:696-830`).
+  - No season summary reconciles delivered ML, energy paid, refusals and harvest attribution.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

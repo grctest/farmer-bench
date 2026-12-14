@@ -126,3 +126,19 @@ Legend: yes = the mode has a working surface today; partial = reachable but miss
 - A structured sale-block reason with an enabling tool is needed for the blocked-sale card.
 - Payoff and release must remain engine-gated; the UI cannot bypass them.
 - The NAV treatment of stored versus pledged grain must be readable from the scoring view.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-11-finance-programs-land-and-competitors.md`):
+  - lender/tax cards
+- **Still open** (this report's own Gaps):
+  - No stored-lot status chain: the lot id is shown in storage and in `SaleableLots` (`market-depth.tsx:52-215`), but neither surface says `Receipted`, `Pledged` or `Released`, even though the engine tracks each marker (`lender.ts:153-185`). - _likely addressed - verify_ (wave: "lender/tax cards")
+  - `lenderObservation` already publishes per-lot `warehouseReceipt`, `payoffReady`, `lienReleased`, plus `receiptedGrainCents` and `advanceCents` (`observe.ts:3302-3308`), and the desk is dropped on the floor by `protocol.ts:952`. - _likely addressed - verify_ (wave: "lender/tax cards")
+  - Receipt identity is invisible: the receipt is an application marker `warehouse_receipt:<lotId>` (`lender.ts:153-165`), and the tool returns `receiptKey` and `valueCents` (`finance-credit.ts:1386-1393`), but no receipt detail card shows it. - _likely addressed - verify_ (wave: "lender/tax cards")
+  - The pledge preview is a generic dry-run detail list, not the sentence "Pledging 5,000 bu at $4.40 gives $15,400 of collateral value and unlocks $11,000 of headroom at the 70% advance rate." - still open
+  - The blocked sale is only discovered after attempting it, and its recovery button exposes a tool name instead of a `Release lien` card naming the lender and the lot. - _likely addressed - verify_ (wave: "lender/tax cards")
+  - Payoff and release history is not inspectable; there is no per-lot timeline or receipt record. - still open
+  - No NAV label or reconcile note tying the stored lot to one asset bucket. - still open
+  - No empty state for the stored grain section beyond the storage desk's generic text. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

@@ -132,3 +132,19 @@ Legend: yes = a dedicated surface exists today; partial = reachable through a ge
 - Mortality, growth, oxygen and disease models are engine calibration; the UI displays them.
 - Stocking caps, season windows, grade multipliers and the sale guard are engine/catalog truth.
 - Settlement and NAV are engine settlement; the UI reconciles but never recomputes.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-01-consequence-chains.md`.
+- **Delivered since the report** (wave run, per the area plan): work-window strip with wrap-around, alert ranking/dedupe/critical floor, HUD deadline pin, herd care-due card.
+- **Still open:**
+  - The ponds desk is dead data. `desks.ponds` is projected (`sessions/observation.ts:632`) and typed `unknown` (`protocol.ts:951`), and no component in `src/_astro` references it.
+  - The projection is thinner than the engine. `fishPondStatus` already returns survival, ration, oxygen, disease, condition, water need, season state and late-harvest mortality (`animal-enterprises.ts:375-426`), but the observation keeps only id, field, acres, fingerlings, growth days, days remaining, harvest readiness and health (`observe-views.ts:4719-4735`).
+  - There is no guided fish or pond action in `action-catalog.ts`, so a student cannot stock, care, aerate, treat, repair, harvest or sell without the Manual tool browser.
+  - The pond is not a herd, so it never appears on the herd board or in the Animals desk herd list; it is only a water/structure record in the water desk (`water-desk.tsx:26-31,66`).
+  - Oxygen and disease alerts exist (`observe-alerts.ts:1811-1856`) but land in the generic alerts tab without a pond card, trend or fix.
+  - The sale gate is invisible: grade multipliers, immature or dead refusals and the lien guard all live inside `sell_fish` (`crop-animal-expansion.ts:659-697`), so a refusal reads as a bug.
+  - The harvest work order is a separate manual chain (`create_fish_harvest_work_order` -> activate -> `harvest_fish_pond`); the plan tray and work-order UI never show it as a pond step.
+  - The empty state, glossary and hints have no pond vocabulary; `actionHint` has no fish entry (`hints.ts:3-49`).
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

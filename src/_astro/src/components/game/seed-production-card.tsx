@@ -1,0 +1,241 @@
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { seedDesk } from '@/game/desk-views';
+import { money } from '@/lib/format';
+import type { DeskProps } from './desk-types';
+
+const MUTED = 'text-muted-foreground';
+const HEAD =
+  'mb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground';
+
+function pct(value: number | undefined): string {
+  return value === undefined ? 'Not published' : `${(value * 100).toFixed(1)}%`;
+}
+
+/**
+ * Seed board: one row per seed lot with its SKU, purity, isolation, refuge and
+ * licence state, then the saved-seed alert with the relicense path. Every gate
+ * value comes from the server projection; a breach consequence the engine
+ * decides at settlement prints `Not published` instead of a guess.
+ */
+export function SeedProductionCard({
+  context,
+  actions,
+  onOpenAction,
+}: Pick<DeskProps, 'context' | 'actions' | 'onOpenAction'>) {
+  const seed = seedDesk(context);
+  const relicense = actions.find(
+    (action) => action.toolName === 'relicense_seed' && action.available,
+  );
+  const isolation = actions.find(
+    (action) => action.toolName === 'record_isolation' && action.available,
+  );
+  const sell = actions.find(
+    (action) => action.id === 'settle-specialty' && action.available,
+  );
+  if (seed === undefined) {
+    return (
+      <section>
+        <h4 className={HEAD}>Seed production</h4>
+        <p className={`text-xs ${MUTED}`}>
+          No seed lots yet. Plant an approved seed SKU to start a seed crop.
+        </p>
+      </section>
+    );
+  }
+  return (
+    <section>
+      <h4 className={HEAD}>Seed production</h4>
+      <div className="mb-1 flex flex-wrap gap-1.5">
+        <Badge variant="outline">
+          {seed.lots.length} lot{seed.lots.length === 1 ? '' : 's'}
+        </Badge>
+        <Badge variant={seed.savedSeedHolds > 0 ? 'destructive' : 'outline'}>
+          {seed.savedSeedHolds} saved-seed hold
+          {seed.savedSeedHolds === 1 ? '' : 's'}
+        </Badge>
+        <Badge variant={seed.purityBreaches > 0 ? 'destructive' : 'outline'}>
+          {seed.purityBreaches} purity breach
+          {seed.purityBreaches === 1 ? '' : 'es'}
+        </Badge>
+        {seed.fineCents === 0 ? null : (
+          <Badge variant="destructive">Fines {money(seed.fineCents)}</Badge>
+        )}
+      </div>
+      <div className="space-y-2">
+        {seed.lots.map((lot) => {
+          const failed = [
+            ...(lot.isolationMet === false ? ['isolation'] : []),
+            ...(lot.refugeMet === false ? ['refuge'] : []),
+            ...(lot.offTypeMet === false ? ['off-type'] : []),
+          ];
+          return (
+            <div key={lot.lotId} className="space-y-1 rounded border p-2">
+              <div className="flex flex-wrap items-baseline gap-1.5">
+                <span className="font-mono">{lot.lotId}</span>
+                <span>{lot.productId}</span>
+                {lot.variety === undefined ? null : (
+                  <span className={MUTED}>{lot.variety}</span>
+                )}
+                <Badge
+                  variant={
+                    lot.skuApproved === false ? 'destructive' : 'outline'
+                  }
+                >
+                  {lot.approvedSkuId === undefined
+                    ? 'No SKU recorded'
+                    : `SKU ${lot.approvedSkuId}`}
+                  {lot.skuApproved === false ? ' · not approved' : ''}
+                </Badge>
+                {lot.varietyApproved === false ? (
+                  <Badge variant="destructive">Variety not approved</Badge>
+                ) : null}
+                <span className="tabular-nums">
+                  {lot.quantity} {lot.unit}
+                </span>
+                <span className="tabular-nums">{money(lot.valueCents)}</span>
+                {lot.fieldId === undefined ? null : (
+                  <span className={MUTED}>field {lot.fieldId}</span>
+                )}
+              </div>
+              <div className={`flex flex-wrap gap-x-3 gap-y-0.5 ${MUTED}`}>
+                <span>Purity {pct(lot.purity)}</span>
+                <span>
+                  Isolation{' '}
+                  {lot.isolationMeasuredM === undefined ||
+                  lot.isolationRequiredM === undefined
+                    ? 'Not published'
+                    : `${lot.isolationMeasuredM} m of ${lot.isolationRequiredM} m - ${lot.isolationMet === true ? 'met' : 'short'}`}
+                </span>
+                <span>
+                  Refuge{' '}
+                  {lot.refugeAcres === undefined ||
+                  lot.refugeTotalAcres === undefined
+                    ? 'Not published'
+                    : `${lot.refugeAcres} of ${lot.refugeTotalAcres} ac (${lot.refugeRequiredPct * 100}% required) - ${lot.refugeMet === true ? 'met' : 'short'}`}
+                </span>
+                <span>
+                  Licence {lot.traitLicensed ? 'licensed' : 'saved seed'}
+                </span>
+                {lot.cleanoutHoursLogged === undefined ||
+                lot.cleanoutHoursRequired === undefined ? null : (
+                  <span>
+                    Cleanout {lot.cleanoutHoursLogged} of{' '}
+                    {lot.cleanoutHoursRequired} h
+                  </span>
+                )}
+              </div>
+              {failed.length === 0 ? null : (
+                <p className="text-xs text-destructive">
+                  Breach: {failed.join(', ')}. Consequence: Not published - the
+                  settlement grades the lot.
+                </p>
+              )}
+              {lot.savedSeed ? (
+                <div className="space-y-1 rounded bg-destructive/10 p-1.5 text-xs">
+                  <p>
+                    Saved trait seed: planting is refused and the{' '}
+                    {money(lot.fineCents)} fine posts once at relicense.
+                  </p>
+                  <p className={MUTED}>
+                    {lot.licensingReceipt === undefined
+                      ? 'A licensing receipt from a seed purchase is required first.'
+                      : `Licensing receipt on file: ${lot.licensingReceipt}`}
+                  </p>
+                  {relicense === undefined ? (
+                    <p className={MUTED}>
+                      The relicense tool is not available in this phase.
+                    </p>
+                  ) : (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() =>
+                        onOpenAction(relicense.id, { seedLotId: lot.lotId })
+                      }
+                    >
+                      Relicense · {money(lot.fineCents)}
+                    </Button>
+                  )}
+                </div>
+              ) : null}
+              <div className="flex flex-wrap gap-1.5">
+                {isolation === undefined || lot.fieldId === undefined ? null : (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() =>
+                      onOpenAction(isolation.id, { fieldId: lot.fieldId })
+                    }
+                  >
+                    File isolation evidence
+                  </Button>
+                )}
+                {sell === undefined ? null : (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => onOpenAction(sell.id, { lot_id: lot.lotId })}
+                  >
+                    Sell lot
+                  </Button>
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      {seed.tickets.length === 0 ? null : (
+        <div className="mt-2 space-y-1.5">
+          <h5 className="text-[11px] font-medium">Seed ticket</h5>
+          {seed.tickets.map((ticket) => (
+            <div
+              key={ticket.contractId}
+              className="space-y-0.5 rounded border p-2 text-xs"
+            >
+              <div className="flex flex-wrap items-baseline gap-1.5">
+                <span className="font-mono">{ticket.contractId}</span>
+                <span>{ticket.programmeId}</span>
+                <Badge variant="outline">estimate</Badge>
+                {ticket.deliveryDay === undefined ? null : (
+                  <span className="tabular-nums">
+                    window day {ticket.deliveryDay}
+                    {ticket.deliveryYearIndex === undefined
+                      ? ''
+                      : `, year ${ticket.deliveryYearIndex}`}
+                    {ticket.deliverySlot === undefined
+                      ? ''
+                      : ` · slot ${ticket.deliverySlot}`}
+                  </span>
+                )}
+              </div>
+              <p className={`tabular-nums ${MUTED}`}>
+                {ticket.committedQuantity === undefined
+                  ? 'Committed quantity not published'
+                  : `Committed ${ticket.committedQuantity} ${ticket.unit}`}
+                {` · Premium ${money(ticket.premiumCentsPerBu)}/${ticket.unit} over the grain bid`}
+                {ticket.shortfallPenaltyCentsPerUnit === undefined
+                  ? ''
+                  : ` · shortfall ${money(ticket.shortfallPenaltyCentsPerUnit)}/${ticket.unit}`}
+                {` · ${ticket.settledLots} lot${ticket.settledLots === 1 ? '' : 's'} settled`}
+              </p>
+              <p className={`text-[10px] ${MUTED}`}>
+                Settles through the specialty path via {ticket.enablingTool} -
+                the net is priced at delivery, so the premium line stays an
+                estimate until the receipt posts.
+              </p>
+            </div>
+          ))}
+        </div>
+      )}
+      <div className={`mt-2 space-y-0.5 text-[11px] ${MUTED}`}>
+        {seed.unpublished.map((row) => (
+          <p key={row.field}>
+            <span className="font-medium">{row.field}:</span> Not published -{' '}
+            {row.reason}
+          </p>
+        ))}
+      </div>
+    </section>
+  );
+}

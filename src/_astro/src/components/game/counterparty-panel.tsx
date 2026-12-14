@@ -12,8 +12,10 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import {
   bandFor,
+  type CounterpartyCause,
   type CounterpartyRow,
   counterparties,
+  counterpartyCauses,
   counterpartyGroups,
   counterpartyHistory,
   counterpartyPlan,
@@ -127,24 +129,23 @@ function RowButton({
   );
 }
 
-interface StandingChange {
-  readonly neighbourId?: string;
-  readonly day?: number;
-  readonly kind: string;
-  readonly delta: number;
-}
+const CAUSE_SOURCE_LABEL: Record<CounterpartyCause['source'], string> = {
+  complaint: 'Complaint',
+  donation: 'Donation',
+  reputation: 'Reputation',
+};
 
 function SelectedCounterparty({
   row,
   records,
   actions,
-  standingChanges,
+  causes,
   onOpenAction,
 }: {
   row: CounterpartyRow;
   records: readonly EntityRecordView[];
   actions: readonly GameActionView[];
-  standingChanges: readonly StandingChange[];
+  causes: readonly CounterpartyCause[];
   onOpenAction: CounterpartyPanelProps['onOpenAction'];
 }) {
   const plan = counterpartyPlan(row);
@@ -213,33 +214,51 @@ function SelectedCounterparty({
         </dl>
       </StatusCard>
 
-      {standingChanges.length === 0 ? null : (
-        <StatusCard
-          title="Standing changes"
-          status={`${standingChanges.length}`}
-          tone="warning"
-        >
+      <StatusCard
+        title="Standing causes"
+        status={`${causes.length}`}
+        tone={causes.length === 0 ? 'muted' : 'warning'}
+        hint="Per-event causes the engine published; older events are not retained."
+      >
+        {causes.length === 0 ? (
+          <p className={`text-xs ${MUTED}`}>
+            No standing change is on record for this counterparty. The engine
+            keeps only the latest reputation reason, so older events cannot be
+            listed.
+          </p>
+        ) : (
           <ul className="space-y-0.5 text-xs tabular-nums">
-            {standingChanges.map((change, index) => (
+            {causes.map((cause, index) => (
               <li
-                key={`${change.day ?? 'unknown'}-${change.kind}-${index}`}
+                key={`${cause.day ?? 'unknown'}-${cause.source}-${cause.kind}-${index}`}
                 className="flex flex-wrap items-baseline gap-2"
               >
-                <span className={MUTED}>day {change.day ?? '–'}</span>
-                <span>{titleCase(change.kind)}</span>
+                <span className={MUTED}>day {cause.day ?? '–'}</span>
+                <Badge variant="outline">
+                  {CAUSE_SOURCE_LABEL[cause.source]}
+                </Badge>
+                <span>
+                  {titleCase(cause.kind)}
+                  {cause.detail === undefined ? '' : ` · ${cause.detail}`}
+                </span>
                 <span
                   className={
-                    change.delta < 0 ? 'ml-auto text-destructive' : 'ml-auto'
+                    cause.delta === undefined
+                      ? `ml-auto ${MUTED}`
+                      : cause.delta < 0
+                        ? 'ml-auto text-destructive'
+                        : 'ml-auto'
                   }
                 >
-                  {change.delta > 0 ? '+' : ''}
-                  {change.delta} standing
+                  {cause.delta === undefined
+                    ? 'delta not published'
+                    : `${cause.delta > 0 ? '+' : ''}${cause.delta} standing`}
                 </span>
               </li>
             ))}
           </ul>
-        </StatusCard>
-      )}
+        )}
+      </StatusCard>
 
       {termLines.length === 0 ? null : (
         <StatusCard title="Terms & payments" tone="warning">
@@ -368,25 +387,8 @@ export function CounterpartyPanel({
     typeof standing['intakeRemainingUnits'] === 'number'
       ? standing['intakeRemainingUnits']
       : undefined;
-  const complaintChain = Array.isArray(standing['complaintChain'])
-    ? standing['complaintChain'].flatMap((entry): StandingChange[] => {
-        const record = asRecord(entry);
-        if (typeof record['standingDelta'] !== 'number') return [];
-        return [
-          {
-            ...(typeof record['neighbourId'] === 'string'
-              ? { neighbourId: record['neighbourId'] }
-              : {}),
-            ...(typeof record['day'] === 'number'
-              ? { day: record['day'] }
-              : {}),
-            kind:
-              typeof record['kind'] === 'string' ? record['kind'] : 'complaint',
-            delta: record['standingDelta'],
-          },
-        ];
-      })
-    : [];
+  const causes =
+    selected === undefined ? [] : counterpartyCauses(community, selected.id);
 
   return (
     <Card size="sm">
@@ -453,11 +455,7 @@ export function CounterpartyPanel({
                 row={selected}
                 records={records}
                 actions={actions}
-                standingChanges={complaintChain.filter(
-                  (change) =>
-                    change.neighbourId === undefined ||
-                    change.neighbourId === selected.id,
-                )}
+                causes={causes}
                 onOpenAction={onOpenAction}
               />
             )}

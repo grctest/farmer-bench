@@ -9,18 +9,23 @@ import type {
   TurnResultView,
 } from '@/api/types.ts';
 import { withErrorBoundary } from '@/components/common/error-boundary';
-import { ModeBadge } from '@/components/common/game-ui';
 import { SessionList } from '@/components/common/session-list';
 import { ErrorState } from '@/components/common/states';
 import { pushToast } from '@/components/common/toast-store';
 import { AchievementsPanel } from '@/components/game/achievements-panel';
 import { ActionDialog } from '@/components/game/action-dialog';
+import {
+  ActionDock,
+  type DockRecommendation,
+} from '@/components/game/action-dock';
 import { boundaryReceiptLines, SleepDialog } from '@/components/game/day-clock';
 import { DayRecapDialog } from '@/components/game/day-recap-dialog';
 import { FarmBoard, type FarmSelection } from '@/components/game/farm-board';
 import { FarmDesk } from '@/components/game/farm-desk';
 import { Hud, Objectives } from '@/components/game/farm-summary';
+import { GameTray } from '@/components/game/game-tray';
 import { GlossaryDialog } from '@/components/game/glossary-dialog';
+import { KeyboardHelp } from '@/components/game/keyboard-help';
 import { JournalPanel } from '@/components/game/journal-panel';
 import { OfficeDialog } from '@/components/game/office-dialog';
 import { OnboardingDialog } from '@/components/game/onboarding-dialog';
@@ -51,13 +56,15 @@ import {
 import {
   buildGameActions,
   defaultChoice,
-  type GameActionGroup,
+  describeChoice,
   gameActionsByVerb,
-  partitionActionGroups,
   planGameAction,
+  remapToInputs,
   suggestedInputValue,
+  targetFromValues,
 } from '@/game/action-catalog';
 import { apiaryHives, apiarySummary } from '@/game/apiary-plan';
+import { barnTint, currentTitle } from '@/game/cosmetics';
 import { nearestDeadline, urgentDeadlineCount } from '@/game/deadline-pin';
 import {
   computeFarmDelta,
@@ -75,6 +82,11 @@ import {
   readJournal,
   toolCategory,
 } from '@/game/language';
+import {
+  coachVisible,
+  planUnlockHint,
+  planUnlocked,
+} from '@/game/learnability';
 import { hasSeenOnboarding } from '@/game/onboarding';
 import {
   addPlanEntry,
@@ -87,7 +99,7 @@ import {
   removePlanEntry,
   withCallIds,
 } from '@/game/plan';
-import { buildSeasonRecap } from '@/game/season-recap';
+import { buildSeasonRecap, seasonRecapDue } from '@/game/season-recap';
 import { buildSuggestions } from '@/game/suggestions';
 import {
   buildObjectives,
@@ -95,12 +107,15 @@ import {
   readProgress,
   recordProgress,
 } from '@/game/tutorial';
+import type { TrayTab } from '@/game/tray-tabs';
 import type { GameActionView, GameChoice } from '@/game/types';
 import { buildFarmView } from '@/game/view-model';
 import { useEventStream } from '@/hooks/use-event-stream';
+import { useHotkeys } from '@/hooks/use-hotkeys';
 import { useStore } from '@/hooks/use-store';
 import { titleCase } from '@/lib/format';
 import { parsePlayQuery, serializePlayQuery } from '@/lib/route-query';
+import { playSfx } from '@/lib/sfx';
 import { devModeStore } from '@/state/ui-state';
 
 const FARM_NAME_KEY = 'farmbench:game:farm-name';
@@ -153,6 +168,12 @@ function GameScreenInner() {
   const [toolIndexOpen, setToolIndexOpen] = useState(false);
   const [glossaryOpen, setGlossaryOpen] = useState(false);
   const [glossaryTerm, setGlossaryTerm] = useState('');
+  const [trayTab, setTrayTab] = useState<TrayTab>('home');
+  const [helpOpen, setHelpOpen] = useState(false);
+  const [coachDismissed, setCoachDismissed] = useState(false);
+  const [burst, setBurst] = useState<
+    { fieldId: string; key: number } | undefined
+  >();
   const previousSnapshot =
     useRef<ReturnType<typeof snapshotFromContext>>(undefined);
   const [progress, setProgress] = useState<ObjectiveProgress>({
@@ -162,6 +183,9 @@ function GameScreenInner() {
     sold: false,
     chored: false,
     released: false,
+    scouted: false,
+    bees: false,
+    pond: false,
   });
   const [farmName, setFarmName] = useState('Sunrise Acres');
   const [participant, setParticipant] = useState('local');
@@ -201,6 +225,14 @@ function GameScreenInner() {
     if (sessionId === undefined) return;
     setProgress(readProgress(sessionId));
     setJournal(readJournal(sessionId));
+    try {
+      setCoachDismissed(
+        window.localStorage.getItem(`farmbench:game:coach:${sessionId}`) ===
+          '1',
+      );
+    } catch {
+      setCoachDismissed(false);
+    }
     previousSnapshot.current = undefined;
     setFarmDelta(undefined);
     setDayRecap(undefined);
@@ -258,7 +290,7 @@ function GameScreenInner() {
     };
   }, [runRef, sessionStatus]);
   useEffect(() => {
-    if (sessionId === undefined || sessionStatus !== 'completed') return;
+    if (sessionId === undefined || !seasonRecapDue(sessionStatus)) return;
     if (shownRecaps.current.has(sessionId)) return;
     shownRecaps.current.add(sessionId);
     setRecapOpen(true);
@@ -276,8 +308,6 @@ function GameScreenInner() {
     ),
   );
   const advanceActions = actions.filter((action) => action.verb === 'advance');
-  const { visible: visibleGroups, hidden: hiddenGroups } =
-    partitionActionGroups(grouped);
   const coveredTools = new Set(actions.map((action) => action.toolName));
   const availableToolNames = [
     ...new Set(
@@ -304,6 +334,18 @@ function GameScreenInner() {
     return result;
   }, [activeAction, choice, context]);
   const farmSuggestions = useMemo(() => buildSuggestions(context), [context]);
+  const recommendation = useMemo((): DockRecommendation | undefined => {
+    for (const suggestion of farmSuggestions) {
+      if (suggestion.actionId === undefined) continue;
+      const action = actions.find(
+        (entry) => entry.id === suggestion.actionId,
+      );
+      if (action !== undefined && action.available) {
+        return { action, reason: suggestion.reason };
+      }
+    }
+    return undefined;
+  }, [farmSuggestions, actions]);
   const seasonRecap = useMemo(
     () =>
       session === undefined
@@ -333,7 +375,9 @@ function GameScreenInner() {
     const previous = seenAchievements.current;
     seenAchievements.current = earned;
     if (previous === undefined) return;
-    for (const entry of newlyEarned(achievements, previous)) {
+    const fresh = newlyEarned(achievements, previous);
+    if (fresh.length > 0) playSfx('milestone');
+    for (const entry of fresh) {
       pushToast({
         title: 'Milestone earned',
         description: entry.label,
@@ -342,6 +386,19 @@ function GameScreenInner() {
       });
     }
   }, [achievements]);
+  const rank = currentTitle(achievements);
+  const barnPaint = barnTint(achievements);
+  const unlockInput = {
+    day: context?.session.day ?? 1,
+    actions: journal.length,
+  };
+  const planOpen = planUnlocked(unlockInput);
+  const coach = coachVisible({
+    day: context?.session.day ?? 1,
+    actions: journal.length,
+    objectivesDone: objectives.filter((objective) => objective.done).length,
+    dismissed: coachDismissed,
+  });
   const seenObjectives = useRef<Set<string> | undefined>(undefined);
   useEffect(() => {
     const done = new Set(
@@ -393,6 +450,7 @@ function GameScreenInner() {
     const base = defaultChoice(action);
     const selectedTarget =
       targetId ??
+      targetFromValues(action, prefill) ??
       (selection !== undefined && action.targetEntity === selection.kind
         ? selection.id
         : undefined);
@@ -401,7 +459,7 @@ function GameScreenInner() {
     setChoice({
       ...base,
       ...(selectedTarget === undefined ? {} : { targetId: selectedTarget }),
-      values: { ...base.values, ...prefill },
+      values: { ...base.values, ...remapToInputs(action, prefill) },
     });
     setPreview([]);
   };
@@ -415,45 +473,19 @@ function GameScreenInner() {
     if (action !== undefined) openAction(action, prefill, targetId);
   };
 
-  const orderProductKey =
-    actions
-      .find((action) => action.id === 'order-input')
-      ?.propertyKeys.find((key) => /^(product|item|product_id)$/.test(key)) ??
-    'product';
+  const orderProductKey = (() => {
+    const keys =
+      actions.find((action) => action.id === 'order-input')?.propertyKeys ?? [];
+    for (const wanted of ['product', 'product_id', 'item']) {
+      if (keys.includes(wanted)) return wanted;
+    }
+    return 'product';
+  })();
 
   const useToolByName = (name: string): void => {
     const action = actions.find((entry) => entry.toolName === name);
     if (action !== undefined) openAction(action);
   };
-
-  const renderGroup = (group: GameActionGroup) => (
-    <section key={group.verb}>
-      <h3 className="mb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-        {titleCase(group.verb)}
-      </h3>
-      <div className="flex flex-wrap gap-2">
-        {[...group.actions]
-          .sort(
-            (left, right) =>
-              Number(right.available) - Number(left.available) ||
-              left.label.localeCompare(right.label),
-          )
-          .map((action) => (
-            <Button
-              key={action.id}
-              size="sm"
-              variant={action.available ? 'outline' : 'ghost'}
-              disabled={!action.available}
-              data-game-action={action.id}
-              title={action.reason ?? action.description}
-              onClick={() => openAction(action)}
-            >
-              {action.label}
-            </Button>
-          ))}
-      </div>
-    </section>
-  );
 
   const startFarm = (): void => {
     const body: CreateSessionRequest = {
@@ -537,6 +569,7 @@ function GameScreenInner() {
       }),
     );
     setPulse((value) => value + 1);
+    playSfx(result.ok ? 'success' : 'failure');
     pushToast({
       title: result.ok ? 'Turn resolved' : 'Turn had problems',
       description: explainCode(result.code),
@@ -564,6 +597,9 @@ function GameScreenInner() {
       });
       recordTurnResult(response.result, label, calls, category);
       setProgress(recordProgress(sessionId, actionId));
+      if (selection?.kind === 'field') {
+        setBurst({ fieldId: selection.id, key: Date.now() });
+      }
       setActiveAction(undefined);
       setPreview([]);
       await refresh(sessionId);
@@ -578,6 +614,7 @@ function GameScreenInner() {
         addPlanEntry(current, {
           actionId: activeAction.id,
           label: activeAction.label,
+          detail: describeChoice(activeAction, choice),
           calls: planned.calls,
         }),
       );
@@ -674,6 +711,16 @@ function GameScreenInner() {
     });
   };
 
+  const dismissCoach = (): void => {
+    setCoachDismissed(true);
+    if (sessionId === undefined) return;
+    try {
+      window.localStorage.setItem(`farmbench:game:coach:${sessionId}`, '1');
+    } catch {
+      // the tip stays dismissed for this visit
+    }
+  };
+
   const confirmRef = useRef<() => void>(() => {});
   confirmRef.current = confirmAction;
   useEffect(() => {
@@ -681,6 +728,7 @@ function GameScreenInner() {
       if (event.key === 'Escape') {
         setActiveAction(undefined);
         setPreview([]);
+        setHelpOpen(false);
       }
       if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
         event.preventDefault();
@@ -690,6 +738,13 @@ function GameScreenInner() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
+
+  useHotkeys({
+    onAdvance: () => advance('phase'),
+    onRest: () => setSleepOpen(true),
+    onHelp: () => setHelpOpen(true),
+    onTray: (tab) => setTrayTab(tab),
+  });
 
   if (sessionId === undefined) {
     return (
@@ -819,265 +874,152 @@ function GameScreenInner() {
   }
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <h1 className="text-xl font-semibold tracking-tight">Guided farm</h1>
-        {session === undefined ? null : (
-          <>
-            <ModeBadge
-              mode="guided"
-              label={`Guided Farm · ${session.autonomyLabel}`}
-            />
-            <Badge variant="outline">{session.status}</Badge>
-            <Badge variant="outline">
-              day {session.day} · {session.phase}
-            </Badge>
-            {context?.spatial?.worldScope === undefined ? null : (
-              <Badge
-                variant="outline"
-                title="Grid world and roll-up cache this season owns (the world's only stable id)"
-              >
-                world {context.spatial.worldScope}
-                {context.spatial.cacheVersion === undefined
-                  ? ''
-                  : ` · cache v${context.spatial.cacheVersion}`}
-              </Badge>
-            )}
-            {pinnedDeadline === undefined ? null : (
-              <Badge
-                variant={
-                  pinnedDeadline.late ||
-                  (pinnedDeadline.daysUntil ?? Number.POSITIVE_INFINITY) <= 7
-                    ? 'destructive'
-                    : 'outline'
-                }
-                title={
-                  pinnedDeadline.enablingTool === undefined
-                    ? 'Nearest deadline'
-                    : `Nearest deadline · open ${pinnedDeadline.enablingTool}`
-                }
-              >
-                {titleCase(pinnedDeadline.kind)} ·{' '}
-                {pinnedDeadline.daysUntil === undefined
-                  ? 'date not published'
-                  : pinnedDeadline.late
-                    ? `${-pinnedDeadline.daysUntil}d late`
-                    : `in ${pinnedDeadline.daysUntil}d`}
-                {urgentDeadlines > 1 ? ` · +${urgentDeadlines - 1} urgent` : ''}
-              </Badge>
-            )}
-            <Badge variant="outline">{session.roundsLeft} actions left</Badge>
-          </>
+    <div className="space-y-3">
+      <ErrorState error={error} />
+      {context === undefined ? (
+        <Card>
+          <CardContent className="py-8 text-sm text-muted-foreground">
+            {session?.status === 'paused'
+              ? 'This farm is paused. Open it from the sessions list to resume.'
+              : 'Loading the farm…'}
+          </CardContent>
+        </Card>
+      ) : (
+        <Hud
+          context={context}
+          farmName={farmName}
+          title={rank}
+          {...(farmDelta === undefined
+            ? {}
+            : { cashDeltaCents: farmDelta.cashDeltaCents })}
+          onAdvancePhase={() => advance('phase')}
+          onSleep={() => setSleepOpen(true)}
+          receipt={boundaryReceiptLines(farmDelta, context.nightClose)}
+        />
+      )}
+
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1 text-xs text-muted-foreground">
+        <button
+          type="button"
+          className="fb-focus rounded hover:text-foreground hover:underline disabled:opacity-50"
+          onClick={() => {
+            setOfficeFocus(undefined);
+            setOfficeOpen(true);
+          }}
+          disabled={context === undefined}
+        >
+          Office
+        </button>
+        <button
+          type="button"
+          className="fb-focus rounded hover:text-foreground hover:underline disabled:opacity-50"
+          onClick={() => setShopOpen(true)}
+          disabled={context === undefined}
+        >
+          Shop
+        </button>
+        <button
+          type="button"
+          className="fb-focus rounded hover:text-foreground hover:underline disabled:opacity-50"
+          onClick={() => setRecordsOpen(true)}
+          disabled={context === undefined}
+        >
+          Records
+        </button>
+        <button
+          type="button"
+          className="fb-focus rounded hover:text-foreground hover:underline disabled:opacity-50"
+          onClick={() => setToolIndexOpen(true)}
+          disabled={context === undefined}
+        >
+          More tools
+        </button>
+        <button
+          type="button"
+          className="fb-focus rounded hover:text-foreground hover:underline"
+          onClick={() => setGlossaryOpen(true)}
+        >
+          Handbook
+        </button>
+        {pinnedDeadline === undefined ? null : (
+          <Badge
+            variant={
+              pinnedDeadline.late ||
+              (pinnedDeadline.daysUntil ?? Number.POSITIVE_INFINITY) <= 7
+                ? 'destructive'
+                : 'outline'
+            }
+            title={
+              pinnedDeadline.enablingTool === undefined
+                ? 'Nearest deadline'
+                : `Nearest deadline · open ${pinnedDeadline.enablingTool}`
+            }
+          >
+            {titleCase(pinnedDeadline.kind)} ·{' '}
+            {pinnedDeadline.daysUntil === undefined
+              ? 'date not published'
+              : pinnedDeadline.late
+                ? `${-pinnedDeadline.daysUntil}d late`
+                : `in ${pinnedDeadline.daysUntil}d`}
+            {urgentDeadlines > 1 ? ` · +${urgentDeadlines - 1} urgent` : ''}
+          </Badge>
         )}
-        <div className="ml-auto flex gap-2">
-          <Button
-            size="sm"
-            onClick={() => {
-              setOfficeFocus(undefined);
-              setOfficeOpen(true);
-            }}
-            disabled={context === undefined}
-          >
-            Office
-          </Button>
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => setShopOpen(true)}
-            disabled={context === undefined}
-          >
-            Shop
-          </Button>
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => setRecordsOpen(true)}
-            disabled={context === undefined}
-          >
-            Records
-          </Button>
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => setToolIndexOpen(true)}
-            disabled={context === undefined}
-          >
-            More tools
-          </Button>
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => setGlossaryOpen(true)}
-          >
-            Handbook
-          </Button>
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => setSleepOpen(true)}
-            disabled={busy || context === undefined}
-          >
-            Sleep…
-          </Button>
-          <Button size="sm" variant="outline" onClick={leave} disabled={busy}>
-            End run
-          </Button>
-        </div>
+        <button
+          type="button"
+          className="fb-focus ml-auto rounded text-destructive hover:underline disabled:opacity-50"
+          onClick={leave}
+          disabled={busy}
+        >
+          End run
+        </button>
       </div>
 
-      <ErrorState error={error} />
-
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)]">
-        <div className="space-y-4">
-          {context === undefined ? (
-            <Card>
-              <CardContent className="py-8 text-sm text-muted-foreground">
-                {session?.status === 'paused'
-                  ? 'This farm is paused. Open it from the sessions list to resume.'
-                  : 'Loading the farm…'}
+      {context === undefined ? null : (
+        <>
+          {session?.phase === 'night' ? (
+            <Card className="border-indigo-300/60 bg-indigo-50/40 dark:bg-indigo-950/20">
+              <CardContent className="flex flex-wrap items-center gap-3 py-3 text-sm">
+                <div className="min-w-0">
+                  <p className="font-medium">Night - the farm is settling.</p>
+                  <p className="text-xs text-muted-foreground">
+                    Changes wait until morning. Reads, previews and the journal
+                    stay open.
+                  </p>
+                  {(() => {
+                    const locked = actions
+                      .filter(
+                        (action) =>
+                          !action.available &&
+                          action.reason === 'Not available in this phase',
+                      )
+                      .slice(0, 6);
+                    return locked.length === 0 ? null : (
+                      <div className="mt-1 flex flex-wrap gap-1">
+                        {locked.map((action) => (
+                          <Badge
+                            key={action.id}
+                            variant="outline"
+                            title={`${action.description} - unlocks after Night`}
+                          >
+                            {action.label} · locked
+                          </Badge>
+                        ))}
+                      </div>
+                    );
+                  })()}
+                </div>
+                <Button
+                  size="sm"
+                  className="ml-auto"
+                  disabled={busy}
+                  onClick={() => advance('phase')}
+                >
+                  Wake to morning
+                </Button>
               </CardContent>
             </Card>
-          ) : (
-            <>
-              {session?.phase === 'night' ? (
-                <Card className="border-indigo-300/60 bg-indigo-50/40 dark:bg-indigo-950/20">
-                  <CardContent className="flex flex-wrap items-center gap-3 py-3 text-sm">
-                    <div className="min-w-0">
-                      <p className="font-medium">
-                        Night - the farm is settling.
-                      </p>
-                      <p className="text-xs text-muted-foreground">
-                        Changes wait until morning. Reads, previews and the
-                        journal stay open.
-                      </p>
-                      {(() => {
-                        const locked = actions
-                          .filter(
-                            (action) =>
-                              !action.available &&
-                              action.reason === 'Not available in this phase',
-                          )
-                          .slice(0, 6);
-                        return locked.length === 0 ? null : (
-                          <div className="mt-1 flex flex-wrap gap-1">
-                            {locked.map((action) => (
-                              <Badge
-                                key={action.id}
-                                variant="outline"
-                                title={`${action.description} - unlocks after Night`}
-                              >
-                                {action.label} · locked
-                              </Badge>
-                            ))}
-                          </div>
-                        );
-                      })()}
-                    </div>
-                    <Button
-                      size="sm"
-                      className="ml-auto"
-                      disabled={busy}
-                      onClick={() => advance('phase')}
-                    >
-                      Wake to morning
-                    </Button>
-                  </CardContent>
-                </Card>
-              ) : null}
-              <FarmDesk
-                context={context}
-                actions={actions}
-                onOpenTool={useToolByName}
-                onOpenRecord={(kind, id) => {
-                  setOfficeFocus({ kind, id });
-                  setOfficeOpen(true);
-                }}
-              />
-              <div key={pulse} className="fb-rise">
-                <FarmBoard
-                  fields={view?.fields ?? []}
-                  herds={view?.herds ?? []}
-                  buildings={view?.buildings ?? []}
-                  apiary={apiary}
-                  selection={selection}
-                  onSelect={(kind, id) => setSelection({ kind, id })}
-                  onOpenApiary={() => {
-                    setOfficeFocus({ tab: 'apiary' });
-                    setOfficeOpen(true);
-                  }}
-                />
-              </div>
-              <SelectedEntity
-                selection={selection}
-                view={view}
-                actions={actions}
-                onOpen={openAction}
-              />
-              <Card>
-                <CardHeader>
-                  <CardTitle>What will you do?</CardTitle>
-                  <CardDescription>
-                    Pick one chore. Each confirmed action uses one round; the
-                    dispatcher batches the work.
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-3">
-                  {visibleGroups.map(renderGroup)}
-                  {hiddenGroups.length === 0 ? null : (
-                    <details className="rounded border p-2">
-                      <summary className="cursor-pointer text-xs text-muted-foreground">
-                        More chores (
-                        {hiddenGroups.reduce(
-                          (count, group) => count + group.actions.length,
-                          0,
-                        )}
-                        )
-                      </summary>
-                      <div className="mt-2 space-y-3">
-                        {hiddenGroups.map(renderGroup)}
-                      </div>
-                    </details>
-                  )}
-                  <div className="flex flex-wrap gap-2 border-t pt-3">
-                    {advanceActions.map((action) => (
-                      <Button
-                        key={action.id}
-                        size="sm"
-                        variant="outline"
-                        disabled={!action.available || busy}
-                        title={action.reason ?? action.description}
-                        onClick={() => openAction(action)}
-                      >
-                        {action.label}
-                      </Button>
-                    ))}
-                  </div>
-                </CardContent>
-              </Card>
+          ) : null}
 
-              <PlanTray
-                plan={plan}
-                preview={planPreview}
-                roundsLeft={session?.roundsLeft}
-                busy={busy}
-                onRun={runPlan}
-                onPreview={previewPlan}
-                onClear={() => {
-                  setPlan(clearPlan());
-                  setPlanPreview([]);
-                }}
-                onMove={(id, direction) =>
-                  setPlan((current) => movePlanEntry(current, id, direction))
-                }
-                onRemove={(id) =>
-                  setPlan((current) => removePlanEntry(current, id))
-                }
-              />
-            </>
-          )}
-        </div>
-
-        <div className="space-y-4">
           {farmDelta === undefined ? null : (
             <Card className={juiceClass(juice, 'enter')}>
               <CardHeader className="flex flex-row items-start justify-between gap-2">
@@ -1097,67 +1039,187 @@ function GameScreenInner() {
               </CardHeader>
             </Card>
           )}
-          {context === undefined ? null : (
-            <>
-              <Hud
-                context={context}
-                farmName={farmName}
-                onSleep={() => setSleepOpen(true)}
-                receipt={boundaryReceiptLines(farmDelta, context.nightClose)}
-              />
-              <WorkOrdersDesk
-                context={context}
+
+          <div className="grid gap-3 xl:grid-cols-[minmax(0,1.25fr)_minmax(0,0.75fr)]">
+            <div className="space-y-3">
+              <div key={pulse} className="fb-rise">
+                <FarmBoard
+                  fields={view?.fields ?? []}
+                  herds={view?.herds ?? []}
+                  buildings={view?.buildings ?? []}
+                  apiary={apiary}
+                  phase={view?.phase ?? 'morning'}
+                  {...(context.calendar === undefined
+                    ? {}
+                    : { season: context.calendar.season })}
+                  barnTint={barnPaint}
+                  {...(burst === undefined ? {} : { celebrate: burst })}
+                  selection={selection}
+                  onSelect={(kind, id) => setSelection({ kind, id })}
+                  onOpenApiary={() => {
+                    setOfficeFocus({ tab: 'apiary' });
+                    setOfficeOpen(true);
+                  }}
+                />
+              </div>
+              <SelectedEntity
+                selection={selection}
+                view={view}
                 actions={actions}
-                onOpenAction={(id) => openActionById(id)}
+                onOpen={openAction}
               />
-              <WorkforcePanel context={context} onUseTool={useToolByName} />
-            </>
-          )}
-          <SuggestionsPanel
-            suggestions={farmSuggestions}
-            day={session?.day}
-            onOpen={(actionId) => {
-              const action = actions.find((entry) => entry.id === actionId);
-              if (action !== undefined) openAction(action);
-            }}
-          />
-          <Objectives objectives={objectives} />
-          <AchievementsPanel achievements={achievements} />
-          <JournalPanel
-            context={context}
-            detail={detail}
-            lastResult={lastResult}
-            journal={journal}
-            devMode={devMode}
-            onOpenRecord={(kind, id) => {
-              setOfficeFocus({ kind, id });
-              setOfficeOpen(true);
-            }}
-            onOpenTool={useToolByName}
-          />
-          {!devMode ? null : (
-            <Card>
-              <CardHeader>
-                <CardTitle>Developer</CardTitle>
-                <CardDescription>
-                  Catalog coverage: {coveredTools.size} action tools over{' '}
-                  {availableToolNames.length} available tools.
-                </CardDescription>
-              </CardHeader>
-              <CardContent>
-                <details>
-                  <summary className="cursor-pointer text-sm text-muted-foreground">
-                    Uncovered tools ({uncoveredTools.length})
-                  </summary>
-                  <p className="mt-1 max-h-40 overflow-auto font-mono text-[11px]">
-                    {uncoveredTools.join(', ') || 'none'}
-                  </p>
-                </details>
-              </CardContent>
-            </Card>
-          )}
-        </div>
-      </div>
+              <ActionDock
+                groups={grouped}
+                advanceActions={advanceActions}
+                recommendation={recommendation}
+                {...(selection?.kind === 'field'
+                  ? { defaultIntent: 'field' as const }
+                  : selection?.kind === 'herd'
+                    ? { defaultIntent: 'herd' as const }
+                    : {})}
+                coach={coach}
+                onDismissCoach={dismissCoach}
+                busy={busy}
+                onOpen={openAction}
+              />
+            </div>
+
+            <GameTray
+              tab={trayTab}
+              onTabChange={setTrayTab}
+              panels={[
+                {
+                  id: 'home',
+                  label: 'Home',
+                  content: (
+                    <div className="space-y-3">
+                      <SuggestionsPanel
+                        suggestions={farmSuggestions}
+                        day={session?.day}
+                        onOpen={(actionId) => openActionById(actionId)}
+                      />
+                      <FarmDesk
+                        context={context}
+                        actions={actions}
+                        onOpenTool={useToolByName}
+                        onOpenRecord={(kind, id) => {
+                          setOfficeFocus({ kind, id });
+                          setOfficeOpen(true);
+                        }}
+                      />
+                      {!devMode ? null : (
+                        <Card>
+                          <CardHeader>
+                            <CardTitle>Developer</CardTitle>
+                            <CardDescription>
+                              Catalog coverage: {coveredTools.size} action
+                              tools over {availableToolNames.length} available
+                              tools.
+                            </CardDescription>
+                          </CardHeader>
+                          <CardContent>
+                            <details>
+                              <summary className="cursor-pointer text-sm text-muted-foreground">
+                                Uncovered tools ({uncoveredTools.length})
+                              </summary>
+                              <p className="mt-1 max-h-40 overflow-auto font-mono text-[11px]">
+                                {uncoveredTools.join(', ') || 'none'}
+                              </p>
+                            </details>
+                          </CardContent>
+                        </Card>
+                      )}
+                    </div>
+                  ),
+                },
+                {
+                  id: 'journal',
+                  label: 'Journal',
+                  badge: journal.length,
+                  content: (
+                    <JournalPanel
+                      context={context}
+                      detail={detail}
+                      lastResult={lastResult}
+                      journal={journal}
+                      devMode={devMode}
+                      onOpenRecord={(kind, id) => {
+                        setOfficeFocus({ kind, id });
+                        setOfficeOpen(true);
+                      }}
+                      onOpenTool={useToolByName}
+                    />
+                  ),
+                },
+                {
+                  id: 'quests',
+                  label: 'Quests',
+                  badge: objectives.filter((objective) => objective.done)
+                    .length,
+                  content: (
+                    <div className="space-y-3">
+                      <Objectives
+                        objectives={objectives}
+                        onOpenAction={(actionId) => openActionById(actionId)}
+                      />
+                      <AchievementsPanel achievements={achievements} />
+                    </div>
+                  ),
+                },
+                {
+                  id: 'crew',
+                  label: 'Crew',
+                  content: (
+                    <div className="space-y-3">
+                      <WorkforcePanel
+                        context={context}
+                        onUseTool={useToolByName}
+                      />
+                      <WorkOrdersDesk
+                        context={context}
+                        actions={actions}
+                        onOpenAction={(id) => openActionById(id)}
+                      />
+                    </div>
+                  ),
+                },
+                {
+                  id: 'plan',
+                  label: 'Plan',
+                  badge: plan.entries.length,
+                  ...(planOpen
+                    ? {}
+                    : { lockedReason: planUnlockHint(unlockInput) }),
+                  content: (
+                    <PlanTray
+                      plan={plan}
+                      preview={planPreview}
+                      roundsLeft={session?.roundsLeft}
+                      busy={busy}
+                      onRun={runPlan}
+                      onPreview={previewPlan}
+                      onClear={() => {
+                        setPlan(clearPlan());
+                        setPlanPreview([]);
+                      }}
+                      onMove={(id, direction) =>
+                        setPlan((current) =>
+                          movePlanEntry(current, id, direction),
+                        )
+                      }
+                      onRemove={(id) =>
+                        setPlan((current) => removePlanEntry(current, id))
+                      }
+                    />
+                  ),
+                },
+              ]}
+            />
+          </div>
+        </>
+      )}
+
+      <KeyboardHelp open={helpOpen} onClose={() => setHelpOpen(false)} />
 
       <GlossaryDialog
         key={glossaryTerm}
@@ -1211,6 +1273,7 @@ function GameScreenInner() {
       {recapOpen && seasonRecap !== undefined ? (
         <SeasonRecap
           recap={seasonRecap}
+          title={rank}
           onDismiss={() => setRecapOpen(false)}
           onNewSeason={() => {
             setRecapOpen(false);
@@ -1275,11 +1338,14 @@ function GameScreenInner() {
           preview={preview}
           busy={busy}
           devMode={devMode}
+          {...(context === undefined ? {} : { context })}
           onChange={(key, value) =>
-            setChoice((current) => ({
-              ...current,
-              values: { ...current.values, [key]: value },
-            }))
+            setChoice((current) => {
+              const values = { ...current.values };
+              if (value === undefined) delete values[key];
+              else values[key] = value;
+              return { ...current, values };
+            })
           }
           onTarget={(targetId) =>
             setChoice((current) => ({ ...current, targetId }))

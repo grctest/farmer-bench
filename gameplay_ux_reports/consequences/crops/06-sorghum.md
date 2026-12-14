@@ -129,3 +129,20 @@ Legend: yes = the surface covers it; partial = some data or step exists but the 
 - Header scope and grain-handling profile are engine and catalog truth (`application-constraints.ts`, `grain-handling.json`).
 - Grade discounts and settlement are engine settlement; the UI reconciles the ticket.
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-01-consequence-chains.md`.
+- **Delivered since the report** (wave run, per the area plan): work-window strip with wrap-around, alert ranking/dedupe/critical floor, HUD deadline pin, herd care-due card.
+- **Still open:**
+  - The drought hedge has no surface: Ky diagnostics and ET deficit are projected per field (`observe-views.ts:3265-3289`) but nothing in `src/_astro/src` reads them, and no view puts sorghum beside corn on the same site.
+  - The heat ceiling is implicit: `upperTempC` is projected (`observe-views.ts:2756-2758`) and hot flowering days are counted (`:3256-3258`), but no card says "loss begins above 38 °C".
+  - Frost timing is invisible: the harvest window lives in the catalog (`sorghum.json`) and is not projected (`observation.ts:1150-1167`), so a Jul 5 planting shows no maturity-versus-frost conflict.
+  - Header scope is engine-only UX: the mismatch is priced (`harvest.ts:454-470`) and stamped at order (`:479-483`), yet the harvest form (`action-catalog.ts:135-143`) has no header picker and `OutcomeBanner` has no header-mismatch vocabulary (`src/_astro/src/game/language.ts:3-38`).
+  - Price identity is not asserted: nothing stamps the sorghum reference at 450¢/bu or warns that corn's 460 does not apply; the sale view uses the live market quote (`market-depth.tsx:100-212`).
+  - No Ky vocabulary exists in the glossary (`src/_astro/src/game/glossary.ts:18-422` has no Ky, drought, frost-tail or header terms), so the "flatter curve" cannot be explained in words.
+  - `TurnContext.fields` is `readonly unknown[]` (`protocol.ts:1199`), so the desk guesses keys (`crop-desk.tsx:78-98`) and cannot read heat or Ky fields.
+  - Bin heat is a badge without an action: `siloHeatingRisk` renders a destructive badge (`crop-desk.tsx:1213-1215`) but there is no aeration action or cost preview from it.
+  - The Guided season wizard never mentions the drought hedge or the frost tail (`crop-season-wizard.tsx:43-152`).
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

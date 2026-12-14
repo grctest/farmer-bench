@@ -88,10 +88,23 @@ export interface TranscriptEntry {
   readonly promptChars: number;
   readonly trimmedSections?: readonly string[];
   readonly droppedCriticalAlertIds?: readonly string[];
+  /** Usable observation budget the prompt was assembled against. */
+  readonly budgetChars?: number;
+  /** Prompt-only budget after tool schemas and output reserve. */
+  readonly maxPromptChars?: number;
+  readonly toolSchemaChars?: number;
+  readonly outputReserveChars?: number;
+  /** True when the prompt was cut to the usable floor with an explicit marker. */
+  readonly truncated?: boolean;
+  readonly alertsDropped?: number;
+  readonly criticalAlertsDropped?: number;
+  readonly droppedDeadlineAlertIds?: readonly string[];
+  readonly droppedCriticalEnablingTools?: readonly string[];
   /** Which channel produced toolCalls: native tool calls, fenced text, or none. */
   readonly channel: ToolCallChannel;
   readonly contextSource?: string;
   readonly contextTokens?: number | null;
+  readonly contextDegraded?: boolean;
   readonly responseChars: number;
   /** Bounded, redacted response text retained for post-run diagnosis. */
   readonly responsePreview?: string;
@@ -573,11 +586,14 @@ export async function runProviderDay(
     completionTokens,
     totalTokens,
   });
-  const startDay = session.run.state.clock.day;
-  const startAbsoluteDay = absoluteRunDay(
-    session.run.state.clock.yearIndex,
-    session.run.state.clock.day,
-  );
+  // Absolute days, not day-of-year: a provider day that crosses a year
+  // boundary must still count as a new day.
+  const currentAbsoluteDay = (): number =>
+    absoluteRunDay(
+      session.run.state.clock.yearIndex,
+      session.run.state.clock.day,
+    );
+  const startAbsoluteDay = currentAbsoluteDay();
   const pendingTurns: unknown[] = [];
   const flushTurns = (): void => {
     if (pendingTurns.length === 0 || options.telemetry === undefined) return;
@@ -672,12 +688,12 @@ export async function runProviderDay(
     const queued = phaseQueue.shift();
     if (queued === undefined) break;
     const { phase: expected, reflection } = queued;
-    if (!reflection && session.run.state.clock.day !== startDay) break;
+    if (!reflection && currentAbsoluteDay() !== startAbsoluteDay) break;
     if (session.run.state.clock.phase !== expected) break;
     if (availableTools(session).length === 0) {
       return result('bankrupt', null);
     }
-    const dayAnchor = session.run.state.clock.day;
+    const dayAnchorAbsolute = currentAbsoluteDay();
     const tools =
       options.tools ??
       providerToolsForSession(session, options.perturbation ?? 'baseline');
@@ -744,6 +760,30 @@ export async function runProviderDay(
         ...(window.droppedCriticalAlertIds === undefined
           ? {}
           : { droppedCriticalAlertIds: window.droppedCriticalAlertIds }),
+        budgetChars: window.maxObservationChars,
+        maxPromptChars: window.maxPromptChars,
+        ...(window.toolSchemaChars === undefined
+          ? {}
+          : { toolSchemaChars: window.toolSchemaChars }),
+        ...(window.outputReserveChars === undefined
+          ? {}
+          : { outputReserveChars: window.outputReserveChars }),
+        ...(window.truncated === true ? { truncated: true } : {}),
+        ...(window.alertsDropped === undefined
+          ? {}
+          : { alertsDropped: window.alertsDropped }),
+        ...(window.criticalAlertsDropped === undefined
+          ? {}
+          : { criticalAlertsDropped: window.criticalAlertsDropped }),
+        ...(window.droppedDeadlineAlertIds === undefined
+          ? {}
+          : { droppedDeadlineAlertIds: window.droppedDeadlineAlertIds }),
+        ...(window.droppedCriticalEnablingTools === undefined
+          ? {}
+          : {
+              droppedCriticalEnablingTools: window.droppedCriticalEnablingTools,
+            }),
+        ...(discovered.degraded ? { contextDegraded: true } : {}),
       };
       // Identity includes the session token, seed, and model: concurrent
       // attempts (same day/phase/round) never collide in a shared telemetry store.
@@ -1263,7 +1303,7 @@ export async function runProviderDay(
       }
       if (
         session.run.state.clock.phase !== expected ||
-        session.run.state.clock.day !== dayAnchor
+        currentAbsoluteDay() !== dayAnchorAbsolute
       ) {
         closed = true;
         break;
@@ -1278,13 +1318,13 @@ export async function runProviderDay(
     // a backstop here would skip the next phase (or a whole day on evening).
     const phaseMoved =
       session.run.state.clock.phase !== expected ||
-      session.run.state.clock.day !== dayAnchor;
+      currentAbsoluteDay() !== dayAnchorAbsolute;
     if (!reflection && !phaseMoved) {
       await invokeTool(session, 'end_phase');
     }
     if (!reflection) phasesCompleted.push(expected);
     if (reflection) break;
-    if (session.run.state.clock.day !== startDay) {
+    if (currentAbsoluteDay() !== startAbsoluteDay) {
       if (session.reflectionPhase) {
         phaseQueue.unshift({
           phase: session.run.state.clock.phase,
@@ -1302,11 +1342,11 @@ export async function runProviderDay(
   if (session.harnessErrors.length > 0) {
     return result('agent_failure', 'harness_error');
   }
-  if (session.run.state.clock.day !== startDay) {
+  if (currentAbsoluteDay() !== startAbsoluteDay) {
     return result('completed', null);
   }
   const tail = await invokeTool(session, 'end_day');
-  if (tail.code === 'OK' && session.run.state.clock.day !== startDay) {
+  if (tail.code === 'OK' && currentAbsoluteDay() !== startAbsoluteDay) {
     return result('completed', null);
   }
   // A day that never advanced exhausted its rounds without progress; that is

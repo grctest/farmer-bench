@@ -129,3 +129,19 @@ Legend: yes = dedicated player-facing surface; partial = reachable through a gen
 - Seasonal mite growth, treatment efficacy, withdrawal, lot condemnation and standing are engine-owned (`apiary-quality.ts:54-105`, `registry-livestock-bees-actions.ts:660-760`).
 - The mite alert's seasonality and the quality tool's seasonality readout are engine publication; the UI shows the season band only from engine data (`bees.ts:895-908`, `foundation.ts:860-880`).
 - Honey grade and settlement remain engine authority (`apiary-quality.ts:128-396`).
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
+- **Delivered since the report:** regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - **No apiary desk and no mite board.** The desk registry has no apiary entry (`office-dialog.tsx:191-213`); no component reads the mite fields.
+  - **No trend history.** The projection carries only today's factor (`observe-views.ts:3790-3791`); the engine's seasonal curve (`apiary-quality.ts:93-105`) is never drawn, so the player cannot see the brood season.
+  - **The season band is unlabelled.** A factor of 0.93 means nothing without "brood season 93%" and the action guide line.
+  - **No treatment planner.** The `manage_bees treat` form is a generic schema form built from the live tool list (`action-catalog.ts:1250-1265`); efficacy, days, withdrawal and at-risk lots are not in one preview.
+  - **The forced path is easy to enter without understanding.** The dialog is the generic form, and the standing hit and condemned kg are only returned after the call (`registry-livestock-bees-actions.ts:692-760`).
+  - **Withdrawal blocks a sale with no visible countdown.** The refusal is a tool code (`registry-apiary-harvest.ts:36-59`) and the lot list has no in-withdrawal state (`lot-quality.ts:389-420`).
+  - **The AI trace maps bees to `other`.** `domainOfTool` has no `manage_bees` mapping (`decision-trace.ts:24-93`), so the treatment call is not grouped as apiary.
+  - **No season recap or empty state.**
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

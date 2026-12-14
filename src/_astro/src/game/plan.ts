@@ -4,6 +4,8 @@ export interface PlanEntry {
   readonly id: string;
   readonly actionId: string;
   readonly label: string;
+  /** Human readout of the chosen fields, e.g. "F-1 · Quantity: 100". */
+  readonly detail?: string;
   readonly calls: readonly BatchCall[];
 }
 

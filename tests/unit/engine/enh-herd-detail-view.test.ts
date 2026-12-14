@@ -61,6 +61,28 @@ function herdWithPoultryCycle(state: FarmState): FarmState {
   };
 }
 
+function herdWithSheepClip(state: FarmState): FarmState {
+  const herd = state.livestock[0];
+  if (herd === undefined) throw new TypeError('starting farm has no herd');
+  return {
+    ...state,
+    clock: { ...state.clock, yearIndex: 2, day: 100 },
+    livestock: [
+      {
+        ...herd,
+        speciesId: 'sheep',
+        healthPct: 95,
+        woolLastShearYearIndex: 2,
+        care: {
+          ...(herd.care ?? {}),
+          lastShearYearIndex: 2,
+          lastShearDay: 40,
+        },
+      },
+    ],
+  };
+}
+
 function detailOf(herd: HerdObservation) {
   if (herd.detail === undefined) {
     throw new TypeError(`herd ${herd.id} has no detail projection`);
@@ -170,5 +192,18 @@ describe('herd detail projection (P-04-1)', () => {
         expect(detail.head).toBe(herd.head);
       }
     }
+  });
+
+  test('sheep wool grade, fleece age and clip state reach the detail view', () => {
+    const observation = buildObservation(herdWithSheepClip(starter()));
+    const herd = observation.herds[0];
+    expect(herd).toBeDefined();
+    if (herd === undefined) return;
+    expect(herd.wool).toEqual({
+      grade: 'A',
+      daysSinceShear: 60,
+      clipTakenThisYear: true,
+    });
+    expect(detailOf(herd).wool).toEqual(herd.wool);
   });
 });

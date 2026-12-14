@@ -124,3 +124,18 @@ Legend: yes = the surface supports the requirement end to end; partial = some pr
 - The 56 lb/bu grain-handling profile and the storage spoilage model.
 - Market pricing for sorghum and the corn comparison.
 - Header crop-scope data in the equipment catalog.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-06-crops-pests-and-perennials.md`):
+  - handling profile
+- **Still open** (this report's own Gaps):
+  - No heat-ceiling concept: the observation has temperature bounds per stand (`observe-views.ts:2755-2758`) and the weather has daily maxima (`protocol.ts:1152-1166`), but no surface joins them into "within sorghum's tolerance". - still open
+  - No confidence vocabulary: nothing in the dashboard distinguishes a crop-specific curve from a generic fallback, which the prompt treats as the central honesty requirement. - still open
+  - No field-fit comparison: the corn and sorghum guide cards are separate, unlinked, and carry only maturity/seed rate. - still open
+  - Header compatibility is unchecked: the harvest form accepts any machine and the header id is only a machine attribute. - still open
+  - Harvest readiness uses a generic 15% gate; sorghum's 13-14% market band, 13-13.5% storage band and 18% severe gate are absent. - still open
+  - The market desk never states which crop reference price a settlement used; the price board is product-id based. - still open
+  - No empty state or drought-hedge lesson, and no season-review comparison. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

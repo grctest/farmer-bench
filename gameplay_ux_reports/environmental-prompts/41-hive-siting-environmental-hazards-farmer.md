@@ -151,3 +151,28 @@ Legend: yes = dedicated player-facing surface; partial = reachable through a gen
 - Settle days, best-season timing and a move-preview projection are engine work (`hiveMoveStress` returns only health loss, `bees.ts:575-605`).
 - Per-site occupancy history for the recap is engine state that does not exist.
 - Honey grade and settlement remain engine authority (`apiary-quality.ts:691-743`).
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
+- **Delivered since the report:** regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - **No candidate-site scout or site list.** The Siting tab only renders existing hives (`apiary-desk.tsx:734-821`); there is no "what if I sited here" surface at all.
+  - **No site score card.** The desk shows a placement chip and two multipliers, never a total, component rows or a worst row (`apiary-desk.tsx:759-798`).
+  - **The per-hazard breakdown is not published.** `assessHiveSiting` collapses stock, water and sprayer to one code and one `hazardFactor` (`apiary-quality.ts:750-802`); neighbour distance only scales proximity (`apiary-quality.ts:804-812`), so there is no fourth component to show.
+  - **Nearest target is farm-wide, not per site.** One minimum across sensitive neighbours is computed and reused for every hive (`observe-views.ts:3712-3721,3730`), so the Siting card implies a per-hive distance it does not have.
+  - **Drift basis is a fixed placement sentence.** It carries no wind direction, speed or uncertainty (`observe-views.ts:3728-3737,498-504`).
+  - **Two different drift numbers, one basis.** The card shows `driftExposureFactor` (`apiary-desk.tsx:776-781`), the engine's spray-drift value (`bees.ts:1210-1222`), while the basis text explains the placement-based `driftGeometry`; `driftGeometry.exposureFactor` is parsed (`apiary-plan.ts:199`) and never rendered.
+  - **The Siting tab action row is dead.** The `/place|move|repos|site/` filter (`apiary-desk.tsx:807-811`) never matches "manage_bees Manage bees", so the row prints "No apiary actions are available." (`apiary-desk.tsx:282-285`); the colony prefill (`apiary-desk.tsx:290-296`) is only reachable from the Hives detail (`apiary-desk.tsx:358`).
+  - **No relocation dialog or preview.** Cost, hours, health loss and the stress notice are returned only after commit (`registry-livestock-bees-actions.ts:1294-1304,1333,1360-1365`).
+  - **No days-to-settle or season-timing model exists**, so even a new dialog could not show it today (`bees.ts:575-605`).
+  - **Siting hazard is not a need or tone.** `hiveNeeds` omits it (`apiary-plan.ts:353-408`), so a hive on a hazardous site can read "steady" and is excluded from `needsAttention` (`apiary-plan.ts:438`) and the BEE attention badge (`farm-board.tsx:349-358`).
+  - **Hazard-to-honey causation is invisible.** Only the journal alert names the cost (`bees.ts:917-925`); the hive card shows health, honey and the factor without linking them.
+  - **Water row shows litres, not the nearest water point or setback** (`apiary-desk.tsx:791-796`).
+  - **Neighbour standing is not joined to the nearest target** - the two facts sit in different cards (`apiary-desk.tsx:168` vs `783-789`).
+  - **No site history or recap.** The recap only sums terminal apiary value (`season-recap.ts:139-153`).
+  - **No siting vocabulary.** The glossary defines Setback for manure or spray only (`glossary.ts:407-415`); drift, standoff and sensitive neighbour are undefined.
+  - **Apiary records appear in both Animals and Apiary tabs** because the Animals kind regex still matches colony/apiary/hive/bee (`office-dialog.tsx:75-79` vs `80-85`, filter `332-337`).
+  - **Placement choices are not explained.** Only yard, near_bloom and spray_adjacent are accepted (`bees.ts:175`, `registry-livestock-bees-actions.ts:119,1239`), and the form offers no site picker or standoff explanation (`BEE_DRIFT_STANDOFF_M` `bees.ts:197-201`).
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

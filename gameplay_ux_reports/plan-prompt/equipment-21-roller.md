@@ -139,3 +139,23 @@ Legend: yes = the mode exposes the task end to end; partial = an action or value
 - Working width and tractor requirement come from the catalog (`equipment.json:555-580`: 75 hp, 6.1 m).
 - Any roller-specific setting (ballast, speed) should appear only if the engine models it.
 - Repair quotes, downtime and auction economics are engine numbers.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · open (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-08-equipment-fleet.md`):
+  - dealer browser/compare
+  - machine identity page
+  - calibration state
+- **Still open** (this report's own Gaps):
+  - **The diagnosis has no timely fix beside it.** The stand card shows `Crust loss 24%` and `High crust loss` but its only button is `Replant this field` (`field-stand-card.tsx:187-236`, `field-stand-card.tsx:241-256`); `Roll a field` lives in the Crops chore group (`GameScreen.tsx:420-452`), away from the field it treats. - still open
+  - **The window cannot be displayed.** The field observation publishes no planting day or year (`observe-views.ts:2743-2791`); `standAgeYears` exists only for alfalfa (`observe-views.ts:2790-2807`; `observe.ts:1013`); `ROLL_WINDOW_DAYS` is engine-side (`timing-curves.ts:1153`) and first surfaces in the activation refusal (`registry-work-order-activation.ts:245-259`). - still open
+  - **The field picker carries no decision information.** `fieldTargets` reads top-level `cropId`, `crop` and `stage` (`action-catalog.ts:963-978`), but the observation nests `crop: { id, stage }` (`observe.ts:1001-1004`), so the target select shows bare ids (`action-dialog.tsx:153-185`). - still open
+  - **The machine picker is not capability-aware.** `machineId` offers every machine (`entity-options.ts:46-53`) and defaults to the first (`action-catalog.ts:1285-1291`); roller capability is checked only later at activation (`machine-capability.ts:566-594`). - still open
+  - **The guided action creates a proposed order, not a scheduled pass.** `start_work_order` calls `createOperationWorkOrder` (`scheduler.ts:352-366`), which builds a work order without `machineId` or `operatorId` (`registry-work-orders.ts:1101-1120`); activation is a specialist tool hidden from the guided groups (`GameScreen.tsx:263-267`; `tool-index-dialog.tsx:86-110`). - still open
+  - **The preview shows geometry, not the roller's effect.** The preview flattens the order data (`manager.ts:749-755`), whose plan is passes, distance, area rate and time (`physics.ts:20-27`); there is no diesel, cash, crust relief or emergence forecast. - still open
+  - **No post-pass trace.** The pass stamps `lastRollYearIndex/Day` (`zone-commit.ts:177-186`; `crop-operations.ts:2257-2267`) but neither the field nor field history publishes it (`protocol.ts:1080-1091`); the work-order observation drops terminal orders (`observe-views.ts:4193-4194`). - still open
+  - **The refusal is barely explained.** `ROLL_WINDOW_CLOSED` has no plain-language entry (`language.ts:3-31`), is not a held code (`outcome-banner.tsx:20-32`), and its `windowStartDay`, `windowEndDay` and `windowDays` are never rendered - only the code and the `manage_work_windows` next step (`outcome-banner.tsx:221-236`). - still open
+  - **Calibration is empty but unexplained.** The desk prints "No calibration stamps reported for this machine." (`equipment-desk.tsx:1051-1055`) although a roller is deliberately not calibratable (`machinery-logistics.ts:94-107`). - _likely addressed - verify_ (wave: "calibration state")
+  - **No roller shop card.** The equipment tab is one `Buy machinery` button (`shop-dialog.tsx:124-133`), and the desk's "Shop compare" compares repair quotes, not new/used/lease units (`machine-dossier.ts:821-844`). - _likely addressed - verify_ (wave: "dealer browser/compare")
+- **Verification:** 2026-12-13 wave audit; spot-checked in source: no roller-specific card, window indicator or rolling log was found in the equipment desk; `plantingDay`/`plantingYear` are still not published per field.

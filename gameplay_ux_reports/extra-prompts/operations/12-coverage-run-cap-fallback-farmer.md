@@ -123,3 +123,17 @@ Legend: yes = present and complete; partial = present but incomplete, generic, o
 - The engine owns coverage encoding, the run and cell caps and the fallback note (`scheduler/work-orders.ts`); the UI displays them.
 - Rasterization and cell addressing are engine authority (`spatial/coverage.ts`); the map renders what the engine produces.
 - Invariant checking is engine/scheduler behaviour (`state/invariants.ts`); the UI can only report its result.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Not supported** · status `triage` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-03-observability-operations-spatial.md`.
+- **Delivered since the report** (wave run, per the area plan): notices/domains/capacity/cash-flow/spatial projections, Farm Desk shell, Zone Board with quality, Work Orders desk with coverage receipt, Grid telemetry drawer, Day Clock/sleep dialog, Night desk, spatial evidence card.
+- **Still open:**
+  - `src/_astro/src/components/game/` has no Coverage drawer, band or placeholder. The only spatial surface is the field treemap (`farm-board.tsx`), which draws fields, not worked masks.
+  - The exact percentage is published per order (`WorkOrderObservation.progressPct`, `doneAcres`, `zoneProgress`, `observe.ts:1660-1676`) but the only order list in the UI is the equipment booking board showing status and due day (`equipment-desk.tsx:1145-1160`).
+  - The fallback note is routed into the live effect stream as `WORK_ORDER_MASK_FALLBACK` (`scheduler/index.ts:1108-1123`) and becomes a notice via `applyEffects` (`effects.ts:165-182`), but `TurnContext` has no notices field and the journal has no notices tab, so the player cannot read the reason.
+  - `get_grid_status` (`grid.ts:144+`) already exposes LOD ladder `[1, 5, 10]`, `lod.degraded`, `lod.warning`, cell and chunk counts and dirty zones, but it is an uncurated specialist tool (`action-catalog.ts:1250-1265`) hidden under "More chores" (`GameScreen.tsx:865-880`).
+  - There is no invariant banner or report path. A corrupt run list raises a `RangeError` inside the tick (`work-orders.ts:1406-1477`), which surfaces at best as a generic failed action.
+  - `src/_astro/src/game/field-pass-planner.tsx` plans stone and weed passes around load tolerances; it never mentions coverage, runs, cells or resolution.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

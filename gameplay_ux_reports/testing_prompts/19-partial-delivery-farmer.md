@@ -136,3 +136,19 @@ Legend: yes = the requirement is met on that surface; partial = some evidence is
 - Ledger balance and state invariants are engine checks; the UI can only show their verdict.
 - The tool-code taxonomy for rejections is engine-owned (`livestock-sale-gate.ts:73-91`).
 - Any value the engine does not publish must show an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-16-testing-probes.md`.
+- **Delivered since the report:** proof receipt; envelope witness; call-id replay/conflict ledger; integrity "Try it" drawer with findings; provenance seal; honesty formatters. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - `animals-desk.tsx:937-994` herd cards show species, head, housing and a sale-block line but never herd value, average value per head or pen split, so a delivery has no starting number to reason from.
+  - `entity-choices.ts:83-95` `HerdChoice` drops `valueCents` even though `HerdState.valueCents` exists and `removeHeadAndValue` reads it (`livestock-value.ts:203`).
+  - No delivery dialog exists: selling is the generic `ActionDialog` reached from the herd card quick actions (`animals-desk.tsx:976-990`), with a bare number input for head.
+  - The settlement data returned by `sellLivestock` (`revenueCents`, `netRevenueCents`, `herdValueRemovedCents`, `commissionCents`, `transportMortalityHead`) is printed as key/value details, not as a receipt with debit and credit sides (`registry-livestock.ts:3036-3054`).
+  - The herd sell tab only repeats the sale block and the cull quote (`animals-desk.tsx:730-744`); it has no eligibility list and no buyer alternatives.
+  - `language.ts:3-31` has no livestock gate codes, so `OutcomeBanner` falls back to words-from-code for `STANDSTILL_BLOCK`, `IMMATURE_BATCH` and `DEADSTOCK_NOT_SALEABLE`.
+  - No integrity chip or before/after snapshot exists anywhere; `ActionDialog` keeps the form but the player cannot verify that nothing was posted.
+  - The held-exploit "Finding" banner has no renderer; there is no component that compares removed plus remaining to the starting value.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

@@ -132,3 +132,18 @@ Legend: yes = directly supported by a player-facing surface; partial = the data 
 - Machine wear, breakdown, repair quotes, parts delay and downtime are engine authority.
 - Work windows, trafficability, dry-down and shatter are engine models.
 - The settings schema is engine-owned; the UI must not expose a lever the engine rejects.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): flower stand/lot detail; unified sale-gate banner across livestock/milk/flower/grain.
+- **Still open:**
+  - No combine-settings panel inside the harvest order. Because `deriveInputs` drops optional properties for catalog actions (`action-catalog.ts:1157-1185`), concave, fan, rotor, sieve and ground speed exist only behind "Expert: extra arguments (JSON)" (`action-dialog.tsx:200-210`); a student never sees a lever, a bound or an explanation.
+  - No loss preview per lever. The engine already models the effect - `combineRotorLossPct` and `crackedGrainDockPct` at `machinery.ts:1793-1840` - but the preview payload carries no loss-by-cause detail and no component renders it.
+  - `headerLoss` (`machine-dossier.ts:1117-1145`) is a flat list of whatever the machine record reports; there is no header card that states crop scope, power demand, switch time or rock-trap state before the order is booked.
+  - No loss meter component: header loss, rotor loss, cracked grain and dockage are never shown together, so the player cannot tell which cause moved.
+  - The operator is a free-text field with an auto-bind hint (`action-dialog.tsx:1136-1150`); skill, shift and qualification are not on the harvest order even though the crew roster knows them.
+  - The rock strike is invisible as a rock: the damage bill and downtime surface as a generic repair record and an out-of-service badge (`equipment-desk.tsx:788-798`), with no cause tag.
+  - No season comparison of settings used per crop against the losses, downtime and repair cost they produced.
+  - Suggestions cannot raise combine-specific advice such as "rotor loss is rising - slow down" (`suggestions.ts:111-125` only offers a generic harvest suggestion).
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

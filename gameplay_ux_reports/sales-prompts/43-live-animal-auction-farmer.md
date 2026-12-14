@@ -126,3 +126,19 @@ Legend: yes = the surface exists and is named; partial = the capability exists o
 - Shrink and yardage rates, and transport welfare rules, come from the livestock/logistics systems.
 - Auction scheduling and buyer demand events come from the market calendar.
 - Premium sale tiers and buyer standing effects depend on the core auction model.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: in-progress.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`.
+- **Delivered since the report:** market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - The auction is a raw action, not an event: `action-catalog.ts:797-804` exposes `manage_livestock` with a herd target and no `action: 'auction'` fixed argument, so the player must edit the action in Manual mode (`registry-livestock-depth.ts:268`).
+  - No consignment sheet: head count, transport condition and hours are schema fields; the transport welfare outcome and fee schedule are computed server-side (`registry-livestock-depth.ts:360-430`).
+  - No reserve guidance. The reserve is not the player's at all: it is fixed at 85% of the welfare-adjusted base (`:89`, `:419-422`), and `reserveCentsPerHead` is listed in `ignoredArgs` (`:395-402`). The prompt's "set a reserve" fantasy cannot be told without a design decision about whether the player may set it.
+  - No bid reveal: the ladder (`auctionBidsForState`, `livestock-processing.ts:1191`) is internal, and only the winning summary returns.
+  - Deductions are not itemized in a panel: the result has `grossCents`, `commissionCents`, `shrinkCents`, `feeCents`, `spreadCents`, `netCents` and `settlement` (`livestock-processing.ts:658-675`), but `OutcomeBanner` shows a flat details list and the journal keeps one line.
+  - An unsold auction is a free retry: `auctionSale` returns zero fees when the reserve is not met (`livestock-processing.ts:735-745`) and the handler returns `AUCTION_UNSOLD` without posting a cost (`registry-livestock-depth.ts:432-438`). There is nothing to record and nothing to learn from.
+  - No next-step card: after `AUCTION_UNSOLD` the animal simply stays in the herd with no `re-consign at a lower reserve` or `sell privately` offer.
+  - `suggestions.ts:97-341` never suggests an auction when animals are at market weight; `glossary.ts` has `cull` (`:178`) but no hammer, shrink, yardage or reserve.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

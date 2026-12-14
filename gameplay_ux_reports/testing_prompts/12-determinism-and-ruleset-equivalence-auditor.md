@@ -127,3 +127,19 @@ Legend: yes = the mode has the surface and the evidence behind it; partial = the
 - Tick order and the divergence guard are engine authority (`tick.ts:80-110`); the UI reports the refusal.
 - Season seed derivation and common-set checks are season-manager authority (`season-seed.ts:20-46`); the UI shows accept or reject.
 - Gate and harness verdicts come from the validity layer (`validity-summary.ts`); the UI maps them to rows and never upgrades an unverified gate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-16-testing-probes.md`.
+- **Delivered since the report:** proof receipt; envelope witness; call-id replay/conflict ledger; integrity "Try it" drawer with findings; provenance seal; honesty formatters. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - The Runs table is a scoreboard, not an identity list: no seed, no ruleset, no hash, no version pin, so two runs can only be told apart by id and time (`RunsScreen.tsx:107-116`). The identity data exists on the run detail (`RunDetail.tsx:250-279`) and the route (`routes/runs.ts:90-91`).
+  - The Compare screen compares NAV and cash curves but not identities: it does not show ruleset, version or hash, and it does not refuse a mixed-ruleset pair even though the prompt treats that as a hard error. It does warn on different seeds (`CompareScreen.tsx:125-134`), which is the right instinct applied to one field only.
+  - The replay diff is section-level. It cannot answer "the first frame where they diverge and what each side had", which is the auditor's central question.
+  - There is no stream table: `drawUniform` addresses every draw by seed, stream, day, phase and index (`core/rng.ts:88-103`), but a bleed would be invisible to the player.
+  - Gate evidence is presented as five server-assembled rows (`manifest`, `archive`, `ranking`, `outcome`, `provenance`); a row can read "missing verifier" (`evidence-card.tsx:6-12`), which is honest, but there is no verifier id and no link to the harness result behind a pass.
+  - Nothing surfaces a system-order divergence; if the tick throws, the run fails with whatever generic error reaches the UI.
+  - The seed set is entirely backend: no panel lists the common seeds, the replicate derivation, or a rejection reason.
+  - No divergence log exists, so a found mismatch cannot be recorded as a finding from the UI.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

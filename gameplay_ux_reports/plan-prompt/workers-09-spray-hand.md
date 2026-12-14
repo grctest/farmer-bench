@@ -131,3 +131,19 @@ Legend: yes = dedicated player-facing surface; partial = reachable through a gen
 - Exam odds, drift risk math, weather windows, label enforcement points, calibration effects and standing deltas live in the engine; the UX presents the gates and outcomes.
 - The exact certification catalog and which operations require each certificate are engine data; the UX reads and explains them.
 - Off-duty life is not simulated; there is no housing or family screen for the spray hand.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-10-people-and-contractors.md`):
+  - crew readiness + worker cards
+- **Still open** (this report's own Gaps):
+  - **The two certificates are invisible as a pair.** A hand can hold one, the order will not bind, and the UI never says which one is missing until the engine refuses (`scheduler/index.ts:340-384`). - still open
+  - **The exam is a blind bet.** Fee, pass chance, attempts left and cooldown are known to the engine and shown only afterwards. - still open
+  - **The label is a tool description.** Rate, PHI, REI, plant-back and buffer are enforced but not presented as a readable card before the form. - still open
+  - **Conditions are half-checked.** Wind is shown; humidity, rain chance, leaf wetness and the window countdown are not, and the spray window is only visible outside the game screen. - still open
+  - **No neighbour picture.** Downwind neighbours, hive distance and bearing are not shown, so `Notify` has no target or reason. - still open
+  - **Calibration is elsewhere.** The sprayer's calibration state is not in the spray flow, so `the rate will be wrong` is never warned at the right moment. - still open
+  - **No PPE step.** Nothing asks the player to confirm gear. - still open
+  - **Complaints are disconnected.** A drift complaint appears on the Neighbours desk with no link back to the pass that caused it. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

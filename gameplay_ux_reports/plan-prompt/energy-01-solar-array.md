@@ -128,3 +128,19 @@ Legend: yes = the surface supports the requirement end to end; partial = some pr
 - The contracted floor and buy price are server constants; the UI can only display the resulting receipt.
 - Site condition loss, storm damage and decommission discharge are engine-side (`diversified-enterprises.ts:123-127,270`).
 - Whether the optional power-continuity NAV bucket has a producer is a core question the UI cannot settle.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-09-automation-infrastructure-energy.md`):
+  - energy site card
+- **Still open** (this report's own Gaps):
+  - No place to even see the offer: the Shop has no energy section, so a student meets the conversion only by browsing "market" actions or the tool index. - still open
+  - The decision is blind: the form shows a technology select and acres, but not the $9,000/acre capital, $1,200/acre expected annual revenue, 10% decommission liability, 12 kW/acre capacity, 0.8 performance ratio or a payback estimate (`diversified-enterprises.ts:86-105,270`). - still open
+  - Converted land disappears into a fallow-looking tile: there is no eligibility chip, no "already an energy site" state and no map marker. - _likely addressed - verify_ (wave: "energy site card")
+  - The two income streams are not separated in the UI: `settle_energy_contracts` and `sell_power_export` are unrelated forms, and the export meter numbers sit in a generic fact list with no quote, button or receipt. - _likely addressed - verify_ (wave: "energy site card")
+  - The weather story is absent: solar radiation is in the forecast but never connected to a site's season kWh or to the contracted floor ("your output was below the floor, so you were paid the floor", `diversified-enterprises.ts:912-930`). - still open
+  - Condition loss is invisible: the site's condition factor can silently cut output to zero, and no alert or inspect action names the site. - still open
+  - The site cap (20, `diversified-enterprises.ts:259`) and duplicate settlement are codes, not sentences with a fix. - still open
+  - The export slice is typed `unknown` (`protocol.ts:814`), so `EngineSlice` can only print `exportMeterKwh`, `tariffCentsPerKwh` and `creditCents` as raw keys. - still open
+- **Verification:** 2026-12-13 wave audit; spot-checked in source: the Water desk now renders an Energy & export card per energy site from records (`water-desk.tsx:488,1280-1330`; `water-plan.ts:1266`) with technology, field link and structure condition; the Shop still has no energy tab (`shop-dialog.tsx:16-23`), so the offer is still only reachable through tools.

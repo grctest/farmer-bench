@@ -134,3 +134,20 @@ Legend: yes = a dedicated surface exists today; partial = reachable through a ge
 - Moisture discounts, grade bands and mycotoxin thresholds are catalog and engine truth.
 - Settlement, bin spoilage and NAV are engine settlement; the UI reconciles the ticket but never mints a price.
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-01-consequence-chains.md`.
+- **Delivered since the report** (wave run, per the area plan): work-window strip with wrap-around, alert ranking/dedupe/critical floor, HUD deadline pin, herd care-due card.
+- **Still open:**
+  - The planting window is the prompt's centrepiece and the Guided UI never shows it. The optimum, the late tiers and the frost outlook exist in `CALIBRATED_PLANTING_WINDOWS` (`timing-curves.ts:308-335`) and the planting deadline (`work-order-planning.ts:304-350`), but the deadlines tab prints only the kind and days left (`journal-panel.tsx:364-390`).
+  - The field card shows GDD as a percent (`crop-plan.ts:111-119`) instead of "1,180 / 1,425 GDD", and the "Days to next phase" chip is a UI-derived estimate from `daysToMaturity` and fixed stage bounds (`crop-desk.tsx:100-118`) with no estimate label.
+  - Tassel stress is published and unread: `waterStressKyStage`, `floweringHotDays`, `predictedFloweringDay`, `etDeficitMm` and `etDeficitFactor` sit in the field block (`observe-views.ts:3256-3280`) and no frontend reads them.
+  - Harvest moisture is published under `explain.qualitySplit.moisturePct` (`observe-views.ts:2722`) while `harvestReadiness` searches only top-level and stand keys (`crop-plan.ts:305-317`), so the readiness card can say "No moisture" when a moisture estimate exists.
+  - The harvest work-window code is not shown for fields: only the spray window is projected (`observe-views.ts:3123-3137`), so "harvest is closing" has no chip.
+  - The crop desk's bin strip omits the mycotoxin index and days held that the storage desk has (`protocol.ts:838-858`), and it does not show spoilage to date.
+  - The N gauge shows a number against the field maximum, not sufficiency against corn's 148 lb/ac reference (`corn.json` `nitrogen_reference_lb_ac`), so a student cannot tell "enough" from "more than the neighbour".
+  - There is no corn empty state; the crop catalog is a generic grid (`crop-desk.tsx:842-862`) and the plant action is a generic form with no window or frost preview.
+  - Continuous-corn pressure is a one-line hint and a rotation badge (`crop-plan.ts:216-247`), not a priced next-season penalty the student can see.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

@@ -131,3 +131,19 @@ Legend: yes = dedicated player-facing surface; partial = reachable through a gen
 - Honey grading, storage suitability, extraction capacity and residue rules are engine authority (`apiary-quality.ts:128-396,913-991`).
 - Daily weather humidity and temperature come from the engine weather model; the UI only displays their effect on storage (`apiary-quality.ts:310-336`).
 - Buyer channels and settlement prices remain engine processes (`apiary-quality.ts:963-991`).
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
+- **Delivered since the report:** regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - **No apiary desk exists.** The Farm Office desk registry has no apiary entry (`src/_astro/src/components/game/office-dialog.tsx:191-213`), and the Animals tab only claims hive records through its kind regex (`animals-desk.tsx:45-48`).
+  - **The apiary projection has no renderer.** `desks.apiary` is bounded into `DeskViews` as `unknown` (`protocol.ts:936`, `src/_elysia/app/src/sessions/observation.ts:620-638`), and the only consumer, the "Apiary channel" panel, keeps scalar keys from an object (`neighbours-desk.tsx:285-291`) while the observation is an array - so it renders nothing.
+  - **A hive record shows no live metrics.** `liveMetricsFor` routes record kinds to `fields`, `herds`, `inventory` and similar (`src/_astro/src/game/record-context.ts:17-34`); apiary colonies match none of them and `TurnContext` has no apiary array (`protocol.ts:1195-1212`).
+  - **The hold is enforced but invisible.** `apiarySaleBlocked` stops the sale (`food-safety.ts:1008-1027`) yet no banner, lot badge or ticket line shows it; the alert sits in a tab that lists at most ten alerts (`journal-panel.tsx:352-358`).
+  - **No extraction planner.** `harvestCapacity` computes the binding line or store (`apiary-quality.ts:913-958`) but the Guided Farm has no capacity meter; `manage_bees` is only a generic specialist row built from the live tool list (`action-catalog.ts:1250-1265`).
+  - **No storage suitability word anywhere.** `dryStorageSuitability` returns issues and a post-days grade (`apiary-quality.ts:246-303`) that never leave the engine.
+  - **No weather-to-honey link** in either direction: the Weather card does not mention storage (`weather-card.tsx:71-110`) and the storage desk does not mention weather (`storage-desk.tsx:88-140`).
+  - **No season honey recap.** The only apiary money line is a terminal sum in the herd-value estimate (`season-recap.ts:149`).
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

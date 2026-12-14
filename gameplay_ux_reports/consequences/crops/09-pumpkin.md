@@ -136,3 +136,22 @@ Legend: yes = the surface covers it; partial = some data or step exists but the 
 - Contract gates, fallback factors and specialty prices are catalog and engine truth.
 - Settlement, receivables and NAV are engine settlement; the UI reconciles the ticket.
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-01-consequence-chains.md`.
+- **Delivered since the report** (wave run, per the area plan): work-window strip with wrap-around, alert ranking/dedupe/critical floor, HUD deadline pin, herd care-due card.
+- **Still open:**
+  - No pumpkin page: every field is one generic card in a scrolling desk (`crop-desk.tsx:970-1074`), so the vine, fruit-set and frost story has no home.
+  - The harvest deadline is a made-up GDD fraction, not the Oct 1-20 window (`crop-desk.tsx:38`, `:100-118`), and the stand card's forecast band never names a frost night.
+  - `harvestReadiness` applies a generic 15% moisture rule to a fruit crop (`crop-plan.ts:338-344`); pumpkin has no grain-moisture harvest gate at all, so the reason line is noise.
+  - The holding store would mislead if it did classify pumpkin: `rootGuidance` shows a 4-10 °C band (`lot-quality.ts:480-487`, `:708-755`) whose 4 °C floor is exactly the chilling injury the engine prices at `crop-quality.ts:744`. Today it shows neither, because `ROOT_WORDS` omits pumpkin (`lot-quality.ts:519-537`).
+  - The produce holding window (168-336 h) and the persisted chilling share are engine-side only (`crop-quality.ts:753-800`); the protocol's lot view has no field for them (`protocol.ts:838-860`).
+  - `hold_produce` exists in the engine (`src/farmbench/tools/registry/storage.ts:3099`) but not in the frontend action catalog (`action-catalog.ts:44-947`), so the player cannot correct a hold temperature from Guided Farm.
+  - Frost injury is an alert string, not a card with a projected injury, grade ceiling and salvage price (`observe-alerts.ts:1444-1463`).
+  - Pollination is engine-only; there is no hive booking entry in the frontend catalog and no bloom deadline on the field.
+  - A refused or chilled lot is not kept selected with the next valid outlet: the sale wizard has no refusal path, only a lot/channel picker (`grain-sale-wizard.tsx:88-141`).
+  - No pumpkin, bruise, chilling or fruit-set terms in the glossary (`src/_astro/src/game/glossary.ts:18-422`).
+  - `TurnContext.fields` is `readonly unknown[]` (`protocol.ts:1199`), so `crop-desk.tsx:78-98` guesses keys instead of reading a typed contract.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

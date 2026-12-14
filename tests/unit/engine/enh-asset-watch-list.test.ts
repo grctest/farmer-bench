@@ -29,7 +29,10 @@ import {
   isResourceHoldingStatus,
   pauseWorkOrder,
 } from '../../../src/farmbench/engine/scheduler/work-orders.ts';
-import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
+import {
+  AUTOMATION_RULE_KINDS,
+  type FarmState,
+} from '../../../src/farmbench/engine/state/types.ts';
 
 const catalog = await loadCatalogBundle();
 
@@ -242,5 +245,54 @@ describe('automation desk slice', () => {
     expect(view.totalLoadKw).toBe(0);
     expect(view.labour.assetCount).toBe(0);
     expect(view.backupCapacityKw).toBe(0);
+  });
+
+  test('publishes standing rules and the schedulable rule kinds', () => {
+    const base = buildStartingState(catalog);
+    const fieldId = firstFieldId(base);
+    const withRules: FarmState = {
+      ...base,
+      automation: {
+        rules: [
+          {
+            id: 'AUTO-irrigation_timer',
+            kind: 'irrigation_timer',
+            fieldId,
+            enabled: true,
+            triggerPct: 40,
+            amount: 6,
+            createdYearIndex: 0,
+            createdDay: 3,
+          },
+          {
+            id: 'AUTO-security',
+            kind: 'security',
+            enabled: false,
+            createdYearIndex: 0,
+            createdDay: 4,
+          },
+        ],
+      },
+    };
+    const view = projectAutomationView(withRules);
+    expect(view.ruleCount).toBe(2);
+    expect(view.ruleKinds).toEqual([...AUTOMATION_RULE_KINDS]);
+    expect(view.rules[0]).toEqual({
+      ruleId: 'AUTO-irrigation_timer',
+      kind: 'irrigation_timer',
+      enabled: true,
+      fieldId,
+      triggerPct: 40,
+      amount: 6,
+      createdYearIndex: 0,
+      createdDay: 3,
+    });
+    expect(view.rules[1]).toEqual({
+      ruleId: 'AUTO-security',
+      kind: 'security',
+      enabled: false,
+      createdYearIndex: 0,
+      createdDay: 4,
+    });
   });
 });

@@ -130,3 +130,22 @@ Legend: yes = the surface exists and is specific to the requirement; partial = a
 - Which deadline authority is authoritative is an engine question; until it is settled the UI must show both without inventing agreement.
 - Program eligibility gates (AGI, base acres, conservation) and stacking rules are engine truth.
 - If the engine does not publish a projected payment before settlement, the card shows "estimate unavailable" rather than a made-up number.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-15-scenario-personas-business.md`): desk KPI chrome; inbox receipt with state hash/NAV/entity refs.
+- **Still open:**
+  - No FSA card. The Programs desk is a record browser; the closest thing to an overview is four count chips (Applications, Certifications, Leases, Open deadlines) at `programs-desk.tsx:520-526`.
+  - No planted-versus-filed bar per crop and no base acres or APH headline, although `get_fsa_payment` already returns them (`finance.ts:1740-1790`).
+  - No acreage wizard. `file_acreage_report` (`finance.ts:1810`) is a raw schema form; nothing prefills acres from planted history with the source shown, and nothing compares last year's filed acres.
+  - No spot-check readiness panel. The tolerance, the acres behind it and the evidence source exist in `acreageSpotCheck` (`programs.ts:895-935`) but only inside a tool result; the desk's Spot check section shows day, result and note from record fields (`programs-desk.tsx:208-263`).
+  - The spot-check status is not distinguished from a hard pass: `spotCheckStatus` has `passed`/`failed` but nothing says the check uses payment-day evidence or that being inside tolerance today is provisional (`program-plan.ts:396-457`).
+  - No documents checklist. `close_program_documents` can refuse by name (`programs.ts:1823`), but the refusal appears as a tool error, not a row with a reference field and a close action.
+  - No stacking map. Conflicts are only visible after an `apply_grant` rejection with `conflictsWith` (`programs.ts:571-580`), and the desk wizard's pre-warning is a heuristic on shared fields or record kinds (`program-plan.ts:160-180`).
+  - No receivables strip and no haircut display; `fsaReceivableValuation` is computed server-side (`finance.ts:1762-1768`) and never rendered.
+  - Deadline provenance is not shown: the timeline derives labels from field-name regexes (`program-plan.ts:313-344`) and can show a day with no source authority, while the prompt requires naming the source and showing two authorities when they disagree.
+  - The payment estimate is not marked as an estimate in the desk; `programFinancials` marks only the derived "remaining" row (`program-plan.ts:292-301`).
+  - No completion path for an election correction: switching ARC and PLC is a tool call with no UI that preserves filed acres.
+  - `suggestions.ts` has no program suggestion - no deadline warning, no spot-check risk, no document due - only the generic deadline card at `suggestions.ts:316-331`.
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

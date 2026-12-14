@@ -140,3 +140,20 @@ Primary flow: open a field → read the zone cards with version and updated day 
 - Cache invalidation, the zone rollup and NAV scoring are engine-owned (`rollup-cache.ts`, `grid-tick.ts:1061-1081`, `spatial-nutrients-spray-health.ts:1198-1222`).
 - The cache key and versioning are engine-owned (`rollup-cache.ts:132-158`).
 - The UI displays cache statistics; it never computes the mean itself.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-03-observability-operations-spatial.md`.
+- **Delivered since the report** (wave run, per the area plan): notices/domains/capacity/cash-flow/spatial projections, Farm Desk shell, Zone Board with quality, Work Orders desk with coverage receipt, Grid telemetry drawer, Day Clock/sleep dialog, Night desk, spatial evidence card.
+- **Still open:**
+  - Zone means are computed at the Night close (`grid-tick.ts:1061-1081`) and cached (`rollup-cache.ts:166-207`), but no zone quality card exists; the field desk shows scalars from records only (`field-desk.tsx:98-129`). - likely addressed - verify (Night desk)
+  - The cache version, bump count and last bump reason exist (`rollup-cache.ts:100-117`) and are exposed in `get_grid_status` (`tools/registry/grid.ts:121-125`), but not in any desk or header.
+  - The operator telemetry carries rollup cache stats and all live scopes (`dispatcher.ts:574-582`, `:631-632`) and is written into season attempts (`season/attempt.ts:615`), yet no route projects it.
+  - No updated-day chip. `lastNightClosed` is recorded per entry (`grid-tick.ts:171`, `:1217`) and returned by the grid tool, but never rendered.
+  - No stale badge. Between a Morning/Afternoon/Evening write and the Night close, the reported checksum and qDay are intentionally the last Night value (`grid-tick.ts:1330-1333`), which is exactly the state that needs a stale label.
+  - Field quality is invisible: there is no gauge, and `qDay` is not in the observation (`observe-views.ts:2406` reads it only for an explain string).
+  - NAV is aggregate: `navComponents` lists buckets (`observability.ts:1401-1428`), while zone growing lines are one paginated tool section (`observability.ts:1476-1479`).
+  - No surface states whether a reader used the cache; `cachedZoneMean` is the only intended entry point (`rollup-cache.ts:160-165`), and `zoneMean` remains directly callable (`layers.ts:189-211`).
+  - No evidence card for invalidation, freshness, weighted quality, NAV or bypass.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); spot-checked in source: settled zone quality is now shown on the Zone Board via `zoneQualityLookup` (`grid-telemetry.tsx:129-137`, `field-desk.tsx:585-592,745-747`) and cache scope/version/entries in the grid telemetry drawer (`grid-telemetry.tsx:159-172`).

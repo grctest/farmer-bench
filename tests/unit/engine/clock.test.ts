@@ -77,7 +77,7 @@ describe('simulation clock', () => {
       startHour: 6,
       endHour: 12,
       interactive: true,
-      maxRounds: 5,
+      maxRounds: 10,
     });
     expect(PHASE_WINDOWS.night).toMatchObject({
       startHour: 21,
@@ -85,7 +85,7 @@ describe('simulation clock', () => {
       interactive: false,
       maxRounds: 0,
     });
-    expect(phaseWindow('evening').maxRounds).toBe(4);
+    expect(phaseWindow('evening').maxRounds).toBe(10);
     expect(isInteractivePhase('night')).toBe(false);
     expect(
       PHASES.reduce((total, phase) => total + phaseWindow(phase).maxRounds, 0) +
@@ -102,7 +102,7 @@ describe('simulation clock', () => {
 
 // Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
 expectTypeOf(MAX_REFLECTION_ROUNDS).not.toBeAny();
-expectTypeOf<typeof MAX_REFLECTION_ROUNDS>().toEqualTypeOf<3>();
+expectTypeOf<typeof MAX_REFLECTION_ROUNDS>().toEqualTypeOf<10>();
 expectTypeOf(MAX_ROUNDS_PER_DAY).not.toBeAny();
 expectTypeOf(PHASES).not.toBeAny();
 expectTypeOf(PHASES).toEqualTypeOf<

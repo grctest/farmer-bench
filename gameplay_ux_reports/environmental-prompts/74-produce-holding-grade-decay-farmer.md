@@ -128,3 +128,18 @@ Legend: yes = fully supported for that mode; partial = some support with a named
 - Night cadence and settlement are engine scheduling and market rules.
 - Weather-driven holding temperature is engine weather; the UI displays it.
 - The fixed-seed clamp counterfactual needs a runner lens; the UI can only report one that ran.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
+- **Delivered since the report:** regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - `clampCondition` never reaches the client: the engine persists it (`crop-quality.ts:2513-2526`) but `StorageLotView` (`protocol.ts:838-858`) and `STORAGE_LOT_KEYS` (`observation.ts:292-312`) omit it.
+  - No projected grade: `produceHoldingProfileForCrop` and `produceHoldingLoss` (`crop-quality.ts:714-799`) are engine-side with no projection surfaced.
+  - The clamp verbs are not in the Guided catalog (`action-catalog.ts` has no `store_root_crop`, `configure_root_store`, `hold_produce` or `protect_clamp`); they are reachable only through "All farm tools" (`tool-index-dialog.tsx:17-100`).
+  - The sale ticket cannot explain which part of the haircut is grade and which is buyer standing (`sale-estimate.ts:22-30`).
+  - A grade drop is unexplained in the morning: no journal or recap line ties held days and holding temperature to the new grade.
+  - Outlet comparison for one lot is absent: the wizard lists channels but not their differing net quotes together.
+  - No lot history series and no table equivalent for a decay line.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

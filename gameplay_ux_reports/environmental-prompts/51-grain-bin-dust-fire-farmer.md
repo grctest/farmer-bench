@@ -136,3 +136,22 @@ Primary flow: Storage desk -> bin card climbs -> suggestion `Cool this bin` -> a
 - The confined-space gate decision (oxygen, crust, harness, observer, certification) is engine authority; the UI renders the decision and its reasons.
 - A seeded night dust-fire event does not yet exist; the UI must not stage a fire animation the simulation cannot produce.
 - Lot value, regrade and bushel settlement at sale are engine authority.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
+- **Delivered since the report:** regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - The bin card does not exist: the Storage desk shows a lot passport and a risk table, but no dust-fire gauge, threshold line, mycotoxin, spoilage bushels or probe age (`storage-desk.tsx:82-141,383-447`).
+  - Ambient humidity is available in the weather projection (`observation.ts:1118-1135`) yet is never paired with a bin, so the humidity factor in `binDustFireRisk` is invisible (`bin-entry.ts:175-177`).
+  - The `Bin safety` panel and `Enter bin` dialog are absent; `enter_bin` is a Manual action buried inside `manage_storage` (`storage.ts:2374-2376`).
+  - The five gates (oxygen, crust, harness, observer, certification) are resolved by the engine (`bin-entry.ts:63-128`), but the player only sees a code and reasons after a failed call.
+  - An assumed oxygen value is never explained; the engine's fresh-air default (`bin-entry.ts:34-38,69-75`) would read as a real measurement if shown raw.
+  - There is no worst-case preview: the loss threshold, value share and quantity share (`bin-entry.ts:144-152`) are engine constants the player never sees.
+  - Aeration and drying have no preview, cost, equilibrium target or projected index in the client.
+  - The `bin-heating` suggestion sends the player to `store-grain` instead of an aeration or inspection action (`suggestions.ts:27,213-217`), which teaches the wrong next step.
+  - Entry history is invisible even though the engine keeps the last 40 records (`bin-entry.ts:141-142`).
+  - The structure card shows `heating`, `wet holding` and `sample grade?` badges (`storage-desk.tsx:349-357`), but not the structure dust load that feeds the explosion draw (`infrastructure-assets.ts:2017-2110`).
+  - Glossary terms cover moisture and mycotoxin (`glossary.ts:85-90,134-140`) but not the dust-fire index or confined-space entry.
+- **Verification:** Wave audit 2026-12-13; spot-checked in source: the Storage desk now says when a threshold is not published (`storage-desk.tsx:290-320`) and the bin-entry humidity factor exists (`bin-entry.ts`); the dust-fire gauge and entry dialog gaps remain.

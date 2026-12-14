@@ -130,3 +130,18 @@ Legend: yes = dedicated player-facing surface; partial = reachable through a gen
 - Whether field-specific hail is applied to stands and carried to harvest is engine behaviour; the UI reports the settled result.
 - Insurance pricing and claim settlement are engine authority; the UI shows the estimate and then the receipt.
 - Field locations and exposure multipliers are engine data; the UI may ask for them but cannot invent them.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
+- **Delivered since the report:** regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - **The swath has no visual identity.** The engine already resolves a banded footprint along the storm track with a 600 m default width (`src/farmbench/engine/weather.ts:1550-1598`), yet the player never sees a stripe, a field list or an inside/outside label; the only trace is a per-field percentage in an alert.
+  - **The damage number is invisible.** `hailDamagePct` reaches `context.fields` but no `src/_astro` file reads it; `FieldStandCard` renders emerged plants and crust loss only (`src/_astro/src/components/game/field-stand-card.tsx:207-236`).
+  - **No per-field differentiation is explained.** Exposure multipliers range roughly 0.75 to 1.45 by siting (`src/farmbench/engine/weather.ts:718-770`), which is the whole answer to "why was that field hit harder", and it is buried as one raw scalar.
+  - **Replant is a dead-end.** `Replant this field` opens the generic plant dialog with no seed, labour, window or expected-stand quote (`field-stand-card.tsx:241-257`).
+  - **The claim is disconnected.** The hail cause exists in the finance wizard but there is no path from a struck field to it, and no estimate-versus-receipt treatment.
+  - **No harvest reconciliation.** The loss visible in summer disappears at harvest because the attribution path does not read lot hail fields.
+  - **No placement lesson.** Nothing compares fields inside and outside the stripe across seasons.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

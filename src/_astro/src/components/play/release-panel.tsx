@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type {
+  CatalogProvenanceView,
   ValidityGateRowView,
   ValidityReleaseView,
 } from '@/api/types.ts';
@@ -9,6 +10,10 @@ import {
 } from '@/components/common/evidence-drawer';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import {
+  NOT_PUBLISHED_RELEASE_EVIDENCE,
+  notPublishedForGate,
+} from '@/game/release-evidence';
 
 const STATE_LABEL: Readonly<Record<ValidityGateRowView['state'], string>> = {
   pass: 'pass',
@@ -38,6 +43,7 @@ function GateRow({
   onOpen: (row: ValidityGateRowView) => void;
 }) {
   const conditional = CONDITIONAL_GATES.has(row.id);
+  const notPublished = notPublishedForGate(row.id);
   return (
     <tr className="border-t border-border/60 align-top">
       <th scope="row" className="py-1.5 pr-2 text-left font-mono font-normal">
@@ -50,6 +56,12 @@ function GateRow({
             conditional
           </span>
         ) : null}
+        {notPublished.length === 0 ? null : (
+          <span className="ml-1 text-[10px] text-muted-foreground">
+            {notPublished.length} evidence item
+            {notPublished.length === 1 ? '' : 's'} not published
+          </span>
+        )}
         {row.evidence === undefined ? null : (
           <p className="mt-0.5 font-mono text-[10px] text-muted-foreground">
             {row.evidence}
@@ -74,6 +86,7 @@ function GateRow({
 }
 
 function drawerSections(row: ValidityGateRowView): EvidenceSection[] {
+  const notPublished = notPublishedForGate(row.id);
   return [
     {
       heading: 'Gate',
@@ -107,6 +120,17 @@ function drawerSections(row: ValidityGateRowView): EvidenceSection[] {
         },
       ],
     },
+    ...(notPublished.length === 0
+      ? []
+      : [
+          {
+            heading: `Not published for ${row.id}`,
+            rows: notPublished.map((entry) => ({
+              label: entry.what,
+              value: `not published - ${entry.reason}`,
+            })),
+          },
+        ]),
   ];
 }
 
@@ -115,25 +139,14 @@ function drawerSections(row: ValidityGateRowView): EvidenceSection[] {
  * expands to its evidence; a gate without evidence is shown as not evaluated
  * rather than dropped, and the verdict never claims more than the rows prove.
  */
-export function ReleasePanel({ release }: { release: ValidityReleaseView }) {
+export function ReleasePanel({
+  release,
+  catalog,
+}: {
+  release: ValidityReleaseView;
+  catalog?: CatalogProvenanceView;
+}) {
   const [selected, setSelected] = useState<ValidityGateRowView | undefined>();
-  const notPublished = [
-    {
-      what: 'Fairness knob pinning',
-      reason:
-        'the run record carries no per-knob pin list; pinning is checked by the release tooling',
-    },
-    {
-      what: 'Ranked sample size and minimum',
-      reason:
-        'the ranked attempt count is a season-level value, not stored with this run',
-    },
-    {
-      what: 'Scoring policy hash and haircut table',
-      reason:
-        'the scoring policy hash is produced by the release tooling, not the run store',
-    },
-  ] as const;
 
   return (
     <div className="space-y-3">
@@ -149,9 +162,7 @@ export function ReleasePanel({ release }: { release: ValidityReleaseView }) {
           role="status"
           className="space-y-1 rounded border border-warning/40 bg-warning/10 px-2 py-1.5 text-xs"
         >
-          <p className="font-medium">
-            No publication without these gates:
-          </p>
+          <p className="font-medium">No publication without these gates:</p>
           <div className="flex flex-wrap gap-1">
             {release.missingGateIds.map((id) => (
               <Badge key={id} variant="outline" className="font-mono">
@@ -164,9 +175,7 @@ export function ReleasePanel({ release }: { release: ValidityReleaseView }) {
 
       <section className="space-y-1" aria-label="Release gates V1 to V13">
         <h3 className="text-sm font-medium">Release gates · V1-V13</h3>
-        <p className="text-xs text-muted-foreground">
-          {release.note}
-        </p>
+        <p className="text-xs text-muted-foreground">{release.note}</p>
         <div className="overflow-auto">
           <table className="w-full text-xs">
             <caption className="sr-only">
@@ -238,15 +247,48 @@ export function ReleasePanel({ release }: { release: ValidityReleaseView }) {
 
       <section className="space-y-1" aria-label="Release evidence not stored">
         <h3 className="text-sm font-medium">Not in this run record</h3>
+        <p className="text-xs text-muted-foreground">
+          The release report is produced by the validity tooling and is not
+          stored with the run. Each row below is evidence a gate would show if
+          it were, with the reason it is unavailable here - never a guessed
+          verdict.
+        </p>
         <ul className="space-y-1 text-xs text-muted-foreground">
-          {notPublished.map((item) => (
-            <li key={item.what}>
-              <span className="font-medium text-foreground">{item.what}:</span>{' '}
-              not published - {item.reason}.
+          {NOT_PUBLISHED_RELEASE_EVIDENCE.map((entry) => (
+            <li key={entry.id}>
+              <Badge variant="outline" className="mr-1 font-mono">
+                {entry.gate ?? 'bundle'}
+              </Badge>
+              <span className="font-medium text-foreground">{entry.what}:</span>{' '}
+              not published - {entry.reason}.
             </li>
           ))}
         </ul>
       </section>
+
+      {catalog === undefined ? null : (
+        <section className="space-y-1" aria-label="Catalog provenance advisory">
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="text-sm font-medium">Catalog provenance</h3>
+            <Badge variant="outline">advisory - not a gate</Badge>
+          </div>
+          <p className="break-all font-mono text-[11px] text-muted-foreground">
+            current register hash {catalog.provenanceHash}
+          </p>
+          <p className="text-xs text-muted-foreground">
+            {catalog.counts.total} registered constants:{' '}
+            {catalog.counts.sourced} sourced, {catalog.counts.decision}{' '}
+            decision, {catalog.counts.provisional} provisional,{' '}
+            {catalog.counts.untagged} untagged. Required coverage{' '}
+            {catalog.coverage.covered} of {catalog.coverage.required}.
+          </p>
+          <p className="text-xs text-muted-foreground">
+            Run-scoped split, untagged probe and a publication rejection naming
+            a constant: not published - the register projection is catalog-wide,
+            and the publication gate does not consume the register today.
+          </p>
+        </section>
+      )}
 
       <EvidenceDrawer
         open={selected !== undefined}

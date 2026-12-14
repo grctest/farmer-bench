@@ -135,3 +135,22 @@ Legend: yes = the surface covers it; partial = some data or step exists but the 
 - Grades, contract terms and buyer gates are catalog and engine truth.
 - Cellar loss, freight and settlement are engine settlement; the UI reconciles but never recomputes.
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-01-consequence-chains.md`.
+- **Delivered since the report** (wave run, per the area plan): work-window strip with wrap-around, alert ranking/dedupe/critical floor, HUD deadline pin, herd care-due card.
+- **Still open:**
+  - No potato field page or blight panel: blight pressure and its source (`crop-quality.ts:63-110`; `observe-alerts.ts:1308-1355`) are not on the crop desk, and the predecessor host link (`crop-quality.ts:1613-1618`) is not explained.
+  - The harvest card is grain-shaped: `harvestReadiness` uses a 15% moisture rule (`crop-plan.ts:338-344`) for a tuber crop whose real issues are bruise and cure.
+  - No cure flow: `potatoCureOutcome` and `potatoFieldCureForecast` (`crop-quality.ts:136-250`) are never read, and no cure action exists in the frontend catalog.
+  - The cellar band conflicts with curing: `rootGuidance` tells the player to cure at 10-15 °C (`lot-quality.ts:733-737`) while its own risk band is 4-10 °C (`lot-quality.ts:480-487`, `:708-755`) - during cure the passport would warn "above the root band".
+  - No 30-day loss projection or grade chips: the engine's cellar rot share (`crop-quality.ts:1189-1210`) and the prompt's 1-12% per 30 days never appear; `StorageLotView` has storageLossPct but no projection (`protocol.ts:838-860`).
+  - Mixed-bin risk is a generic "bin mixing dockage" line at sale (`lot-quality.ts:134-141`), not a cellar warning.
+  - Blight and frost are alert text, not cards with cause, severity, deadline and enabling tool.
+  - `potatoExcessNitrogenGradeFactor` (`crop-quality.ts:112-125`) has no UI; the N form gives no grade warning.
+  - The sample refusal keeps no lot selected: the sale wizard has no refusal state (`grain-sale-wizard.tsx:88-141`).
+  - No potato, blight, cure or storability terms in the glossary beyond `grade` and `sample-grade` (`glossary.ts:18-422`).
+  - `TurnContext.fields` is `readonly unknown[]` (`protocol.ts:1199`), so the desk guesses keys (`crop-desk.tsx:78-98`).
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

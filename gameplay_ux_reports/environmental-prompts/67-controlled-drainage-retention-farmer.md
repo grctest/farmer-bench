@@ -131,3 +131,20 @@ Legend: yes = dedicated player-facing surface; partial = reachable through a gen
 - Persisting a blocked-day counter and retaining season-level outlet history may need engine/state work before the season view can exist.
 - Asset service derates and repair pricing are engine authority.
 - Where the derived retention fraction is not published, the UI must not invent one from the coefficient.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
+- **Delivered since the report:** regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - The `drainageRetention` readout (`observe-views.ts:635-650`) is computed for every field and returned through `projectEnvironmentalDerived` (`observe-views.ts:786-826`), but no frontend or protocol type reads it; it surfaces only inside `get_field_microclimate`/`get_field_status` tool results (`observability.ts:2348-2360`).
+  - The field row publishes the effective coefficient but not the design coefficient, the retained share, days blocked or the trafficability gain, so the player sees one derived number with no inputs.
+  - `outletSetDay` is stamped only when the mode changes (`water-operations.ts:726-728`); blocking does not stamp a day, so "blocked 4 days" cannot be shown without engine work.
+  - A blocked outlet, a blown tile and a failed culvert all collapse into the same effective mm/day number; only the asset list separately hints at condition (`water-desk.tsx:1169-1209`).
+  - The work-window verdict is projected per field but never rendered in Guided Farm; the only work-window UI is the Manual weather card.
+  - There is no outlet verb in the Guided Farm action catalog; the player must know to open the tool index and pick `manage_water_ops`.
+  - No confirmation sentence shows the retention given up by opening, the estimated days to trafficability, or the next likely open day.
+  - Retention also nudges blowout probability (`tile-drainage.ts:492-496`), and nothing tells the player that holding water is not risk-free.
+  - No season view reconciles retained water against lost work days, so the central trade is invisible.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

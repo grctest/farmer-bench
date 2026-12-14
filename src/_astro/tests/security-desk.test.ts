@@ -295,3 +295,97 @@ describe('security desk incidents', () => {
     expect(text).toContain('overdue');
   });
 });
+
+describe('security desk flood incident board', () => {
+  test('attributes the flood, prices responses and lists yard assets', () => {
+    const text = render({
+      context: context({
+        machines: [
+          {
+            machineId: 'M-1',
+            name: 'Combine',
+            condition: 90,
+            resaleValueCents: 1_000_000,
+            floodSafe: true,
+            floodProtectedThroughDay: 44,
+            floodProtectedYearIndex: 0,
+          },
+          {
+            machineId: 'M-2',
+            name: 'Baler',
+            condition: 70,
+            resaleValueCents: 200_000,
+            lastFloodDamageEventId: 'EV-FLOOD',
+            lastFloodDamageYearIndex: 0,
+          },
+        ],
+        desks: {
+          incidents: [
+            {
+              id: 'INC-1',
+              kind: 'flood',
+              status: 'open',
+              openedDay: 40,
+              openedYearIndex: 0,
+              severity: 'high',
+              eventId: 'EV-FLOOD',
+              remainingActions: ['sandbag'],
+              remainingActionOptions: [
+                {
+                  id: 'sandbag',
+                  label: 'Sandbag critical openings',
+                  costCents: 2500,
+                },
+              ],
+              lateResponse: false,
+              deadlineDay: 42,
+              lossPerDayCents: 22_000,
+              responseScore: 0,
+            },
+          ],
+          floodProtected: { machines: 1, structures: 1 },
+          infrastructure: {
+            structures: [
+              {
+                id: 'ST-1',
+                condition: 80,
+                resaleValueCents: 500_000,
+                stormDamagePct: 20,
+                floodProtected: true,
+                coldStore: true,
+                floodProtectedThroughDay: 44,
+                floodProtectedYearIndex: 0,
+                cause: 'flood',
+              },
+            ],
+            assets: [],
+          },
+        },
+      }),
+      detail: undefined,
+      actions: [],
+      onOpenAction: () => undefined,
+    }).document.body.textContent;
+    expect(text).toContain('severity high');
+    expect(text).toContain('opened day 40');
+    expect(text).toContain('from EV-FLOOD');
+    expect(text).toContain('Sandbag critical openings');
+    expect(text).toContain('$25.00');
+    expect(text).toContain('flood-safe');
+    expect(text).toContain('protected through day 44');
+    expect(text).toContain('cold store');
+    expect(text).toContain('last flood damage');
+    expect(text).toContain('Not published');
+    expect(text).not.toContain('undefined');
+  });
+
+  test('teaches the quiet yard when no flood incident is open', () => {
+    const text = render({
+      context: context(),
+      detail: undefined,
+      actions: [],
+      onOpenAction: () => undefined,
+    }).document.body.textContent;
+    expect(text).toContain('No flood incident open');
+  });
+});

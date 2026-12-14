@@ -141,3 +141,20 @@ Legend: yes = the mode has a working surface for this; partial = raw data or a g
 - Notice id construction and uniqueness are engine-owned; the UI displays the ids it is given.
 - The absence of a severity field is an engine contract; the UI must not invent one.
 - The notice count is engine state; the UI displays it and never recomputes it from the visible slice.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-03-observability-operations-spatial.md`.
+- **Delivered since the report** (wave run, per the area plan): notices/domains/capacity/cash-flow/spatial projections, Farm Desk shell, Zone Board with quality, Work Orders desk with coverage receipt, Grid telemetry drawer, Day Clock/sleep dialog, Night desk, spatial evidence card.
+- **Still open:**
+  - `src/_astro/src/components/game/journal-panel.tsx:52-67` labels a tab "inbox", but it renders `InboxEntryView` tool results from `SessionDetail.inbox`, not engine notices; the two feeds share a word and nothing else.
+  - `src/_astro/src/components/game/journal-panel.tsx:297` slices inbox entries to 10 while the tab count (`64`) is the full list length, so the visible list silently undercounts; the server itself caps the list at 50 (`manager.ts:883`).
+  - `src/_astro/src/components/game/journal-panel.tsx:346-362` and `364-388` slice alerts and deadlines to 10 with the same silent truncation.
+  - No component reads `observation.notices`, `noticeCount`, `noticesDropped` or `actionableNotices`; `TurnContext` types `observation` as `unknown` (`protocol.ts:1194`) and has no notice field (`protocol.ts:1191-1216`).
+  - `notices`, `scheduled` and `ledger` are explicitly skipped when records are collected (`records.ts:15-27`), so the office and journal cannot reach notices through records either.
+  - The Farm Office "Needs attention" block lists at most six alerts (`office-dialog.tsx:375`, `611-628`), and alerts are not notices.
+  - There is no notice action chip, so an `enablingTool` on a notice can never be used from the UI.
+  - There is no unread or burst concept: the day recap's "new messages" is the change in inbox length (`feedback.ts:54-70`).
+  - `get_notices` is the only notice surface and it lives behind the tool index; its result is raw rows in the inbox.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

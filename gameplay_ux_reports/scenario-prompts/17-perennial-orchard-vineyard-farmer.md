@@ -136,3 +136,19 @@ Legend: yes = the mode has a working surface for this requirement; partial = a g
 - Block NAV, salvage accounting and field occupancy are engine authority.
 - Lien release is engine-owned.
 - Bearing ages can exceed the 365-day horizon; the UI must disclose that rather than imply a harvest.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): flower stand/lot detail; unified sale-gate banner across livestock/milk/flower/grain; herd-work slice; workspace tabs; ~75 code sentences.
+- **Still open:**
+  - `src/_astro/src/components/game/perennial-desk.tsx` has no tab structure matching Profile, Care, Yield, Sell, Exit and Season; sections are stacked and some are absent.
+  - No profile comparison table (apple 4, grape 3, peach 3, cherry 5 years to bearing) with cost, training factor and a "beyond this season" payback chip before establishment.
+  - `src/_astro/src/game/perennial-plan.ts` plans one block's reported fields, but has no pre-establishment plan that compares a candidate crop against the season horizon.
+  - The phenology strip lists bloom and harvest windows in calendar order, but there is no orchard calendar drawing prune and thin windows across the year boundary with today marked and the next open year named when one is missed.
+  - `FruitLot` carries id, product, quantity, unit, grade and value only (`perennial-plan.ts:33-40`); there is no lien, settled-price or passport panel.
+  - No exit preview component for salvage, field release, structure removal and the NAV that disappears.
+  - No season reconciliation separating establishment and care cost from sale and salvage, or cash from the two NAV bases.
+  - `src/_astro/src/game/action-catalog.ts` has no perennial verb, so every orchard action is a specialist tool by name in the tool index.
+  - `DeskViews` (`protocol.ts:923-965`) has no perennial slice, so the desk reconstructs blocks from `context.records` and `context.fields` (`perennial-desk.tsx:77-105`).
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

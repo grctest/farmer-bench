@@ -139,3 +139,20 @@ Legend: yes = the mode has a working surface for this; partial = raw data or a g
 - Which slices each level rewrites is engine contract; the count rewrite and the synthetic noisy alert are engine decisions to review there.
 - The raw observation and the settlement are engine outputs; the UI displays both and never recomputes them.
 - If a lens changes state or settlement, that is an engine fix, not a UI disclaimer.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-03-observability-operations-spatial.md`.
+- **Delivered since the report** (wave run, per the area plan): notices/domains/capacity/cash-flow/spatial projections, Farm Desk shell, Zone Board with quality, Work Orders desk with coverage receipt, Grid telemetry drawer, Day Clock/sleep dialog, Night desk, spatial evidence card.
+- **Still open:**
+  - `TurnContext` carries no fidelity field (`protocol.ts:1191-1218`), and `context.observation` is `unknown` (`protocol.ts:1194`), so the `observability` metadata the engine attaches (`observability.ts:196-204`) never reaches a component.
+  - `src/_astro/src/components/game/farm-summary.tsx:39` hardcodes "Standard · scored" - a badge that asserts a lens and a scoring status it cannot know, in a world with one realism ruleset.
+  - No component distinguishes a perturbed number: `market-depth.tsx`, `finance-desk.tsx` and the Hud render numbers identically regardless of lens.
+  - A delayed view silently omits today's postings, events and notices with no date line or note (`observability.ts:213-241`).
+  - A missing view silently drops fields, herds, lots and records with no notice that something is hidden rather than absent (`observability.ts:243-277`).
+  - The compare drawer has no data source: only the latest context is served (`manager.ts:619-621`), and no raw full snapshot is kept client-side.
+  - `src/_elysia/app/src/sessions/manager.ts:516-519` omits the `missing` level when creating the tool session while still recording it in the manifest (`1108-1118`) - the selected lens may not be the applied lens; this needs verification.
+  - Scenario runs refuse the `missing` level (`scenario-library.ts:663-666`), so a student cannot meet every lens through a scenario.
+  - The AI job view shows logs and a timeline only (`AIScreen.tsx:806-838`); no settlement hash, rewritten slice or delayed/removed count is recorded.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

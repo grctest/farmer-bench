@@ -136,3 +136,20 @@ Legend: yes = fully served today; partial = some of it is visible or doable, but
 - Split readiness derived from colony state is engine behavior.
 - State invariants that reject duplicate colony ids are engine checks.
 - Any value the engine does not publish shows an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-16-testing-probes.md`.
+- **Delivered since the report:** proof receipt; envelope witness; call-id replay/conflict ledger; integrity "Try it" drawer with findings; provenance seal; honesty formatters. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - The split gate is invisible: `get_apiary_status` publishes `splitReady` and `splitBlockers` (`foundation.ts:841-842`), but no `_astro` component reads the apiary observation; the Animals desk shows colony records only.
+  - The recovery date is never shown: `lastSplitTick` lives on the apiary entry (`apiary-gates.ts` augmentation at `bees.ts:266-346`), and the entry itself has no id, so it produces no record for the desk to read.
+  - The id ledger is absent: `apiaryColonyHighWater` is a number in `extendedSystems` (`apiary-gates.ts:37-46`), so `collectEntityRecords` never turns it into an entity (`records.ts:178-232`).
+  - A winter loss is invisible until it is a dead-colony alert: `apiaryAlerts` reports "no live population" and low health (`bees.ts:854-960`), but there is no after-winter recap of lost ids and survivors.
+  - The split dialog is missing: the only path is `tool:manage_bees` in the Animals desk, with a schema form for action, colony id and inventory lot.
+  - Pollination value is not tied to real colonies in the UI: the contract preview lists hives required, duration and pay (`neighbours-desk.tsx:648-676`), but no card shows colonies present or the pollination factor.
+  - Honey lots do not name their colony: `storage-desk.tsx` shows product, quantity, moisture and grade only.
+  - The Animals desk's colony record is truncated at 14 fields (`records.ts:149-170`), so population, health, honey, mites and queen status compete for the visible slots.
+  - The glossary has no "split", "high-water mark", "colony" or "requeening" entry (`glossary.ts` ends at Digestate, `:423-433`).
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

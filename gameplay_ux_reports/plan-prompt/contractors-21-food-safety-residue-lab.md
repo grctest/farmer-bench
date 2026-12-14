@@ -133,3 +133,19 @@ Legend: yes = a dedicated surface exists today; partial = reachable through a ge
 - Drug pharmacology, withdrawal-period math, residue detection and lot lineage are engine-owned; the UX presents their state and gates.
 - The full veterinary treatment model is the vet's surface; this prompt only reads its records.
 - Detailed food-safety regulation beyond the modelled gates is compliance content, not a frontend change.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-10-people-and-contractors.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: crew readiness + worker cards, counterparty standing, contractor shelf/peak marker, consult reply card, delegation board.
+- **Still open** (this report's own Gaps):
+  - No residue lab panel in the dashboard: `run_residue_test` is a specialist tool form, and the required/not-required state, fee and fine are never shown together before the test. - still open
+  - No shared sale gate badge. Each outlet enforces the gate in the engine (`sharedOutletLotBlock` `food-safety.ts:955`, `finishedGoodSaleBlock` `:420`), but the UI only shows a generic held outcome after the attempt (`outcome-banner.tsx:24-30`, `language.ts:25-26`). - still open
+  - The milk tank card shows temperature, dump share and withdrawal text, but no big Sellable / Discard / Blocked / Hold status word and no discard-hours bar (`dairy-desk.tsx:130-160`, `dairy-plan.ts:43-67`). - still open
+  - Traceability is two lines in a lot detail at most (`lot-quality.ts:188-193`); there is no animal -> treatment -> lot -> sale chain with a tick or gap per link. - still open
+  - The apiary residue block is not surfaced at all: the engine exposes it (`observe-views.ts:1287`, `food-safety.ts:986-1030`) and has a recovery tool (`food-safety-residue-lab.ts:308`), but the Animals/Neighbours desks show nothing. - still open
+  - Treating an animal shows a generic preview; the dated withdrawal and discard windows are not previewed before the decision (`hints.ts:22-23`). - still open
+  - Positive-screen and fine events are only journal/inbox text; there is no result card with a disposal action. - still open
+  - `glossary.ts:141-154` explains PHI and withdrawal, but there is no residue-test, traceability or milk-discard term, and no suggestion or hint nudges a test before sale. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

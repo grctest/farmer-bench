@@ -129,3 +129,16 @@ Legend: yes = fully supported for that mode; partial = some support with a named
 
 - Chore intervals and effects, litter and brooder state, egg value, care stamps, neglect penalties, predation risk and Night passes are engine-owned; the UI displays their results.
 - The walk stamp feeds `guardianWalkReduction` only for herds the dog is assigned to (`src/farmbench/engine/species-husbandry.ts:590-625`); the UI must not claim a risk drop for the dog's own herd until the engine applies one.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): welfare breakdown; unified sale-gate banner across livestock/milk/flower/grain; herd-work slice; workspace tabs; ~75 code sentences.
+- **Still open:**
+  - `speciesChoreView` is computed in the observation tail (`src/farmbench/engine/observe-views.ts:5167-5170`) but is never spread into the returned observation, so even the due list is unavailable to the client; only the alert feed carries fragments.
+  - No frontend module reads `poultryBatches`, `predationRiskBand`, `predationProtectionPct` or `predationRecoverySteps`, all of which are already in `HerdObservation` (`src/farmbench/engine/observe.ts:1289-1291,1343-1344`).
+  - `speciesDetail` (litter, brooder, stamps, egg dozens) is part of herd state but not of `HerdObservation` or `HerdDetailView` (`src/farmbench/engine/observe.ts:1254-1382`), so the panels have no data to read.
+  - The Animals tab's tool filter excludes `perform_species_chore`, `register_species_detail`, `get_species_status` and `manage_predation`; they exist only in the all-tools dialog (`src/_astro/src/components/game/office-dialog.tsx:74-78`). - likely addressed - verify
+  - A chore result returns only `costCents` and, for eggs, `eggLotId`; the advertised effect (`litter 62 -> 90`, `+2 health`) is not in the result, so the post-commit card cannot show it without re-reading state. - likely addressed - verify
+  - No panel separates the dog walk from registered predation controls, and no row labels a record-only chore. - likely addressed - verify
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

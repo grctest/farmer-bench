@@ -11,9 +11,13 @@ function render(
   defaultTab: Tab,
   alerts: readonly unknown[] = [],
   memory?: MemoryDeskView,
+  options: {
+    readonly information?: Record<string, unknown>;
+    readonly session?: Record<string, unknown>;
+  } = {},
 ): string {
   const context = {
-    session: { day: 3 },
+    session: { day: 3, phase: 'morning', cashCents: 1000, ...options.session },
     records: [
       {
         kind: 'sensor',
@@ -50,6 +54,7 @@ function render(
         ],
         pendingAdvice: [],
         enablingTool: 'get_advice',
+        ...options.information,
       },
       marketReport: {},
       ...(memory === undefined ? {} : { memory }),
@@ -107,6 +112,86 @@ describe('info desk workbench', () => {
     expect(text).not.toContain('undefined');
   });
 
+  test('town board ranks by the published band and names its speakers', () => {
+    const text = render('inbox', [], undefined, {
+      session: { phase: 'morning', cashCents: 1000 },
+      information: {
+        rumours: [
+          {
+            id: 'R-low',
+            tag: 'price',
+            sourceTag: 'neighbour_coffee',
+            reliability: 0.4,
+            claimAgeDays: 2,
+            stale: false,
+            trackRecord: 'not-recorded',
+          },
+          {
+            id: 'R-high',
+            tag: 'local_yield',
+            sourceTag: 'grain_buyer',
+            reliability: 0.8,
+            claimAgeDays: 1,
+            stale: false,
+            trackRecord: 'not-recorded',
+          },
+        ],
+        knowledgeFlags: [
+          {
+            flagId: 'grain_rescue',
+            reduction: 0.25,
+            appliesTo: 'advice-fidelity',
+          },
+        ],
+        eventOffers: [
+          {
+            eventId: 'harvest_fair',
+            phase: 'evening',
+            ownerHours: 2,
+            feeCents: 5000,
+            flagId: 'cdl_renewal',
+          },
+        ],
+      },
+    });
+    expect(text).toContain('Most reliable first');
+    expect(text).toContain('not a measured hit rate');
+    expect(text.indexOf('usually right')).toBeLessThan(
+      text.indexOf('often wrong'),
+    );
+    expect(text).toContain('Speakers');
+    expect(text).toContain('Grain Buyer');
+    expect(text).toContain('Neighbour Coffee');
+    expect(text).not.toContain('one voice today');
+    expect(text).toContain('What you already know: 1 flag - Grain Rescue.');
+    expect(text).toContain(
+      'cannot attend: needs the evening phase - this session is in morning',
+    );
+    expect(text).toContain('Owner hours left are not published');
+    expect(text).toContain('hit rate not published');
+    expect(text).not.toContain('undefined');
+  });
+
+  test('town board says when the whole board is one voice', () => {
+    const text = render('inbox', [], undefined, {
+      information: {
+        rumours: [
+          {
+            id: 'R-1',
+            tag: 'price',
+            sourceTag: 'neighbour_coffee',
+            reliability: 0.6,
+            trackRecord: 'not-recorded',
+          },
+        ],
+      },
+    });
+    expect(text).toContain('one voice today');
+    expect(text).toContain(
+      'independent agreement between speakers cannot be shown',
+    );
+  });
+
   test('sources tab keeps the sensor and subscription shelves', () => {
     const text = render('sources');
     expect(text).toContain('My sensors');
@@ -160,6 +245,8 @@ describe('info desk workbench', () => {
     expect(text).toContain('3 oldest entries were dropped');
     expect(text).toContain('Scratchpad');
     expect(text).toContain('spray field 2');
+    expect(text).toContain('Save receipt');
+    expect(text).toContain('does not report which entries persisted');
     expect(text).not.toContain('undefined');
   });
 

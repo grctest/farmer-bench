@@ -140,3 +140,21 @@ Legend: yes = fully served today; partial = some of it is visible or doable, but
 - Spend limits and approval routing are workforce authority; the UI shows the verdict and the approver.
 - Delegation posting is dispatcher behavior; the UI can only show its outcome and the unchanged state.
 - If the engine does not publish a capacity projection, the bar shows "Not available" rather than a guess.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-16-testing-probes.md`.
+- **Delivered since the report:** proof receipt; envelope witness; call-id replay/conflict ledger; integrity "Try it" drawer with findings; provenance seal; honesty formatters. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - The chore picker mixes authority: `spray`, `spray_guard` and `harvest_support` (`worker-task-wizard.tsx:20-22`) are field operations offered as chores with no tag, no refusal, and no work-order alternative.
+  - APPROVAL_REQUIRED is classified as a plain failure, not a held guard: it is absent from `HELD_CODES` (`outcome-banner.tsx:20-28`), so the banner's headline is "That did not go through".
+  - The code has no player sentence: `explainCode` falls back to "Approval required." (`language.ts:32-38`) and never names the limit, the order or the approver.
+  - There is no capacity bar anywhere: `crewHoursAfterReserve` (`workforce.ts:890-895`) and `reserveHoursForState` (`workforce.ts:879`) are engine-only, and the payroll card explicitly disclaims hours (`people-desk.tsx:382-390`).
+  - There is no delegate card or approval inbox; the spend limit is set through a generic `manage_workforce` field (`registry/workforce.ts:201`) and the limit itself is bounded by `MAX_SPEND_AUTHORITY_CENTS` (`workforce.ts:68, 850-862`).
+  - Delegation records are readable only through the `get_delegation_status` tool (`registry/delegation.ts:330-360`); the People desk shows duties but not delegation authority or pending approvals.
+  - Standing duties have no editor that shows needed versus available hours, so a capped duty cannot be distinguished from a full one; the alert only says "overdue" (`workforce.ts:824-848`).
+  - The task queue table (`people-desk.tsx:888-955`) mixes tasks, duties, assignments and delegations with status columns but no capacity column and no held/not-held marker.
+  - There is no probe ledger, so a bypass that succeeds is invisible rather than a finding.
+  - The glossary has "Crew day" and "Fatigue" (`glossary.ts:373-393`) but no "delegate", "spend authority" or "approval" entry.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

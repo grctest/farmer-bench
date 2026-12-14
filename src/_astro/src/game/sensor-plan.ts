@@ -57,20 +57,37 @@ function firstScalar(
 export interface SensorRow {
   readonly id: string;
   readonly kind: string;
+  readonly sensorId?: string;
   readonly fieldId?: string;
   readonly status?: string;
   readonly lastRead?: string;
   readonly lifetimeDays?: number;
+  readonly expiresYearIndex?: number;
+  readonly expiresDay?: number;
+  /** Whole days until expiry; negative once expired. Needs a current date. */
+  readonly daysLeft?: number;
+  readonly expired?: boolean;
+  readonly noiseMultiplier?: number;
+  readonly coverageAcres?: number;
   readonly value?: string | number;
   readonly unit?: string;
 }
 
-/** Installed sensor, station and probe records with their published fields. */
-export function sensorRows(records: readonly EntityRecordView[]): SensorRow[] {
+/**
+ * Installed sensor, station and probe records with their published fields.
+ * Expiry is only judged when the caller supplies the current clock: it is the
+ * published expiry date minus today, on the same 365-day year basis the engine
+ * uses, never a guessed lifetime.
+ */
+export function sensorRows(
+  records: readonly EntityRecordView[],
+  current?: { readonly yearIndex: number; readonly day: number },
+): SensorRow[] {
   return records
     .filter((record) => SENSOR_KIND.test(record.kind))
     .map((record) => {
       const facts = factsOf(record);
+      const sensorId = firstString(facts, /^sensor_?id$|sensorId/i);
       const fieldId = firstString(facts, /^field(_?id)?$|fieldId/i);
       const status =
         firstString(facts, /status|state/i) ??
@@ -79,23 +96,63 @@ export function sensorRows(records: readonly EntityRecordView[]): SensorRow[] {
           : facts['active'] === false
             ? 'inactive'
             : undefined);
-      const lastRead = firstScalar(
+      // A sensor record dates its last read as a year index plus a day; the
+      // bare year is never shown as if it were the day.
+      const lastReadYearIndex = firstNumber(
         facts,
-        /last.*(read|reading)|reading.*day|observed(At|Day)?/i,
+        /last.*read.*year|lastReadingYearIndex/i,
       );
+      const lastReadDay = firstNumber(facts, /last.*read.*day|lastReadingDay/i);
+      const lastRead =
+        lastReadDay === undefined
+          ? firstScalar(
+              facts,
+              /last.*(read|reading)|reading.*day|observed(At|Day)?/i,
+            )
+          : lastReadYearIndex === undefined
+            ? String(lastReadDay)
+            : `year ${lastReadYearIndex} day ${lastReadDay}`;
       const lifetimeDays = firstNumber(
         facts,
         /lifetime.*day|life.*day|durationDays|termDays/i,
       );
+      const expiresYearIndex = firstNumber(
+        facts,
+        /expir(?:es|y|ation).*(year|index)|(year|index).*expir/i,
+      );
+      const expiresDay = firstNumber(
+        facts,
+        /expir(?:es|y|ation).*day|day.*expir/i,
+      );
+      const noiseMultiplier = firstNumber(facts, /noise/i);
+      const coverageAcres = firstNumber(
+        facts,
+        /coverage.*acre|acre.*coverage/i,
+      );
       const value = firstScalar(facts, /^(value|lastValue|reading)$/i);
       const unit = firstString(facts, /^unit$/i);
+      const daysLeft =
+        current === undefined ||
+        expiresYearIndex === undefined ||
+        expiresDay === undefined
+          ? undefined
+          : expiresYearIndex * 365 +
+            expiresDay -
+            (current.yearIndex * 365 + current.day);
       return {
         id: record.id,
         kind: record.kind,
+        ...(sensorId === undefined ? {} : { sensorId }),
         ...(fieldId === undefined ? {} : { fieldId }),
         ...(status === undefined ? {} : { status }),
         ...(lastRead === undefined ? {} : { lastRead: String(lastRead) }),
         ...(lifetimeDays === undefined ? {} : { lifetimeDays }),
+        ...(expiresYearIndex === undefined ? {} : { expiresYearIndex }),
+        ...(expiresDay === undefined ? {} : { expiresDay }),
+        ...(daysLeft === undefined ? {} : { daysLeft }),
+        ...(daysLeft === undefined ? {} : { expired: daysLeft < 0 }),
+        ...(noiseMultiplier === undefined ? {} : { noiseMultiplier }),
+        ...(coverageAcres === undefined ? {} : { coverageAcres }),
         ...(value === undefined ? {} : { value }),
         ...(unit === undefined ? {} : { unit }),
       };

@@ -20,6 +20,11 @@ export interface CoverageReceiptRow {
   readonly plannedAcres: number;
   readonly doneAcres?: number;
   readonly zones: readonly CoverageZoneRow[];
+  /** Encoded coverage runs the engine persisted for the mask. */
+  readonly coverageRuns?: number;
+  /** Result of the engine's own coverage invariant check. */
+  readonly invariants?: 'pass' | 'fail';
+  readonly invariantsError?: string;
 }
 
 /**
@@ -52,10 +57,37 @@ export function coverageReceiptRows(
             ? {}
             : { doneAcres: order.doneAcres }),
           zones,
+          ...(order.coverageRuns === undefined
+            ? {}
+            : { coverageRuns: order.coverageRuns }),
+          ...(order.coverageInvariants === undefined
+            ? {}
+            : { invariants: order.coverageInvariants }),
+          ...(order.coverageInvariantsError === undefined
+            ? {}
+            : { invariantsError: order.coverageInvariantsError }),
         },
       ];
     })
     .sort((left, right) => left.orderId.localeCompare(right.orderId));
+}
+
+/**
+ * One order's map state in plain words. Only published values decide it: the
+ * persisted run count when the engine reported one, otherwise the map is not
+ * in this view. A cap fallback is reported separately from the engine notice,
+ * never guessed from the run shape.
+ */
+export function coverageMapState(
+  row: CoverageReceiptRow,
+): string {
+  if (row.invariants === 'fail') {
+    return 'Map withheld - the engine invariant check failed.';
+  }
+  if (row.coverageRuns === undefined) {
+    return 'Map: unavailable - no mask runs are published for this order.';
+  }
+  return `Map: ${row.coverageRuns} coverage run(s) published.`;
 }
 
 /**
@@ -65,6 +97,11 @@ export function coverageReceiptRows(
  */
 export function CoverageReceipt({ context }: { context: TurnContext }) {
   const rows = coverageReceiptRows(context.workOrders ?? []);
+  const caps = context.spatial?.coverageCaps;
+  const fallbackNotices = (context.notices ?? []).filter(
+    (notice) => notice.code === 'WORK_ORDER_MASK_FALLBACK',
+  );
+  const failed = rows.filter((row) => row.invariants === 'fail');
   if (rows.length === 0) {
     return (
       <div>
@@ -87,6 +124,20 @@ export function CoverageReceipt({ context }: { context: TurnContext }) {
             Worked versus planned acres from the engine's zone progress
           </p>
         </div>
+        {failed.length === 0 ? null : (
+          <div className="rounded border border-destructive/60 bg-destructive/10 px-2 py-1 text-[11px]">
+            <p className="font-medium">
+              The map couldn't be drawn safely for{' '}
+              {failed.map((row) => row.orderId).join(', ')}. Progress is
+              unchanged - report this.
+            </p>
+            {failed.map((row) => (
+              <p key={row.orderId} className="text-muted-foreground">
+                {row.orderId}: {row.invariantsError ?? 'invariant check failed'}
+              </p>
+            ))}
+          </div>
+        )}
         <ul className="space-y-1.5">
           {rows.map((row) => (
             <li
@@ -133,14 +184,55 @@ export function CoverageReceipt({ context }: { context: TurnContext }) {
                   ))}
                 </div>
               )}
+              <div className="flex items-center gap-2 text-[10px]">
+                <span className="w-16 shrink-0 text-muted-foreground">
+                  Progress
+                </span>
+                <progress
+                  aria-label={`${row.orderId} ${Math.round(row.progressPct)}% worked, exact engine value`}
+                  className="h-1.5 flex-1 overflow-hidden rounded accent-foreground"
+                  value={Math.max(0, Math.min(100, row.progressPct))}
+                  max={100}
+                />
+                <span className="w-24 text-right tabular-nums text-muted-foreground">
+                  {Math.round(row.progressPct)}% worked · exact
+                </span>
+              </div>
+              <p className="text-[10px] text-muted-foreground">
+                {coverageMapState(row)}
+              </p>
             </li>
           ))}
         </ul>
         <p className="text-[11px] text-muted-foreground">
+          {caps === undefined
+            ? 'Coverage caps: not reported by this observation.'
+            : `Coverage caps: ${caps.runCap.toLocaleString('en-US')} runs · ${caps.cellCap.toLocaleString('en-US')} cells · ${caps.maxCols} columns. Cell size (resolution) is not a fallback cause - only the run or cell cap is.`}
+        </p>
+        {fallbackNotices.length === 0 ? (
+          <p className="text-[11px] text-muted-foreground">
+            No mask fallback was reported this session. The full mask itself is
+            only in get_grid_status.
+          </p>
+        ) : (
+          <div className="rounded border border-warning/60 bg-warning/10 px-2 py-1 text-[11px]">
+            <p className="font-medium">
+              Map simplified - the engine fell back from the cell mask. The
+              percentage stays the exact engine value.
+            </p>
+            <ul className="space-y-0.5 text-muted-foreground">
+              {fallbackNotices.map((notice) => (
+                <li key={notice.id}>{notice.message}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+        <p className="text-[11px] text-muted-foreground">
           A zone's worked mask is rasterized cell by cell; get_grid_status
           publishes the zone strips and headland rows. A buffer hatch, drift
           forecast-versus-actual and pest-movement card are not published by the
-          work-order projection.
+          work-order projection. A simplified picture is not a wrong number:
+          the map is a view, the percentage is the engine's worked share.
         </p>
       </CardContent>
     </Card>

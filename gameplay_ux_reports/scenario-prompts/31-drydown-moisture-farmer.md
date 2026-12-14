@@ -139,3 +139,20 @@ Legend: yes = reachable and complete for the requirement; partial = reachable bu
 - Dryer capacity, fuel use and safe-storage thresholds are engine authority.
 - Elevator shrink and drying charges are engine and catalog truth.
 - Aeration humidity resolution and dryer target controls depend on engine support; unsupported fields must not be offered in the UI.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): unified sale-gate banner across livestock/milk/flower/grain; workspace tabs; ~75 code sentences.
+- **Still open:**
+  - There is no Grain desk: `office-dialog.tsx:192-215` registers Storage but the prompt's Field, Lots, Dryer, Aeration, Risk and Sell story has no single place; dryer and aeration work is scattered across Storage, Market and the generic action form.
+  - `storage-desk.tsx:152-250` flags wet, hot, heating and hold conditions but never shows equilibrium moisture, the outside humidity it used, fan cost or a safe-to-aerate verdict, even though the engine publishes the equilibrium (`observability.ts:244-302`).
+  - The dryer is a single generic action (`action-catalog.ts:582-588`) with no preview of capacity, accepted bushels, overflow, fuel, cost, heat damage or grade change; the engine owns all of those (`storage.ts:556-600`).
+  - `storage-desk.tsx:82-141` has no lot-level "safe storage target" number; storability and the holding window exist in `StorageLotView` (`protocol.ts:850-870`) but are not stated as "safe until X% moisture".
+  - No field moisture card: `crop-plan.ts:287-350` is a harvest-readiness list, not dry-down with days-to-target and shatter risk.
+  - There is no risk panel meeting the prompt's list; mycotoxin, heating and the wet clock are flags inside a details drawer, and bin prep/mixing have no state.
+  - Sale previews are estimate-only (`haul-plan.ts:31-74`, `sale-estimate.ts:13-50`); there is no outlet comparison on moisture rejection, shrink, drying, grade, mycotoxin, lien and delivery.
+  - No Night shrink line and no "dryer target is fixed by the engine" copy; the form accepts a target moisture the engine may not honour. - likely addressed - verify
+  - `season-recap.tsx:100-115` cannot answer "did dry handling pay" because fuel, shrink, dockage and spoilage are not separated.
+  - `glossary.ts:85-119` defines moisture, test weight, shrink and dockage, but not equilibrium, aeration or mycotoxin as the prompt wants.
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

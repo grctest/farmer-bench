@@ -138,3 +138,20 @@ Legend: yes = the requirement is directly supported; partial = the data or a fra
 - Storage profiles and structure costs are catalog truth.
 - Market pricing, grade discounts and freight are engine and catalog truth.
 - Root lots must not be routed through grain drying or bin preparation.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): unified sale-gate banner across livestock/milk/flower/grain; herd-work slice; workspace tabs; ~75 code sentences.
+- **Still open:**
+  - `farm-board.tsx` has no Root Crop card and the map shows no storage tile, so a root enterprise has no home on the farmstead.
+  - `office-dialog.tsx` has no Root desk; Storage is a generic record browser and Crop is a crop-enterprise browser.
+  - `action-catalog.ts` has no root verbs: `build_root_storage`, `store_root_crop`, `configure_root_store` and `hold_produce` are specialist tools by name.
+  - `storage-desk.tsx` shows grain-shaped lot fields only. `StorageLotView` (`protocol.ts:838-858`) omits `tarePct`, `sugarContentPct`, `clampCondition`, `clampHoldDays`, storage days and grade-at-harvest, so the sugar-beet quality the engine persists (`storage-state.ts:204-267`) is invisible.
+  - The root curing advice exists (`lot-quality.ts:708-755`) but only appears after selecting a lot in the record list (`storage-desk.tsx:521`); there is no always-visible root card and no bin-prep explainer.
+  - No storage condition card stating clamp condition and frost protection are properties of the structure, not typed settings; `configure_root_store` reads cellar readings from the agent.
+  - No grade trend and no shrink-to-date line with a rate and cause; the Night pass posts losses but the desk shows only a cumulative `storageLossPct`.
+  - No sale ticket view that puts grade at harvest and grade now before the price, and no lien or withdrawal chip beside the root quote.
+  - `suggestions.ts:97-341` cannot nudge "Lot P-3 has lost 4% and a grade - sell or move it".
+  - No season reconciliation of storage capital, shrink, freight and sale proceeds.
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

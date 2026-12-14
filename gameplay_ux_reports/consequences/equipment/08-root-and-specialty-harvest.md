@@ -135,3 +135,22 @@ Legend: yes = the dashboard does this today; partial = some of it exists; no = n
 - Bruise, cure, blight, frost, holding-window, flower decay and demand caps are engine models (`crop-completion-harvest.ts:980-1215`, `flower-quality.ts:55-240`); the UI displays them.
 - Scope compatibility, sugar-beet grade bands, cooler gates and florist settlement are engine/catalog truth (`machinery-configure.ts:202-216`, `diversification.ts:600-605`).
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-01-consequence-chains.md`.
+- **Delivered since the report** (wave run, per the area plan): work-window strip with wrap-around, alert ranking/dedupe/critical floor, HUD deadline pin, herd care-due card.
+- **Still open:**
+  - No specialist tile: the three machines are rows in one fleet list (`equipment-desk.tsx:233-274`); scope, depth setting and lead time are never summarised together.
+  - The scope check happens only when `configure_machine` is invoked (`machinery-configure.ts:202-216`); the planner never warns "this cutter is bound to a corn field" before dispatch.
+  - No lifting planner: the Field desk shows moisture, pests and trafficability (`field-desk.tsx:159-229`) but not stones, depth, speed, bruise risk or holding days.
+  - No bruise-risk readout anywhere: the engine applies root damage at harvest (`crop-completion-harvest.ts:1133-1215`) but the UI cannot show it before or after.
+  - The holding window appears only once a lot is in storage (`lot-quality.ts:424-434`); a just-lifted lot in a clamp has no card, no frost forecast and no clamp status.
+  - No flower cut planner: the grade window, bunch size, expected grade and cooler space have no screen; the demand cap is visible only later on the Finance desk (`finance-desk.tsx:757-759`).
+  - No cooler card: temperature and RH are generic lot rows (`lot-quality.ts:411-420`), capacity is a structure gauge (`storage-desk.tsx:340-344`), and the flower band is static guidance (`lot-quality.ts:802-811`), not a live verdict.
+  - Cure, cull and clamp protection are All-tools only (`storage.ts:2793-3100`); there is no guided "cure -> sort -> sell" flow.
+  - Long parts leads are not shown against the remaining window: the parts table and repair quote exist (`equipment-desk.tsx:1041-1143`), but no window countdown is joined to them.
+  - No year-boundary card for cull history or cooler state.
+  - The harvest action is one generic form with no preview of expected cwt or bunches, bruise risk, holding days or fuel.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

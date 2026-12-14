@@ -142,3 +142,23 @@ Legend: yes = the flow exists and is legible end to end; partial = a generic or 
 - Natural HPAI draws and control-zone enforcement are engine rules surfaced as events with indemnity and a blocked-sale state.
 - Egg and spent-hen prices and outlet grading rules are catalog/engine truth.
 - Predation modelling and pasture state come from the environmental systems.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-05-livestock-and-wildlife.md`):
+  - complete herd projection
+  - species module registry
+  - species verbs
+  - shop species cards
+  - herd standstill/withdrawal
+- **Still open** (this report's own Gaps):
+  - The Herd page reads only `herdSections` (`herd-plan.ts:128-235`) plus a few direct keys, so `poultryBatches`, `eggLay`, `flock.photoperiodHours/daysToMolt`, `standstill` and `mineral.copperBand` from `HerdObservation` (`observe.ts:1254-1355`) and `herdDecisionProjection` (`observe-alerts.ts:3681-3700`) never reach a screen. - _likely addressed - verify_ (wave: "complete herd projection")
+  - `HerdDetailView` (`observe.ts:1367-1382`) publishes a subset but still drops `eggLay`, `flock`, `standstill`, `mineral`, `nutrition` and `withdrawalClocks`, so the desk cannot name the treatment behind a block. - _likely addressed - verify_ (wave: "complete herd projection")
+  - No Eggs or Lifecycle tab: `HERD_TABS` (`animals-desk.tsx:517-548`) keeps Breeding instead; collecting is a generic quick action (`animals-desk.tsx:1101-1127`) and each herd card shows at most three actions (`animals-desk.tsx:802-805`). - _likely addressed - verify_ (wave: "species module registry")
+  - The shop's Animals tab is a single button (`shop-dialog.tsx:114-123`); there are no species cards, per-head prices or housing comparisons. - _likely addressed - verify_ (wave: "shop species cards")
+  - Bedding surfaces only as an alert word after the fact (`farm-board.tsx:105`; `suggestions.ts:238-248`); no days-since chip, threshold or refresh preview even though `husbandry-bedding` exists (`action-catalog.ts:383-392`). - still open
+  - Layer lifecycle actions are flat quick-action buttons with tool-shaped inputs (`eggs`, `batch_id`) and no batch timeline (`action-catalog.ts:663-724`). - still open
+  - No HPAI/control-zone card: `standstill` is unread, and disease alerts live only in the journal Alerts tab (`journal-panel.tsx:55-60`). - _likely addressed - verify_ (wave: "complete herd projection")
+  - AI animal visibility stops at a domain group of tool names with error counts (`decision-trace.ts:25-41`); there is no flock view, reasoning summary or state delta. - still open
+- **Verification:** 2026-12-13 wave audit; spot-checked in source: `speciesModule`/`herdTabsFor` now give poultry Eggs+Lifecycle tabs (`herd-plan.ts:1045-1157`) and `eggLayReadout`/`flockReadout`/`withdrawalClocks` are rendered in `animals-desk.tsx:878-901,1818`; the shop Animals tab is now species cards with per-head price and a bees redirect (`shop-dialog.tsx:124-200`); `HerdDetailView` now includes `eggLay`, `flock`, `standstill`, `mineral`, `nutrition`, `withdrawalClocks` (`observe.ts:1646-1672`).

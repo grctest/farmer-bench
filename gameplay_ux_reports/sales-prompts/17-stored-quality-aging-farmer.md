@@ -132,3 +132,20 @@ Primary flow: Storage card -> bin card (values, risk) -> bin detail (trend, proj
 - Drying recovery of grade and its cost.
 - Bin capacity, aeration and temperature models.
 - The elevator pricing path that must consume the regraded value.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: in-progress.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`.
+- **Delivered since the report:** market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - Storage is a passport, not a dashboard: `storageLotPassport` returns a flat row list and flags (`lot-quality.ts:346-452`) with no trend, projection or value estimate.
+  - `storability`, `holdingTempC`, `holdingRhPct` and `storageLossPct` are projected only for root lots (`observe-views-slices.ts:180-190`), so a grain bin card cannot show the same quality story as a potato clamp.
+  - No history: the observation is a snapshot, and `StorageDesk` keeps none between turns, so a decline can only be inferred by the player writing numbers down.
+  - The nightly aging is invisible. `describeFarmDelta` (`feedback.ts:76-114`) has no quality fields, and the day recap (`day-recap-dialog.tsx:25-47`) therefore cannot say "Bin 2: moisture +0.2%, grade held, value -$40".
+  - There is no "quality slipping" suggestion: `buildSuggestions` watches holding-window and heating flags only (`suggestions.ts:195-220`), not a downward trend.
+  - The sell-or-hold card is about futures carry, not the bin: it never includes quality loss or storage cost, so the student's patience decision is taught by the wrong panel (`market-desk.tsx:337-432`).
+  - Drying is an action with an estimate, not a recovery card: there is no target-moisture chart, no expected grade recovery and no break-even line against holding.
+  - A heating bin raises a text flag, not an emergency card with `aerate`, `dry` and `sell now` side by side and their costs (`storage-desk.tsx:191-204`).
+  - The settlement ticket shows the grade applied only as a details row; the difference from the harvest grade is not called out.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

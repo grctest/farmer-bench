@@ -132,3 +132,19 @@ Legend: yes = a dedicated surface exists today; partial = reachable through a ge
 - Milk production, tank temperature and mastitis come from the dairy system.
 - Generator and grid behaviour come from the power system.
 - Labour-hour valuation is the worker system's truth.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-09-automation-infrastructure-energy.md`):
+  - nightly log
+- **Still open** (this report's own Gaps):
+  - The herd milking state is invisible: `missedMilkings` and `lastMilkDay` live on the herd (`herd-state.ts:250`, `:274`) and `parlourCrew` publishes due/done/missed (`observe-views.ts:4687-4709`), yet no chip, badge or row renders either. - still open
+  - The honesty note is written but unread: `milkingEffect` (`operations.ts:806-811`) and the engine's "creates no milk lot" message (`automation-effects.ts:331-336`) never reach a player. - still open
+  - The robot has no card: automation appears as a list row and a generic drawer (`equipment-desk.tsx:1334-1438`), with no condition bar, 10% marker, 6 kW chip, bound herd or last run. - still open
+  - There is no payback panel and no labour comparison; the purchase is a generic form with a generic dry-run (`action-dialog.tsx:133-200`). - still open
+  - No automation verb exists in `action-catalog.ts`, so Guided Farm reaches the milker only through More tools. - still open
+  - The nightly outcome is unread (`automation.ts:131-180`), and there is no "did not run: no power" line or link to manual milking. - still open
+  - The power card ignores the authoritative grid fields (`observe-views.ts:2297-2306`) and the automation load/backup seam (`observe-views.ts:1665-1667`). - still open
+  - No autonomy label distinguishes a model-bound or model-serviced milker from a player's. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

@@ -405,4 +405,17 @@ describe('ticket explanations', () => {
     expect(explainTicketLine('netCents')).toContain('posts to cash');
     expect(explainTicketLine('mysteryField')).toBeUndefined();
   });
+
+  test('names the settlement path a seed ticket took', async () => {
+    const { settlementPathLabel } = await import(
+      '../src/game/settlement-preview.ts'
+    );
+    expect(settlementPathLabel('settle_specialty_contract')).toBe(
+      'Specialty path',
+    );
+    expect(settlementPathLabel('settle_florist_demand')).toBe(
+      'Florist channel',
+    );
+    expect(settlementPathLabel('sell_spot')).toBeUndefined();
+  });
 });

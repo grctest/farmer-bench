@@ -130,3 +130,20 @@ Legend: yes = the surface exists and is named; partial = the capability exists o
 - Exact programme terms, premium ceilings, tolerance percentages, isolation distance, cleanout hours and failed-lot pricing come from the engine and catalog; the UI renders published values.
 - Persisted document-filing state and multi-year programme contracts depend on the core contract model.
 - Lab turnaround and sampling precision are engine rules; the UI only shows the requested sample and the returned result.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: in-progress.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`.
+- **Delivered since the report:** market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - No specialty surface. The only dedicated player entry is "Deliver a specialty contract" (`action-catalog.ts:534-540`); signing, filing, sampling and isolation are buried in the specialist fallback list (`action-catalog.ts:1250-1265`).
+  - The gate set is computed but never itemized: `sample_lot` returns `identity`, `gates` and `failed`, yet the inbox keeps only top-level primitives (`manager.ts:272-286`), so nested gate rows never reach a screen.
+  - The premium shown on the Market desk is uncapped while settlement clamps it to `MAX_IP_PREMIUM_CENTS_PER_BU` 500 (`market-sale-paths.ts:715`); `premium_alfalfa` publishes 800 (`specialty-contracts.ts:984`), so the card can advertise 800¢/bu that will never be paid.
+  - Cleanout evidence is invisible: `cleanoutEvidenceStatus` distinguishes met / short / no_evidence (`specialty-contracts.ts:267-280`) and `0/0` hours reads as missing, but no panel says so.
+  - Isolation is a bare number: `IP_ISOLATION_REQUIRED_M` = 50 (`specialty-contracts.ts:303`) is never paired with a measured distance or a bin sketch.
+  - The off-type sample is a share with no tolerance marker: 2% (`specialty-contracts.ts:313-326`) is not drawn against the measured share.
+  - The discount ceiling is never surfaced: `MAX_SPECIALTY_DISCOUNT_CENTS_PER_BU` = 40 (`specialty-contracts.ts:186`) and `FAILED_LOT_DISCOUNT_CENTS_PER_BU` = 40 (`:330`) exist only in the settlement math.
+  - `suggestions.ts:97-341` never suggests sampling, filing, cleanout or delivering; a programme deadline only appears if the deadline scan names it.
+  - Signed contract records land in the generic records browser (`extendedSystems.signedSpecialtyContracts`), but documents are an array and vanish from `fieldsOf` (`records.ts:148-164`), so filed paperwork is unreadable.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

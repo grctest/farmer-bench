@@ -136,3 +136,20 @@ Primary flow: card → dossier → fix the top unmet requirement → read the au
 - Which channels require which certification is catalog truth.
 - Compliance evidence requirements come from the compliance system; the UI presents the checklist.
 - Audit scheduling is a seeded engine event; a bookable audit would need an engine change.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: in-progress.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`.
+- **Delivered since the report:** market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - The premium is invisible before the sale. The quote the player reads (`sale-estimate.ts:14-44`) cannot include certification because the lot view has no certification field; the multiplier is applied later in the tool (`markets-tool-sell-spot.ts:689`).
+  - The audit is the story's climax and the player cannot act on it: it fires from the seed (`certification.ts:78-104`), so a "Schedule audit" verb and an audit dialog would be a lie unless the engine exposes the seeded window as a read-only forecast.
+  - No revocation experience exists. Status is one string in a raw credentials slice (`market-desk.tsx:723`), with no banner, no affected-buyer list and no "premium removed" acknowledgement on the next sale.
+  - Transitional product is not labelled anywhere; the sale form cannot say "transitional - not certified".
+  - The Certification desk is a record browser with regex-driven hints (`certification-desk.tsx:26-56`), not a journey: the stages, the next milestone and the days remaining are not ordered.
+  - The audit card derives readiness from whatever fields a record happens to carry (`program-plan.ts:475-550`), so a missing field reads as "no audit status reported" rather than "2 requirements unmet".
+  - No guided lesson appears after the first grain sale; onboarding objectives stop at plant/tend/harvest/sell/day 7 (`game/tutorial.ts:77-105`).
+  - The certification premium and its withholding reason are returned in tool data (`markets-tool-sell-spot.ts:915-930`; `registry-livestock-sales.ts:1623-1635`) but not itemized by the outcome banner (`components/game/outcome-banner.tsx:194-240`).
+  - In the AI cockpit certification calls are grouped as `other` because no domain prefix matches `apply_certification`, `log_certification_record` or `get_certifications` (`game/decision-trace.ts:7-100`), so the operator cannot see the certification decision trail as a domain.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

@@ -130,3 +130,21 @@ Legend: yes = fully served; partial = some published data or a generic surface e
 - Ledger postings, account balances and the Night finance settlement are engine authority (`ledger.ts`, `engine/finance/`); the UI displays them and never recomputes cash.
 - The invariant hub's ledger check is engine-owned; the desk shows its verdict rather than a second opinion.
 - If the engine cannot produce a per-account balance, that row keeps an honest unavailable state.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-04-information-integrity-interaction-validity.md`.
+- **Delivered since the report** (wave run, per the area plan): evidence drawer, release panel + `GET /release`, integrity and run-verify tabs (Boundaries/Records/Money), info workbench, scheduler fairness.
+- **Still open:**
+  - There is no reconciliation strip. Cash is a single badge (`finance-desk.tsx:481`); ledger cash is never shown beside it.
+  - `TurnContext` carries no ledger projection: `FinanceView` has four fields (`protocol.ts:629-634`) and `DeskViews.finance` is an untyped `unknown` (`protocol.ts:934`). The ledger is visible only in the replay state as raw rows (`protocol.ts:212`).
+  - The NAV residual can look like a reconciliation and is not one: it compares assets and liabilities to reported NAV (`finance-desk.tsx:283-285`), which says nothing about cash versus the cash account.
+  - There is no Night settlement card even though Night finance sweeps post real entries (`engine/finance/lending-night.ts:109`, `:66`, `:152`).
+  - Receivables are not distinguished from cash: nothing shows "cash unchanged until Night", so a settled-looking receivable can be read as money already in hand.
+  - No "checked at: posting / Night" label exists, so a check that only happens at day close looks continuous.
+  - The ticket reconciliation is not a balance reconciliation, and it has a trust trap: when net or posted is missing but `postedTo` exists, `reconcileTicket` reports a difference of zero and `matches: true` (`ticket-reconcile.ts:54-64`). Absence reads as equality.
+  - There is no difference drawer with the exact posting, both values, the accounts involved and the next action.
+  - There is no posting-by-posting evidence table or export, and the Integrity desk's cash row is not present (`integrity-desk.tsx:29-55`).
+  - No per-account balance row exists, so an unpublished account can never show "unavailable" rather than $0.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

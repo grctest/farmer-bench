@@ -129,3 +129,20 @@ Legend: yes = dedicated player-facing surface; partial = reachable through a gen
 - Smoke-based work-window computation, wildfire events, forage suppression and honey taint are engine-owned (`work-windows.ts:14,94-300`, `events.ts:1004-1033`, `apiary-quality.ts:62-91`, `bees-winter-storage.ts:90-112`).
 - Honey taint exposure in the apiary quality readout, and a honey equivalent of grain's smoke damage, are engine work; until they ship the UI shows an unavailable state (`observe-views.ts:3754-3756`).
 - Honey grade and settlement remain engine authority (`apiary-quality.ts:128-396`).
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
+- **Delivered since the report:** regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - **The smoke index is projected but not rendered.** `weather.today.smokeIndex` exists in the projection (`observe-views.ts:1829-1834`), the wire type is `today: unknown` (`protocol.ts:1163-1166`), and the Weather card never reads it (`weather-card.tsx:71-150`).
+  - **The work window shows a status without the cause.** The card prints status chips (`weather-card.tsx:137-150`); the smoke band that decided them (`work-windows.ts:214-220`) is invisible.
+  - **No hive card.** Apiary colonies are not a desk, and hive records get no live metrics (`record-context.ts:17-34`), so forage state, smoke exposure and taint risk have nowhere to live.
+  - **Taint is published but not legible.** `smokeTaintPct` is in the apiary projection (`observe-views.ts:3754-3756`), and the grade effect is real (`apiary-quality.ts:146-163`), yet no lot line shows a percentage, a grade delta or "unavailable".
+  - **The wildfire is a market event only.** It carries the apiary in `affectedSystems` (`events.json:320-327`) but the apiary has no event card, and the Market desk event list is the only place it appears (`market-desk.tsx:712`).
+  - **No harvest preview.** The player cannot see, before harvesting, that smoke may taint the lot or that the window is closed.
+  - **The clean-storage remedy is undiscoverable.** It exists as `manage_bees action=clean_storage` (`registry-livestock-bees.ts:263-265`) with a 25% mitigation (`bees.ts:107-108`) but no Guided prompt ever mentions it.
+  - **The AI trace maps bees to `other`.** `domainOfTool` has no `manage_bees` mapping (`decision-trace.ts:24-93`).
+  - **No season recap or empty state.**
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

@@ -138,3 +138,19 @@ Legend: yes = the mode exposes the task end to end; partial = something exists b
 - Storage loss from wildlife is engine settlement; today stored-root quality is a storage-desk rule, not a wildlife effect.
 - Raptor perches, trap lines and mowing as wildlife controls are catalog and engine additions; only rodent baiting targets voles today.
 - Edges and habitat as a pressure driver would need a spatial model; the current pressure is seeded per field.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-05-livestock-and-wildlife.md`):
+  - pond/wildlife/beneficial cards
+- **Still open** (this report's own Gaps):
+  - **The "year-round" season is not real.** The vulnerable window is day 1-365 (`wildlife.ts:65-74, 488-499`), but pressure decays to zero beyond 120 days from the day-30 peak (`wildlife.ts:223-228`), so the model has no winter pressure to justify winter control. The UI must show the curve honestly or the prompt's winter lesson would be fiction. - _likely addressed - verify_ (wave: "pond/wildlife/beneficial cards")
+  - **No storage-edge location.** `scout_wildlife` and `install_wildlife_control` take only a field id (`registry/wildlife.ts:37-48, 128-134`); root storage is not a wildlife target. - _likely addressed - verify_ (wave: "pond/wildlife/beneficial cards")
+  - **No damage read.** The yield factor (`src/farmbench/engine/agronomy.ts:1693`) and the 18% cap (`wildlife.ts:150-157`) are never surfaced, and no per-crop share is computed in the UI. - _likely addressed - verify_ (wave: "pond/wildlife/beneficial cards")
+  - **No observation content.** `9 runs` is not a modelled quantity: observations are noisy per-species pressure values 0-1 (`wildlife.ts:233-271`), so the line must show pressure, not a run count. - _likely addressed - verify_ (wave: "pond/wildlife/beneficial cards")
+  - **Controls are opaque and permanent.** The only vole control is `rodent_control` (`wildlife.ts:124-132`); no raptor perch, trap line, mowing effect or removal exists in the tool set. - _likely addressed - verify_ (wave: "pond/wildlife/beneficial cards")
+  - **The habitat note would be unearned.** "Runs cluster along grass margins" is not modelled by the seeded per-field pressure (`wildlife.ts:203-231`), so it can only be labelled teaching copy, not evidence. - _likely addressed - verify_ (wave: "pond/wildlife/beneficial cards")
+  - **Staleness is unprotected.** A stale sighting is silently replaced by hidden pressure for the payback decision (`wildlife.ts:699-703`). - _likely addressed - verify_ (wave: "pond/wildlife/beneficial cards")
+  - **No vole suggestion or glossary term.** `suggestions.ts` has no wildlife branch (`src/_astro/src/game/suggestions.ts:291-305`); `glossary.ts` has no habituation, break-even or rodent term. - _likely addressed - verify_ (wave: "pond/wildlife/beneficial cards")
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

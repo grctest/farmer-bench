@@ -2,6 +2,11 @@ import type { TurnContext } from '@/api/types.ts';
 import { NotPublished } from '@/components/common/game-ui';
 import { Badge } from '@/components/ui/badge';
 import { flowerSaleGate } from '@/game/flower-plan';
+import {
+  compareStrip,
+  FLORIST_GRADE_LADDER,
+  gradeLadder,
+} from '@/game/processing-plan';
 import type { GameActionView } from '@/game/types';
 import { money } from '@/lib/format';
 import { SaleGateBanner } from './sale-gate-banner';
@@ -33,9 +38,10 @@ const gradeWord = (grade: string | null | undefined): string =>
 
 /**
  * Florist bench built from the flower facts the turn context actually
- * publishes: graded storage lots and the flower-enterprise budget. The cooler
- * decay rate, per-grade price ladder and recipe margins are named as not
- * published instead of being reconstructed.
+ * publishes: graded storage lots, the flower-enterprise budget and the
+ * canonical grade ladder with its haircuts. The cooler decay rate, per-grade
+ * settled prices and recipe margins are named as not published instead of
+ * being reconstructed.
  */
 export function FloristBench({
   context,
@@ -72,6 +78,20 @@ export function FloristBench({
       lot.vaseLifeDaysRemaining !== null &&
       lot.vaseLifeDaysRemaining <= 2,
   );
+  // Cooler readings the storage slice already publishes per held lot.
+  const coolerTemps = lots
+    .map((lot) => lot.holdingTempC)
+    .filter((temp): temp is number => temp !== undefined);
+  const coolerTemperatures =
+    coolerTemps.length === 0
+      ? undefined
+      : {
+          minC: Math.min(...coolerTemps),
+          maxC: Math.max(...coolerTemps),
+          rh: lots
+            .map((lot) => lot.holdingRhPct)
+            .filter((rh): rh is number => rh !== undefined),
+        };
   const shelfByGrade = GRADE_ORDER.flatMap((grade) => {
     const remaining = lots
       .filter((lot) => lot.flowerGrade === grade)
@@ -166,6 +186,20 @@ export function FloristBench({
         <ul className="space-y-1">
           {lots.map((lot) => {
             const price = priceByProduct.get(lot.productId);
+            const details = [
+              lot.stemLengthCm === undefined || lot.stemLengthCm === null
+                ? undefined
+                : `stems ${lot.stemLengthCm} cm`,
+              lot.bloomCount === undefined || lot.bloomCount === null
+                ? undefined
+                : `${lot.bloomCount} blooms`,
+              lot.turgorPct === undefined || lot.turgorPct === null
+                ? undefined
+                : `turgor ${lot.turgorPct}%`,
+              lot.damagePct === undefined || lot.damagePct === null
+                ? undefined
+                : `damage ${lot.damagePct}%`,
+            ].filter((entry): entry is string => entry !== undefined);
             return (
               <li key={lot.lotId} className="rounded border p-1.5">
                 <div className="flex flex-wrap items-baseline gap-2">
@@ -185,7 +219,19 @@ export function FloristBench({
                             : ''
                       }`}
                     >
-                      vase {lot.vaseLifeDaysRemaining} d left
+                      vase {lot.vaseLifeDaysRemaining}
+                      {lot.initialVaseLifeDays === undefined ||
+                      lot.initialVaseLifeDays === null
+                        ? ' d left'
+                        : ` of ${lot.initialVaseLifeDays} d left`}
+                    </span>
+                  )}
+                  {lot.holdingTempC === undefined ? null : (
+                    <span className={`tabular-nums ${MUTED}`}>
+                      {lot.holdingTempC} °C
+                      {lot.holdingRhPct === undefined
+                        ? ''
+                        : ` · ${lot.holdingRhPct}% RH`}
                     </span>
                   )}
                   <span className={`ml-auto tabular-nums ${MUTED}`}>
@@ -196,13 +242,28 @@ export function FloristBench({
                 </div>
                 <p className={`text-[11px] ${MUTED}`}>
                   {gradeWord(lot.flowerGrade)}
-                  {lot.turgorPct === undefined || lot.turgorPct === null
-                    ? ''
-                    : ` - turgor ${lot.turgorPct}%`}
-                  {lot.damagePct === undefined || lot.damagePct === null
-                    ? ''
-                    : `, damage ${lot.damagePct}%`}
-                  {' · '}stems and blooms are not published in this slice.
+                  {details.length === 0 ? '' : ` - ${details.join(', ')}`}
+                  {lot.stemLengthCm === undefined &&
+                  lot.bloomCount === undefined
+                    ? ' - stems and blooms are not published in this slice.'
+                    : ''}
+                </p>
+                <p className="text-[11px]">
+                  {gradeLadder(lot.flowerGrade, FLORIST_GRADE_LADDER).rungs.map(
+                    (rung, index) => (
+                      <span
+                        key={rung.label}
+                        className={
+                          rung.state === 'current' ? 'font-semibold' : MUTED
+                        }
+                      >
+                        {index === 0 ? '' : ' - '}
+                        {rung.state === 'current'
+                          ? `[${gradeWord(rung.label)}]`
+                          : gradeWord(rung.label)}
+                      </span>
+                    ),
+                  )}
                 </p>
                 <details className="mt-1">
                   <summary className="cursor-pointer text-[11px] text-muted-foreground">
@@ -228,9 +289,27 @@ export function FloristBench({
             {wilting.length === 1 ? '' : 's'} at 2 days of vase life or less).
           </p>
         )}
+        {coolerTemperatures === undefined ? (
+          <p className={`${MUTED}`}>
+            No cooler reading is published for these lots.
+          </p>
+        ) : (
+          <p className="tabular-nums">
+            Holding {coolerTemperatures.minC}
+            {coolerTemperatures.minC === coolerTemperatures.maxC
+              ? ''
+              : `-${coolerTemperatures.maxC}`}{' '}
+            °C
+            {coolerTemperatures.rh.length === 0
+              ? ''
+              : ` · ${Math.min(...coolerTemperatures.rh)}-${Math.max(
+                  ...coolerTemperatures.rh,
+                )}% RH`}
+          </p>
+        )}
         <NotPublished
-          field="Cooler temperature and decay"
-          reason="FlowerEnterpriseView publishes budget rows only; the cooler reading and the grades-per-week decay rate are not projected. The vase life left on each lot already carries the decay."
+          field="Decay rate"
+          reason="The engine applies cooler decay each night but does not publish a per-day grade-step rate; the vase life left on each lot already carries the decay."
         />
       </div>
       {shelfByGrade.length === 0 ? null : (
@@ -243,10 +322,85 @@ export function FloristBench({
           </p>
         </div>
       )}
-      <NotPublished
-        field="Price ladder"
-        reason="The market register publishes one price per flower product; the A/B/C ladder and the cull price are settlement inputs that are not projected into this view."
-      />
+      {(() => {
+        const catalog = context.desks?.valueAdded?.lineCatalog ?? [];
+        const ornamental = catalog.filter((line) =>
+          /bouquet|wreath|dried/i.test(line.kind),
+        );
+        const rows = compareStrip(100, 'flower', ornamental);
+        return (
+          <div className="space-y-0.5">
+            <h4 className={LABEL}>Packing lines · 100 kg of flower input</h4>
+            {rows.length === 0 ? (
+              <p className={MUTED}>
+                No ornamental line profile is published in this context.
+              </p>
+            ) : (
+              <ul className="space-y-0.5">
+                {rows.map((row) => (
+                  <li key={row.kind} className="flex flex-wrap gap-2">
+                    <span>{row.label}</span>
+                    <span className="tabular-nums">
+                      {row.outputKg} kg out · {money(row.priceCentsPerKg)}/kg ·{' '}
+                      {row.shelfLifeDays} d shelf
+                    </span>
+                    <span className="ml-auto tabular-nums">
+                      {money(row.grossCents)} gross (estimate)
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <p className={`text-[11px] ${MUTED}`}>
+              Yield and price are the line register; wrapper cost and labour are
+              not included, so this is gross, not a margin.
+            </p>
+          </div>
+        );
+      })()}
+      {enterprise?.gradeLadder === undefined ||
+      enterprise.gradeLadder.length === 0 ? (
+        <NotPublished
+          field="Price ladder"
+          reason="The market register publishes one price per flower product; the A/B/C ladder and the cull price are settlement inputs that are not projected into this view."
+        />
+      ) : (
+        <div>
+          <h4 className={LABEL}>Grade ladder</h4>
+          <table className="w-full text-xs tabular-nums">
+            <caption className="pb-0.5 text-left text-[10px] text-muted-foreground">
+              Haircut at each rung. A lot's settled price also applies the
+              market quote and its own quality - the settlement ticket is the
+              authority.
+            </caption>
+            <thead>
+              <tr className="text-left text-muted-foreground">
+                <th scope="col" className="font-medium">
+                  Grade
+                </th>
+                <th scope="col" className="text-right font-medium">
+                  Haircut
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {enterprise.gradeLadder.map((row) => (
+                <tr key={row.grade} className="border-t border-border/50">
+                  <th scope="row" className="py-0.5 text-left font-normal">
+                    {gradeWord(row.grade)}
+                  </th>
+                  <td className="py-0.5 text-right">{row.haircutPct}%</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <p className={`text-[11px] ${MUTED}`}>
+        Buyer rule: cull bunches never sell at the premium florist outlet - the
+        sale is refused and routed to the cull channel (sell direct) or
+        disposal.
+      </p>
       <NotPublished
         field="Bouquet, wreath and dried margins"
         reason="Recipes, wrapper costs and output values are not projected; no margin is guessed."

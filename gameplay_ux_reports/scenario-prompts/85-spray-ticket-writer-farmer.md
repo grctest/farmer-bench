@@ -140,3 +140,20 @@ Partially supported - Spray a field is a generic schema form and the Pest desk s
 - Stop-rule weather and breach pricing are engine/weather settlement.
 - Scheduler execution, coverage, efficacy and residue sale gates are engine truth.
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-15-scenario-personas-business.md`): desk KPI chrome; inbox receipt with state hash/NAV/entity refs.
+- **Still open:**
+  - **No ticket surface.** The five precision fields are optional schema properties (`field-work.ts:369-400`), so a blank ticket looks exactly like a complete one; nothing names the missing fields.
+  - **The completeness score is engine-only.** `sprayTicketCompleteness` returns `presentCount`, `missing` and `readBackConfirmed` (`spray-ticket-terms.ts:66-104`), and the drift factors (0.5 complete with read-back, 0.75 specified) are constants (`44-47`) with no client view.
+  - **No drift preview.** The player cannot see that a vague ticket costs more exposure before booking.
+  - **No stop-rule card.** The stop status read tool exists (`observability.ts:2828-2870`) but is buried in Manual, and a breach is discovered only as a journal line.
+  - **No read-back comparison.** The identity check - ticket id, field, product, rate and day side by side - does not exist.
+  - **No execution board.** Work order tools and the `workOrders` projection exist, but nothing shows the running pass, coverage, cost or pause/resume controls.
+  - **No breach receipt.** The priced crossing (`spray-ticket-terms.ts:287-321`) is not itemized for the player. - likely addressed - verify
+  - **No verification surface** for the `spray_card` check, and no planned-versus-applied table.
+  - **No honesty label** for advisory instruction text, which the prompt explicitly requires.
+  - **No glossary first use** for drift, read-back or rate card.
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

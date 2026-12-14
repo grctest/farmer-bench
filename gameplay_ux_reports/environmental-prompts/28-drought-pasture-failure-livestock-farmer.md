@@ -126,3 +126,19 @@ Primary flow: rain stops -> banner appears -> pasture card shows falling growth 
 - The nightly herd pass owns consumption and deaths; the UI previews and reports.
 - Disaster-aid eligibility and payout are engine settlement (`disaster-aid.ts`); the UI shows the state and never invents a number.
 - Whether livestock aid can pay before calibration is a catalog/realism question; the UI must keep an honest unavailable or provisional state until it is settled.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
+- **Delivered since the report:** regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - No drought banner: `water-desk.tsx:546-554` shows a single percentage gauge, and the herd even carries `droughtForageFactor` (`observe-views.ts:3665-3667`), but neither is tied together into an event card with a day count or end condition.
+  - The 1.5x demand multiplier (`livestock-reserves.ts:65`) is applied by the engine but never shown; a student cannot see why water cover suddenly falls.
+  - `publishedReserveStatus` (`livestock-reserves.ts:371-410`) already returns feed days, water days, grazing days and alerts, but nothing calls it; the dashboard re-derives a cruder estimate in `herd-plan.ts:371-420` from a 30 L/head default (`herd-plan.ts:350`).
+  - Pasture growth has no card and no sparkline; the drought band is a single field-derived percentage, and `coverDaysRemaining` is projected but unrendered.
+  - Disaster aid is reachable only through the generic Programs desk and a raw action form; `disasterAidStatus` rows (pool, cap, days to deadline) are never displayed, so eligibility and deadlines are invisible.
+  - The aid application state (submitted, pending, paid, rejected) is not surfaced anywhere in the dashboard, so "never show a payout that has not settled" cannot even be attempted.
+  - No mortality line attributes a loss to feed or water shortage; the player sees head disappear.
+  - No drought recap, so what aid and planning recovered is never counted.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

@@ -128,3 +128,20 @@ Legend: yes = fully supported today; partial = some evidence or engine backing b
 - Domain validity is engine-owned (`snapshot-storage.ts:341-347`); the gap card shows its result without re-running the invariants.
 - Re-running a seed and storing the second run belongs to the runner and the run store.
 - If a hash or frame is not published, the view keeps an honest unavailable state.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-04-information-integrity-interaction-validity.md`.
+- **Delivered since the report** (wave run, per the area plan): evidence drawer, release panel + `GET /release`, integrity and run-verify tabs (Boundaries/Records/Money), info workbench, scheduler fairness.
+- **Still open:**
+  - The canonical hash is genuinely single-sourced: `canonicalHash` uses a versioned domain prefix (`canonical.ts:56-65`), and both the run manifest (`run-manifest.ts:62`, `115-117`) and the stored snapshot digests (`snapshot-storage.ts:69-92`) use the same encoder. The dashboard just never says so.
+  - Snapshot reads already reject tampering: `parseSnapshotRow` recomputes the hash and throws `STATE_HASH_MISMATCH` (`snapshot-storage.ts:322-347`). A player sees only a generic error alert (`states.tsx:93-110`).
+  - Replay frames expose `stateHash` per frame (`replay-cursor.ts:15-23`; `runs.ts:442-448`) and the UI renders the selected frame's hash (`RunDetail.tsx:333-341`), but there is no reference hash to compare against and no automatic first-divergence search - the player must eyeball hashes.
+  - The frame diff (`RunDetail.tsx:359-394`) shows changed sections, not which frame first differs from a reference run. The server diff is section-summary based (`runs.ts:147-175`), not a frame-by-frame byte compare.
+  - Manifest verify is hidden in the Summary tab, not the Replay tab: it returns `manifest`, `archive` and `stateHash` (`VerifyRunView`, `protocol.ts:383-390`; `RunDetail.tsx:188-200`). Archive is `boolean | null` and shows `null` as `null`, not "not present".
+  - Domain validity is engine-owned and run on snapshot reads (`assertStateInvariants`, `snapshot-storage.ts:341-347`) and manifest verify (`run-manifest.ts:84`), but the validity summary's five rows are manifest, archive, ranking, outcome and provenance (`validity-summary.ts:141-147`) - there is no "hash matches, invariant failed" row, and `releaseReady` treats a missing verifier as not ready.
+  - There is no re-run action anywhere in the Runs UI; the compare screen reads two existing runs and shows a NAV/cash series plus a `sameSeed` note (`CompareView`, `protocol.ts:355-360`; `CompareScreen.tsx:124-140`), not a frame-by-frame byte compare.
+  - The fixed-seed probe digest machinery exists but is not wired to any surface: `buildProbeDigest`, tick hashes and terminal hash are pure helpers (`authorized-probe.ts:12-31`, `47-61`, `97-129`), with no route or component.
+  - The Guided Farm never sees a hash at all: no `stateHash` on `SessionView`, `TurnContext` or `TurnResultView`, so the hash chip cannot exist without a protocol addition.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

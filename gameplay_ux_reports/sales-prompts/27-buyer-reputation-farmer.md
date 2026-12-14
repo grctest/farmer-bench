@@ -133,3 +133,21 @@ Legend: yes = the mode supports it today; partial = a raw readout or one leg exi
 - Reputation score math, band cutoffs, price and terms multipliers, and default recovery rates are engine calibration (`reputation.ts:88-130`, `buyer-standing.ts:104-165`).
 - Which buyers exist and their baseline terms are catalog truth.
 - Default probability and payment timing are marketing-contract rules (`marketing-contracts.ts`).
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`.
+- **Delivered since the report:** market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - There is no buyer entity of its own: the only directory is the generic Counterparties card in Neighbours (`counterparty-panel.tsx:299-371`), and the Market shows buyers as one flat list without a card, sort, or detail drawer (`market-depth.tsx:271-282`).
+  - The payment record is absent: on-time rate and average payment days are not in the protocol (`protocol.ts:711-716`), so the player cannot judge a buyer by behavior, only by a score.
+  - `termsMultiplier`, `reputationScore`, `deliveryStanding` and `blacklisted` are computed in `observe-views.ts:1313-1318` but stripped by `COUNTERPARTY_KEYS` (`observation.ts:242-247`), so the wire loses the very fields that explain a bad quote.
+  - The sale preview has no reputation line: `estimateSale` merges grade and standing into one haircut (`sale-estimate.ts:26-31`), and the guided wizard stops at "Open sale form" (`grain-sale-wizard.tsx:41-53`), so no receipt follows.
+  - Defaults are a text list, not an event: `Defaults: ...` (`market-depth.tsx:557-561`) has no amount, due day, haircut, delay, or action, and no receivable surface exists.
+  - The blacklist has no date or reason because the engine stores only buyer ids (`observe-views.ts:1488-1491`); the alert repeats the id (`observe-alerts.ts:3040`).
+  - A default cannot be recorded from the game: there is no record-default tool, only the appeal (`action-catalog.ts:773`), so the "record it, then appeal" loop is half missing.
+  - The AI cockpit cannot show what the model read or chose: the transcript exposes `toolCalls` names plus an error code (`protocol.ts:270-277`), not arguments or reputation inputs.
+  - `records.ts` skips the `reputation` subtree (`records.ts:20-32`), so buyer history never appears in Records either.
+  - There is no "better headline, worse net" warning anywhere; the only net comparison is an estimate table without a warning state (`market-depth.tsx:284-321`).
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

@@ -140,3 +140,21 @@ Legend: yes = the flow exists and is legible end to end; partial = a generic or 
 - Carcass grading and live/processing buyer gates are engine/catalog truth; the UI displays settled grade and price.
 - HPAI draws and control-zone rules are engine rules surfaced as events.
 - Meat-chicken and feed prices are catalog values.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-05-livestock-and-wildlife.md`):
+  - complete herd projection
+  - herd standstill/withdrawal
+- **Still open** (this report's own Gaps):
+  - No batch view: `poultryBatches` (`PoultryBatchView`, `observe.ts:1234-1251`, kind `broilers`, phase `rearing`/`finish`) is in the observation but `HerdDetailView` (`observe.ts:1367-1382`) and the Herd page (`animals-desk.tsx:552-756`) never read it. - _likely addressed - verify_ (wave: "complete herd projection")
+  - No phase surface: `broilerPhaseForAge`, `broilerPhaseReadout` and `cattlePhaseGainFactor` (`livestock-ration.ts:120-162`) are engine-only; the ration form shows raw fields from `manage_livestock` (`livestock.ts:92`). - still open
+  - No growth curve or target: `weightAtAgeKg` and `SPECIES_GROWTH_CURVES` (`livestock-growth.ts:28-83,153`) never reach the client; only `avgWeightKg` is printed. - still open
+  - No FCR readout: FCR exists at grading (`livestock-processing.ts:897`) and in calibrated baselines (`calibrated-livestock.ts:150-159`) but is not observed. - still open
+  - No live_sale_only rule in the UI: nothing on the herd card distinguishes a growing batch from a cash asset, and NAV/cash are the only value numbers on screen (`view-model.ts:284-291`). - still open
+  - No market-ready state: `cullClassForHerd` yields `ready`/`not_ready` from the market weight (`livestock-cohorts.ts:1495-1515`) and `nutrition.readyForMarket` exists in the projection (`observe-alerts.ts:3670-3675`), but neither is shown. - _likely addressed - verify_ (wave: "complete herd projection")
+  - The empty herd board has no brooder empty state, cost or restart path (`animals-desk.tsx:934-935`). - still open
+  - Brooder assessment (`livestock-husbandry.ts:454-467`) and `perform_species_chore` chores `check_brooder`, `manage_litter`, `mortality_pickup` (`species-husbandry.ts:43-52`) have no guided entries in `action-catalog.ts`. - still open
+  - The AI cockpit shows tool names and error codes only (`TranscriptEntryView`, `protocol.ts:270-277`); no batch phase, sale decision or grade outcome. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

@@ -136,3 +136,21 @@ Legend: **yes** = the mode shows or can do it today; **partial** = reachable but
 - The hedge link: positions carry no lot reference, so the combined net needs an engine field.
 - Whether a forced sale can leave cash or margin unbalanced; the UI must never paper over it.
 - Contract specs, expiries and fees from the catalog, and delivery rules if futures ever go to delivery.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: in-progress.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`.
+- **Delivered since the report:** market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - The risk flag in `PositionBook` can disagree with the engine's call decision: the projection uses entry × 6% while enforcement marks the position live and widens the floor for poor standing (`observe-views.ts:980-996` versus `market-system.ts:1247-1255`). A player can be liquidated while the desk says no risk, or see a false alarm.
+  - The gauge divides each position's margin by the total margin asset of every position (`market-depth.tsx:697-711`, `marginAssetCents` at `observe-views.ts:963-994`), so two positions make each gauge wrong.
+  - Expiry (`expiryDay`, `expiryYearIndex`) is in the projection (`protocol.ts:690-691`) but the card never prints it.
+  - There is no call price, no maintenance line in dollars, no equity, no deadline and no choices; the cure window is three nights (`market-system.ts:1258-1259`) and the player cannot see it.
+  - Call and liquidation notices are invisible in the dashboard because `notices` is not projected; the only hint is the red banner (`market-depth.tsx:661-667`).
+  - A partial close is impossible in the engine, so "close part" in the prompt's call dialog has no backend.
+  - The nightly mark and P&L never enter the journal as an attributable line, so the position's loss appears as a sudden total.
+  - There is no statement, so a margin debit cannot be reconciled with cash, and a liquidation's remaining payable cannot be traced.
+  - The hedge link is absent: the player cannot see the physical gain beside the futures loss.
+  - No call alert or expiry warning exists in the Deadline tab; futures expiry is not a scheduled item.
+- **Verification:** Wave audit 2026-12-13; spot-checked in source: the margin projection now carries maintenance floor, call amount and deadline (`observe-views.ts:1378-1403`); the per-position gauge divisor issue was not re-verified.

@@ -140,3 +140,22 @@ Legend: yes = the mode exposes the task end to end; partial = something exists b
 - Dryer wear and breakdown may not run on the Night tick; the UI can only display faults the engine produces.
 - The automation purchase schema may not carry dryer-specific targeting; that is a core schema dependency.
 - Dry-matter conservation and shrink rules are engine-side.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · open (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-08-equipment-fleet.md`):
+  - dealer browser/compare
+  - calibration state
+- **Still open** (this report's own Gaps):
+  - The dryer is a label/value list, not a workspace. The panel even states the batch queue is not persisted (`equipment-desk.tsx:1483`), so there is nothing to watch, pause or stop. - still open
+  - Provisional and calibrated rates are indistinguishable. The view carries `fuelLitresPerBu` (`protocol.ts:1000-1010`), but not the calibrated band or a badge; the provisional rate is a constant (`storage.ts:557`, `infrastructure-assets.ts:2492-2494`). - still open
+  - No planner preview. The engine plans capacity, fuel, heat damage and overflow (`infrastructure-assets.ts:2523-2627`), but the action preview names none of those numbers, so the decision is made blind. - still open
+  - Heat damage has no face. The batch applies heat damage from the persisted air temperature (`storage.ts:1248-1263`), and the player cannot set that temperature; the UI must show the dryer's value and the damage risk instead of offering a fake slider. - still open
+  - Wet holding is a raw row in a table (`storage-desk.tsx:424-441`), not an urgency with a countdown and a "start a batch" shortcut. - still open
+  - No destination check: a full or wet bin is only discovered when the tool rejects the move. - still open
+  - No commercial comparison even though the fee band and overflow pricing exist (`infrastructure-assets.ts:2500-2526`). - still open
+  - No batch result card: final moisture, grade, fuel cost and "safe for storage" are returned but land in the inbox as prose. - still open
+  - Fuel reserve is shown only as a generic power-panel estimate (`power-panel.tsx:183-189`), not as the dryer's own fuel line. - still open
+  - The dryer's condition and out-of-service state have no repair/service action attached on the same panel. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

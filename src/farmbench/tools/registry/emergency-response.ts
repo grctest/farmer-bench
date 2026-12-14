@@ -50,6 +50,23 @@ export const emergencyResponseToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       description:
         'Perform one playbook action on an open or escalated incident. Action ids come from open_incident/get_incident_status remainingActions (flood: move_machinery, sandbag, pump). Returns remainingActions, deadlineDay, lossPerDayCents and enablingTool.',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          incidentId: {
+            type: 'string',
+            description:
+              'Incident id from the Incidents board (open_incident/get_incident_status).',
+          },
+          incident_id: { type: 'string' },
+          action: {
+            type: 'string',
+            description:
+              'One outstanding playbook action id (flood: move_machinery, sandbag, pump).',
+          },
+        },
+      },
       invoke: (state, args) => {
         const input = asRecord(args);
         const incidentId = stringArgAny(input, 'incidentId', 'incident_id');

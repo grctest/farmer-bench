@@ -142,3 +142,20 @@ Legend: yes = reachable and complete for the requirement; partial = reachable bu
 - GDD, vernalization and photoperiod development are engine authority.
 - Insurance enrollment, acreage filing and prevented-planting settlement are engine and catalog truth.
 - Replant advice must read persisted stand values; caller-supplied dates or rainfall are not evidence.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): flower stand/lot detail; field-card primitive; workspace tabs; ~75 code sentences.
+- **Still open:**
+  - The "window" itself does not exist: `crop-plan.ts:108-130` shows GDD as a percent and soil temperature against a hard-coded 10 °C, but no optimum band, final planting date, insurance deadline or window state (optimum/late/closed).
+  - `crop-desk.tsx:918-968` is a rotation calendar by crop group, not a planting-date chart; there is no yield-factor curve or today marker.
+  - `crop-season-wizard.tsx:45-84` never asks for seed units, machine, operator or intended day, and its plan (`season-plan.ts:31-60`) lists only field, acres, crop, stage, soil temp, soil water, GDD and operation.
+  - The plan tray (`plan-tray.tsx`) has no concept of reserved seed; the engine consumes seed on activation, so the queue's most important teaching moment is invisible.
+  - `field-stand-card.tsx:290-300` offers "Replant this field" but no cost, no expected gain and no side-by-side with waiting; the prompt's replant decision is reduced to a button.
+  - `file_acreage_report` has no Guided action entry (`action-catalog.ts` has enroll and claim but not file), so the "coverage cannot attach" lesson can only be met in Manual.
+  - There is no prevented-planting eligibility card and no coverage-void warning; `insurance-plan.ts:154-` builds claim lines from whatever policy fields exist, but nothing states "policy + active event + filed acreage".
+  - No flowering surface exists, so the heat-at-flowering lesson and its effect on grade and yield never reach the player.
+  - `glossary.ts:20-49` defines seedbed, stand, emergence and GDD, but not gate, crusting, prevented planting or APH, which the prompt teaches on first use.
+  - `AIScreen.tsx:98-101` has no timing view for work-order states or rejected calls.
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

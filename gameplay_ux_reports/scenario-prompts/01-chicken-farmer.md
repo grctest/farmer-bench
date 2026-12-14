@@ -142,3 +142,19 @@ Legend: yes = reachable and complete for the requirement; partial = reachable bu
 - Lay, mortality and molt curves, heat-stress coefficients and egg-premium math are engine calibration; the UI needs stable numbers.
 - HPAI draws and control-zone enforcement are engine rules; the UX assumes they arrive as events with indemnity and a blocked-sale state.
 - Egg and spent-hen prices and outlet grading are catalog/engine truth.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): unified sale-gate banner across livestock/milk/flower/grain; herd-work slice; workspace tabs; ~75 code sentences.
+- **Still open:**
+  - `farm-board.tsx:237-288` gives every herd the same chip; the `HEN` glyph is the only poultry identity, and eggs today, flock age, bedding days and range premium are discarded even though `view-model.ts:148-225` already reads the herd observation.
+  - `herd-plan.ts:35-45` `HerdSnapshot` has no `poultryCycle`, egg count, bedding age or premium, so `herdSections` (`128-235`) can never show them.
+  - `animals-desk.tsx:517-548` has no Eggs or Lifecycle tab, and the Eggs information the prompt wants (dozens, grade, premium, price) has no component anywhere. (re-verify: EggPanel/LifecyclePanel now exist in the herd page, not as tabs)
+  - `action-catalog.ts:653-725` exposes register/set-eggs/place/light/molt/cull but no egg grading or egg-lot sale verb; the engine's range premium (`registry-livestock-sales.ts:303-316`) has no preview line.
+  - `shop-dialog.tsx:114-121` sells animals from one undifferentiated button; the housing choice and its consequence only appear inside the `buy_livestock` form (`livestock.ts:120-136`).
+  - `suggestions.ts:142-152` reduces every herd to "Feed a herd", and `tutorial.ts:82-87` to "Tend an animal"; neither knows a flock exists.
+  - `glossary.ts:150-186` defines Withdrawal, Colostrum, Gestation, Lactation, Cull and Quarantine but not molt, incubation or HPAI, all of which the prompt teaches on first use.
+  - `office-dialog.tsx:191-215` registers no poultry desk, so the Office has an Animals tab but no Flock room.
+  - `workforce-panel.tsx:36-146` shows people, not chores: there is no assignment, hours or skipped-work line for daily poultry chores, and no egg-collector machine card.
+- **Verification:** spot-checked in source: `farm-board.tsx:61-63` still renders one HEN chip; `animals-desk.tsx` now has EggPanel and LifecyclePanel (eggs ready, laying head, lay multiplier, flock program) though not as separate tabs - the 'no Eggs or Lifecycle' gap is partly stale.

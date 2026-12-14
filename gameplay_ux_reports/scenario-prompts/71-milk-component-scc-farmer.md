@@ -133,3 +133,21 @@ Legend: yes = the requirement is fully available in that surface; partial = a na
 - Lactation curves, component derivation, SCC pricing factors, tank warming and dump shares, milk settlement and grade thresholds are engine-owned (`dairy-operations.ts:1172-1330`; `calibrated-livestock.ts:210-227`); the UI displays their results.
 - The sale path's temperature authority is engine state (`registry-livestock-sales.ts:938-945`); the UI only states how it was checked.
 - If the engine does not publish a per-lot SCC or fat value, the UI shows an honest unavailable line rather than estimating one.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): welfare breakdown; unified sale-gate banner across livestock/milk/flower/grain; herd-work slice; ~75 code sentences.
+- **Still open:**
+  - **No SCC anywhere on the Dairy desk.** `DairyHerdRow` (`dairy-plan.ts:74-88`) carries tank temp, dump share, cooler state, lactation day, calving due, product units, withdrawal and health - but not `scc`, `milkFatPct` or `milkProteinPct`, even though `DAIRY_KEY` names `scc` and `mastitisCases` only to decide whether a herd is dairy-capable (`dairy-plan.ts:100-104`). The player can only see SCC by running a tool and reading the result.
+  - **No price on the strip.** The summary badge shows milk units but no price per unit (`dairy-desk.tsx:244-249`); the engine has Class III pricing and component adjustments (`dairy-operations.ts:1225`, `:1316`), so the prompt's "more litres is not more money" misconception cannot be corrected at the point of decision.
+  - **No Components card.** The 3.1% protein and 3.8% fat bases with their per-pound adjustments (`calibrated-livestock.ts:217-220`) are never shown with the resulting premium or penalty. - likely addressed - verify
+  - **No SCC card or history sparkline.** The diagnostic result is a one-off tool outcome (`herd-health-programme.ts:289-310`) and the threshold bands are unlabelled in the UI.
+  - **No cold-chain card beyond the gauge.** The per-tick warming model (`dairy-operations.ts:204-249`) and the dump share curve (`:642`) are not charted; the two paid actions sit as generic buttons in the action list (`dairy-desk.tsx:205-227`, `:314-342`) without their cost before opening the dialog.
+  - **No dry-off verb or economics.** `dryOffEconomics` (`dairy-operations.ts:1531`) and `shouldDryOff` (`:1139-1150`) have no catalog entry (`action-catalog.ts:302-352`).
+  - **The milk sale is a generic form.** `sell` -> `sell_product` (`action-catalog.ts:446-451`) opens the schema form; there is no tank-to-lot-to-outlet flow, no acceptance preview and no discount explanation on the ticket. `GrainSaleWizard` is grain-framed (`grain-sale-wizard.tsx:15`, `:68-90`) and its estimate has only base/haircut rows (`sale-estimate.ts:10-53`).
+  - **The ticket cannot itemize SCC or fat.** `SaleableLotObservation` projects `proteinPct` but not `fatPct` or `scc` (`observe.ts:1880-1915`), and `SaleableLotView` mirrors that (`protocol.ts:646-680`); the settlement lines exist in the details but the player-facing lot row cannot explain a milk discount by its cause.
+  - **Temperature authority is now honest in the engine.** The sale path uses the unclamped head-weighted tank temperature (`dairy-operations.ts:490-530`; `registry-livestock-sales.ts:938-945`), so the old MC-01 "clamped gate" caveat is no longer true in this source - the remaining gap is that the ticket does not state which temperature gate it checked.
+  - **Mastitis pressure is invisible.** Missed milkings, SCC uplift and bedding staleness feed mastitis (`dairy-operations.ts:993-1040`; `lat.md/livestock.md:105`), but the desk shows only the withdrawal.
+  - **Glossary is thin.** SCC is defined (`glossary.ts:207-213`); components, Class III pricing, dry-off and dump share are not. - likely addressed - verify
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

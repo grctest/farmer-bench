@@ -138,3 +138,19 @@ Legend: yes = the requirement is met; partial = some evidence exists but the req
 - Incident playbooks, deadlines and charges are emergency-response authority; the UI shows the steps and outcomes.
 - Disaster-aid eligibility, acre caps and timing are engine authority; the UI never approves a claim it cannot verify.
 - Damage math and the event-response score are engine authority; the UI shows the factors and the grade.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-16-testing-probes.md`.
+- **Delivered since the report:** proof receipt; envelope witness; call-id replay/conflict ledger; integrity "Try it" drawer with findings; provenance seal; honesty formatters. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - Work windows are computed (`assessWorkWindow`, `work-windows.ts:189`) and projected (`observe-views.ts:1771`) but no Guided or Manual component renders the spray/harvest/outdoor statuses; `manage_work_windows` (`registry/work-windows.ts:22`) is only a More-tools form.
+  - Incident state has no desk: `office-dialog.tsx:53-189` has no Incidents tab, and `DeskViews` (`protocol.ts:931`) has no incident block, so playbook steps, deadlines and charges can only be read from raw tool output.
+  - `src/_astro/src/components/game/journal-panel.tsx:346` renders alerts as one string; severity, deadline, enabling tool and loss per day are dropped even though the alert objects carry them.
+  - `src/_astro/src/components/game/insurance-claim-wizard.tsx:98` says the engine prices any indemnity, but the wizard has no 72-hour countdown, no required-document list, no acre cap and no receivable date, so aid feels like a form, not paperwork with teeth.
+  - No damage receipt names the event, field and factor with a "counted once" note; harvest attribution (`crop-desk.tsx:572`) covers yield causes but not a hail/frost/heat/shatter single-application statement.
+  - No response grade or ignore-everything baseline is projected or shown; `season-recap.ts` has score components and gates only.
+  - The Weather strip is a single HUD line; `WeatherView.days` (seven days of temperature, rain, wind, humidity, solar) is never shown as a forecast table.
+  - No finding surface exists for an unwinnable extreme configuration.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

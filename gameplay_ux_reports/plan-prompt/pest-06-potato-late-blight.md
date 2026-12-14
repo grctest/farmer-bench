@@ -146,3 +146,23 @@ Legend: **yes** = the surface exposes the requirement with real state; **partial
 - Settlement and harvest-grade wiring for potato blight, including the storability consequence.
 - Whether PVY and blackleg ever get their own persisted pressure channel and grade effects.
 - Season scoring and the price simulation behind the final sale.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-06-crops-pests-and-perennials.md`):
+  - field risk chips
+- **Still open** (this report's own Gaps):
+  - The potato problem list is ambiguous: the pest desk renders late blight, PVY and blackleg as peer chips, with "provisional" as a small suffix (`pest-desk.tsx:540-565`), which is exactly the shadowing the prompt forbids. - still open
+  - No single active-problem card with one heading, one pressure bar and one treatment history. The field observation already resolves one advisory profile (`pestPressure`, `observe.ts:869-885`) but no component reads it. - still open
+  - No informational secondary line ("Other potato risks: PVY (provisional), Blackleg (provisional)") and no sentence such as "Late blight takes precedence this week". - still open
+  - The scout uses `pestProfileForCrop` with provisional profiles included (`field-work-advisory.ts:97-113`), while settlement alerts use `profileForCropState` without them (`pests.ts:634-699`); the UI can therefore show a scout naming one disease and an alert naming another with no explanation. The drawer must name the authority for each number. - still open
+  - The protectant window is alert text only; there is no strip, no days-to-PHI, no green/amber/red state and no "window opens tonight" suggestion. - still open
+  - The pressure gauge has no fast-rising trend arrow and no advisory 320-degree-day ghost; the threshold notch is usually missing because the nested treatment object is dropped (`records.ts:149-165`). - still open
+  - $42/acre, 70% efficacy and the 50% stake are never shown together; the compare lists only record values. The 50% maximum loss is the largest stake in the game and deserves its own risk treatment, not a tooltip. - still open
+  - The resistance meter cannot see modes stored in nested spray effect data, and the tank-mix increment (`application-constraints.ts:1805-1826`) has no UI warning. - still open
+  - The persisted `blightPressure` on crop quality and the scout's `blightPressure`/`blightPressureSource` are never shown; the window alert uses blight pressure but the player cannot see it. - still open
+  - `potatoBlightTimingAdjustment` decides US No. 1 / 2 / sample and the value factor from `sprayedProtectant`, pressure and the spray day versus the pressure window (`crop-quality.ts:2000-2030`), but the harvest lot never explains that cause. - still open
+  - The duplicate-spray refusal is a code, not the specific "already treated today - nothing was charged twice" sentence with a history link. - still open
+  - No empty state, no alert subscription, no automation guard "never treat the same field twice in a day", and no AI resolution trace. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

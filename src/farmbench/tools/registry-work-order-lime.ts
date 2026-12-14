@@ -2,7 +2,7 @@
  * Lime work-order creation (split from `registry-work-orders.ts` for the
  * 1,250-line file-size gate). Pure move with re-export; no behavior change.
  */
-import { applyLime } from '../engine/soil.ts';
+import { applyLime, LIME_NEUTRAL_PH, PH_OPTIMAL_BAND } from '../engine/soil.ts';
 import { limeStaleStatus } from '../engine/soil-grading.ts';
 import { soilTestResultAvailable } from '../engine/soil-test.ts';
 import { limeRecommendationTonsPerAcre } from '../engine/soil-variable-rate.ts';
@@ -20,10 +20,10 @@ import {
 } from './registry-work-orders.ts';
 
 export const LIME_HOPPER_CAPACITY_KG = 400;
-export const LIME_PH_CEILING = 7;
+export const LIME_PH_CEILING = PH_OPTIMAL_BAND.max;
 /** Lower edge of the full-credit pH band; above it lime is advisory only. */
-export const LIME_SUFFICIENCY_PH_MIN = 6;
-export const LIME_VRA_TARGET_PH = 6.8;
+export const LIME_SUFFICIENCY_PH_MIN = PH_OPTIMAL_BAND.min;
+export const LIME_VRA_TARGET_PH = LIME_NEUTRAL_PH;
 
 // @lat: [[tool-plumbing#Tool plumbing#Work-order variants]]
 /** Creates a lime work order backed by delivered lime inventory (tons). */

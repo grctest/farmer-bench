@@ -121,3 +121,17 @@ Legend: yes = dedicated player-facing surface; partial = reachable through a gen
 - Daily weather generation and soil physics decide the rain event and the crust; the UI attributes it.
 - Replant economics and zone-level replant settlement (`replantEconomics`, `replantZone` in `crop-zones.ts`) remain engine authority.
 - Harvest yield settlement remains engine authority.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
+- **Delivered since the report:** regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - **The stand surface lives in the wrong room.** `FieldStandCard` is mounted inside the Crop desk (`crop-desk.tsx:1091`), while the prompt's field card is the Field desk, which only renders records, live scalars, agronomy hints and quick actions (`field-desk.tsx:345-399`).
+  - **The trigger is a verdict without a comparison.** A destructive badge says "Replant recommended" (`field-stand-card.tsx:200-204`); there is no meter, no trigger line and no "keeping is cheaper" state.
+  - **Replant is a dead-end hand-off.** The button promises a replant but opens the plain plant form, where the guided plan warns the field is occupied (`season-plan.ts:71-75`) and no line shows the second seed bill, crew hours or the remaining window.
+  - **The crust event has no identity.** Rain 24h and 48h only appear as chips while above zero (`crop-plan.ts:76-88`), so the day after the rain the evidence of the event quietly disappears while the crust loss remains.
+  - **The harvest receipt drops the stand story.** Lot-level crust fields are settled by the engine but the Guided Farm's attribution path does not read them, so the loss that was visible in spring vanishes at harvest.
+  - **No keep/avoid decision is remembered.** Nothing in the journal or recap records what the player chose, so the recap cannot teach which choice paid.
+- **Verification:** Wave audit 2026-12-13; spot-checked in source: `FieldStandCard` and its Crop desk mount exist (`crop-desk.tsx`), the Field desk still has no stand card (`field-desk.tsx`), and `WeatherStrip` is now mounted in `farm-summary.tsx:282`.

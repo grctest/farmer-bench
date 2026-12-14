@@ -156,3 +156,27 @@ Legend: yes = a named dashboard surface covers it; partial = a raw record, gener
 - Paddock rest, grazing limits, herd ticks and work orders are engine rules; the UI surfaces the state and the reason.
 - The settled N credit and any immobilization penalty must be engine-published before the UI can show them; the engine currently banks the flat profile credit (`engine/intercropping.ts:455-467`) with no immobilization term.
 - If the engine cannot terminate a companion-only field, the UI shows the refusal with its reason rather than promising a credit it cannot pay.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-05-livestock-and-wildlife.md`): complete herd projection; species module registry.
+- **Still open:**
+  - The ribbon is a chip line, not a field ribbon: `field-desk.tsx:271-299` renders `fieldId · companionId` (`:276-278`), one static note (`:280-282`) and up to four buttons (`:283-296`); no age, forage, rest, residual, parasite load or readiness badge.
+  - It sits in the Field desk inside the farm office (`office-dialog.tsx:207-208,765-767`), not on the field map or the selected-field card, so the "two layers" never appear where the player looks at the farm.
+  - Terminated companions keep their chip: `observe-views.ts:2852-2854` projects `intercropCompanion` whenever `field.intercrop` exists, and `companionFields` (`field-desk.tsx:237-250`) never checks `terminatedYearIndex`, so the note promises a credit that is already banked.
+  - The note is wrong about grazing: "Nitrogen credit settles when the companion is terminated or grazed" (`field-desk.tsx:280-282`); termination banks `profile.nitrogenCreditKgHa` (`engine/intercropping.ts:455-466`), while grazing only returns manure N (`:383-385`) and feed (`:397-406`).
+  - Multi-field prefill: every action receives `field_id: rows[0]?.fieldId` (`field-desk.tsx:291`), so Graze or Terminate launched from the second chip targets the first field.
+  - The id fallback `field-${index + 1}` (`field-desk.tsx:242-247`) can be sent as a real `field_id` when an observation has no id.
+  - Planting cannot preview its forage: `plantIntercrop` returns only `fieldId` and `costCents` (`engine/intercropping.ts:208-212`), and the observation publishes `forageKgHa` only for a cover-mix stand (`observe-views.ts:2855-2859`), not for a companion field.
+  - Grazing cannot preview its cost to the paddock: the result carries cost, consumed forage, feed value, overgrazed and parasite load (`engine/intercropping.ts:417-428`), but not residual after, rest days or manure N, which live only in the stored record (`:367-379`).
+  - Termination cannot teach the payoff: `terminateIntercrop` returns `{ fieldId, costCents: 0 }` (`engine/intercropping.ts:475-479`); the N credit and residue (`:455-467`) never reach the inbox or the field observation.
+  - The only N-credit number in the UI path is the static profile value from `get_intercrop_status` (`intercropping.ts:173`), with no estimate-versus-settled distinction.
+  - No herd-reserve link: `feedReserveKg` is one total (`view-model.ts:163-164,211`) shown in the herd plan (`herd-plan.ts:164-171`) and season plan (`season-plan.ts:137-139`); the grazing increment (`engine/intercropping.ts:399-406`) is not separated from purchased feed and has no history.
+  - Rest and parasite data exist but are unrendered: `PaddockCleanReadout` (`observe-views.ts:506-515`) is projected at `:828`, and no `_astro` component reads `parasiteLoad`, `restDays` or `daysToClean`.
+  - The four tools remain specialist-only: absent from `DEFINITIONS` (`action-catalog.ts:42`), they are dropped from chores in `GameScreen.tsx:263-267` and reach the ribbon only because `buildGameActions` appends uncovered tools (`action-catalog.ts:1261-1277`) and the office dialog receives all actions (`GameScreen.tsx:1049-1057`).
+  - A disabled ribbon action explains itself only through `title` (`field-desk.tsx:288-289`), which keyboard and screen-reader users may never hear.
+  - `glossary.ts:64-69` defines Cover crop but not companion, intercrop, residual, N credit, immobilization, AU/ha or parasite load.
+  - No teaching layer: `ACTION_HINTS` (`hints.ts:3-32`) has no intercrop or grazing key, and the objective list (`tutorial.ts:70-107`) is plant/tend/harvest/sell/day 7 only.
+  - Suggestions surface the standing-companion alert as a raw "Handle terminate_intercrop" card (`suggestions.ts:291-305`); there is no "Clover is ready to graze" card and no residual or rest reasoning.
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

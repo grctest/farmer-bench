@@ -211,6 +211,28 @@ export function SettlementDesk({ context, actions, onOpenAction }: DeskProps) {
   const recovery = recoveryRows(records);
   const discharge = dischargePlan(records);
   const recap = settlementRecap(records, active);
+  const rankAction = actions.find(
+    (entry) => entry.toolName === 'get_elevator_matrix',
+  );
+  const rankLotKey = rankAction?.propertyKeys.find((entry) =>
+    /^(lot_id|lotId|inventory_lot_id)$/.test(entry),
+  );
+  // A selected ticket or contract carries its lot id as a published field, so
+  // the ranking tool opens on the same lot instead of a blank form.
+  const activeLotId = Object.entries(active?.fields ?? {}).find(
+    ([key, value]) =>
+      /^(lot_id|lotId|inventory_lot_id|lot)$/.test(key) &&
+      typeof value === 'string',
+  )?.[1] as string | undefined;
+  const rank = (lotId?: string): void => {
+    if (rankAction === undefined) return;
+    onOpenAction(
+      rankAction.id,
+      lotId === undefined || rankLotKey === undefined
+        ? {}
+        : { [rankLotKey]: lotId },
+    );
+  };
   const onTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
     const index = TABS.findIndex((entry) => entry.id === tab);
     let next: number | undefined;
@@ -359,7 +381,11 @@ export function SettlementDesk({ context, actions, onOpenAction }: DeskProps) {
       >
         {tab === 'tickets' ? (
           <>
-            <DestinationBoard context={context} />
+            <DestinationBoard
+              context={context}
+              {...(activeLotId === undefined ? {} : { lotId: activeLotId })}
+              {...(rankAction === undefined ? {} : { onRank: rank })}
+            />
             <SettlementReceiptBoard
               board={context.desks?.sales?.settlementReceipts}
             />

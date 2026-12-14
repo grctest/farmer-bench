@@ -127,3 +127,19 @@ Legend: yes = a dedicated surface exists today; partial = reachable through a ge
 - Block growth, biennial, age and quality factors are engine calibration; the UI displays them.
 - Owner-hour capacity, care windows and the bearing gate are engine truth.
 - Buyer grades, liens and structure salvage are engine truth; no peach cold chain exists to design around.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-01-consequence-chains.md`.
+- **Delivered since the report** (wave run, per the area plan): work-window strip with wrap-around, alert ranking/dedupe/critical floor, HUD deadline pin, herd care-due card.
+- **Still open:**
+  - The peach thin window 90-150 is the earliest on the farm and the profile's whole teaching point (`perennial-blocks.ts:152-153, 583-585`), but the desk has no early-window banner, countdown or distinct chip: the window alerts panel derives from record keys (`perennial-plan.ts:394-428`) and the generic Alerts tab shows a flat list (`journal-panel.tsx:346-362`).
+  - Crop load is the lightest target of any block (60%, `perennial-blocks.ts:156`) and the profitable move is removing fruit, but the load line is a static number with a cap (`perennial-plan.ts:204-232`); there is no "more fruit is less money" explanation, no fruit-spacing visual, and no before/after grade estimate on the thin button.
+  - The three-year wait and horizon note are missing: `perennialBlockView.yearsToBearing` and `bearsWithinHorizon` (`perennial-blocks.ts:1528-1603`) are published in the field observation (`observability.ts:577-589`) but the desk cannot read the nested object (`record-context.ts:37-64`), and the "Not bearing yet" panel depends on a record field the raw block does not carry (`perennial-desk.tsx:502-526`).
+  - No cold chain exists for peaches - the fruit lot settles as an instant sale (`perennial-blocks.ts:304-313, 1236-1243`) - but no card says so; a player reasonably expects to store fruit, and only finds out at the lot card.
+  - The wrap prune window 350-60 is not drawable and `lastPruneDay` can be misread as a future window by `windowAlerts` (`perennial-plan.ts:403-421`).
+  - The 0.12 biennial dip, ×0.85 and overload terms are engine-side (`perennial-blocks.ts:1487-1509`) and never attributed; the vintage table cannot separate real from advisory or skipped records (`perennial-plan.ts:337-363`).
+  - Structure condition, resale, lien state and refusal risk are not on the block or lot card; the outcomes arrive after submit as `OutcomeBanner` text (`outcome-banner.tsx:179-238`).
+  - Training system and establishment comparison are Manual-only (`perennial-blocks.ts:141-236`), with no Guided entry (`action-catalog.ts:42-949`), and owner hours are charged silently (`perennial-blocks.ts:31-87`).
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

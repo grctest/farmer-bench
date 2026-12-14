@@ -124,3 +124,20 @@ Primary flow: storm alert -> drainage card -> blown-tile row -> blowout card -> 
 - Nightly agronomy wiring decides when a blowout is evaluated; the UI shows the result and never triggers a hidden check.
 - Waterway restoration is not part of a tile repair; the UI states this rather than implying it.
 - Any value the engine does not publish keeps an honest unavailable state with a reason.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
+- **Delivered since the report:** regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - The Water desk's drainage card is a record dump: `outletBlocked`, condition and due day are shown, but there is no capacity meter, no before/after figure and no blowout chip (`water-desk.tsx:1143-1214`).
+  - `DRAINAGE_KEYS` filters for `tile|outlet|wet|waterway|pond|condition|blocked|control|blowout|inspect` (`water-desk.tsx:65-66`), so a record that reports capacity under another key silently hides it.
+  - Entity record fields are capped at 14 (`records.ts:125,149-165`), so a detailed drainage record can lose exactly the tile facts the card needs.
+  - There is no storm alert in the client; the storm and its path are only engine weather (`calibrated-weather.ts:333-340`).
+  - A blown tile is one boolean in a record; it is not attributed to a storm, has no wet-area figure and no repair call to action.
+  - `repair_tile` and `get_drainage_status` exist only in the Manual tool browser; Guided Farm has no chore for either (`action-catalog.ts` has no drainage entry).
+  - The waterway line is absent after a repair, so a repaired field reads as fully healed (`tile-drainage.ts:590-600` restores tiles, not the waterway).
+  - No glossary entry explains tile, blowout, capacity or sediment; the environment terms cover holding windows and setbacks instead (`glossary.ts:394-431`).
+  - The morning journal does not group the nightly blowout check, so the player cannot tell a quiet night from a missed event (`feedback.ts:76-113`).
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

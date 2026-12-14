@@ -132,3 +132,19 @@ Legend: yes = the mode exposes the task end to end; partial = something exists b
 - Tool economics and stage legality are engine and catalog rules (`application-constraints.ts:897-966, 1683-1737`).
 - The multi-season projection is engine advice; the UI renders it as a forecast (`soil.ts:1268-1310`).
 - Resistance feedback from sprays is engine state (`agronomy.ts:614-730`).
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-06-crops-pests-and-perennials.md`):
+  - weed screen
+- **Still open** (this report's own Gaps):
+  - **The central fantasy is deliberately hidden.** The field view replaces the seedbank with a three-value stage and a fixed pressure (`observe-views.ts:2940-2963`), and the UI does not even render that band outside the Crop desk planner, so the player can never watch the meter fall. - still open
+  - **No forecast.** The only forward-looking weed text is one alert sentence for next season (`observe-alerts.ts:2293-2310`); the three-season projection and its assumptions have no surface. - still open
+  - **No ladder.** The scout payload already ranks weeder, hoe and herbicide by cost with hours and chemical flag (`field-work.ts:995-1008`), but the outcome banner shows only a headline (`outcome-banner.tsx:197-238`), so the comparison dies in the tool result. - still open
+  - **No escapes.** `seedbank` growth on escape is engine-side (`soil.ts:1262`) with no player-visible event, and the Night recap has no weed line (`feedback.ts:76-114`). - still open
+  - **No history.** Nothing lists past weed passes with cost and seedbank after; the Pest desk's history is spray resistance only (`pest-desk.tsx:717-729`). - still open
+  - **No cover chip or action on the field card.** Cover-mix credit exists in the planner (`field-pass-planner.tsx:173-199`) but the field card shows only crop, stage and acres (`selected-entity.tsx:13-42`), and no catalog action plants a cover mix. - still open
+  - **Resistance is detached from weeds.** The resistance card lives under the Pest desk (`pest-desk.tsx:859-930`) while the weed window lives in the Crop desk (`crop-desk.tsx:1076-1089`); a weed row has no resistance chip. - still open
+  - **No glossary anchor.** `seedbank` is absent from `glossary.ts` (rotation and cover crop are present at `glossary.ts:56-69`), so a new term has nowhere to open. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

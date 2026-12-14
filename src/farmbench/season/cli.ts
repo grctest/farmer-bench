@@ -94,7 +94,6 @@ interface SeasonCliOptions {
   readonly runs: number;
   readonly days: number;
   readonly maxParallelRuns?: number;
-  readonly maxRoundsPerPhase?: number;
   readonly priceCentsPerToken?: number;
   readonly reportPath?: string;
   readonly dataDir?: string;
@@ -110,7 +109,7 @@ interface SeasonCliOptions {
   readonly allowSmallSample?: boolean;
 }
 
-const SEASON_HELP = `Usage: farmbench season [--season <id>] [--provider <mock|scripted|openrouter|opencode|ollama>] [--model <key>]... [--seed <seed>]... [--seeds <csv>] [--runs <n>] [--days <n>] [--max-parallel <n>] [--max-rounds-per-phase <n>] [--provider-retries <n>] [--inspection-probability <0-1>] [--observability <full|noisy|delayed|missing>] [--perturbation <baseline|reworded|renamed|reordered|units>] [--difficulty <standard|hard|stress>] [--price-cents-per-token <n>] [--report <path>] [--data-dir <path>] [--committed-at <iso>] [--manifest-at <iso>] [--resume] [--allow-small-sample]
+const SEASON_HELP = `Usage: farmbench season [--season <id>] [--provider <mock|scripted|openrouter|opencode|ollama>] [--model <key>]... [--seed <seed>]... [--seeds <csv>] [--runs <n>] [--days <n>] [--max-parallel <n>] [--provider-retries <n>] [--inspection-probability <0-1>] [--observability <full|noisy|delayed|missing>] [--perturbation <baseline|reworded|renamed|reordered|units>] [--difficulty <standard|hard|stress>] [--price-cents-per-token <n>] [--report <path>] [--data-dir <path>] [--committed-at <iso>] [--manifest-at <iso>] [--resume] [--allow-small-sample]
        farmbench season evidence [--season <id>] [--data-dir <path>] [--manifest <path>] [--dominance-seeds <n>]
 
 Runs a committed model season and writes the manifest and report automatically.
@@ -207,9 +206,6 @@ export async function runSeasonCli(
     daysPerAttempt: options.days,
     seasonCommitment: commitment.fingerprint,
     maxParallelRuns: options.maxParallelRuns ?? settings.maxParallelRuns,
-    ...(options.maxRoundsPerPhase === undefined
-      ? {}
-      : { maxRoundsPerPhase: options.maxRoundsPerPhase }),
     ...(options.inspectionProbability === undefined &&
     settings.inspectionProbability === undefined
       ? {}
@@ -725,7 +721,6 @@ function parseSeasonOptions(
     intFlag('--days', 'days', 1, 3650),
     intFlag('--days-per-attempt', 'days', 1, 3650),
     intFlag('--max-parallel', 'maxParallelRuns', 1, 1_000_000),
-    intFlag('--max-rounds-per-phase', 'maxRoundsPerPhase', 1, 1000),
     {
       flag: '--provider-retries',
       key: 'providerRetries',
@@ -850,9 +845,6 @@ function parseSeasonOptions(
       typeof parsed['days'] === 'number' ? parsed['days'] : SEASON_HORIZON_DAYS,
     ...(typeof parsed['maxParallelRuns'] === 'number'
       ? { maxParallelRuns: parsed['maxParallelRuns'] }
-      : {}),
-    ...(typeof parsed['maxRoundsPerPhase'] === 'number'
-      ? { maxRoundsPerPhase: parsed['maxRoundsPerPhase'] }
       : {}),
     ...(typeof parsed['priceCentsPerToken'] === 'number'
       ? { priceCentsPerToken: parsed['priceCentsPerToken'] }

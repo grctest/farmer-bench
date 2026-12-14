@@ -166,7 +166,17 @@ export function runListItem(input: {
           profitable: record.score.profitable,
         }),
     ...(input.createdAt === undefined ? {} : { createdAt: input.createdAt }),
-    ...(record === undefined ? {} : { status: 'completed' as const }),
+    ...(record === undefined
+      ? {}
+      : {
+          // A result card exists for failures too; only a finished season is
+          // completed. Callers may still override with the stored run status.
+          status:
+            record.score.outcome === 'completed' ||
+            record.score.outcome === 'bankrupt'
+              ? ('completed' as const)
+              : ('failed' as const),
+        }),
     hasResultCard: record !== undefined,
     hasManifest: input.hasManifest,
     hasArchive: input.hasArchive,

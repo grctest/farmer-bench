@@ -144,3 +144,20 @@ Legend: yes = the mode has a working surface for this; partial = raw data or a g
 - Finance fields and settlement are engine outputs; the UI displays them and never recomputes a delta.
 - The inbox cap in the session manager is server-owned; the UI can only disclose it.
 - If the delta helper has no live caller outside tests, that is an engine wiring fix, not a UI feature - here it is wired into the tool path (`dispatcher-transcript.ts:97`) but never surfaced to the player.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-03-observability-operations-spatial.md`.
+- **Delivered since the report** (wave run, per the area plan): notices/domains/capacity/cash-flow/spatial projections, Farm Desk shell, Zone Board with quality, Work Orders desk with coverage receipt, Grid telemetry drawer, Day Clock/sleep dialog, Night desk, spatial evidence card.
+- **Still open:**
+  - `src/_astro/src/game/feedback.ts:39-73` derives the summary from counts and cash rather than ids, so it cannot distinguish a replaced record from a new one; `:44` clamps new messages with `Math.max(0, after - before)`, hiding a net-zero churn.
+  - `src/_elysia/app/src/sessions/manager.ts:874-883` caps the inbox at 50 and pops the oldest, which is exactly the case where a count comparison lies.
+  - `src/_astro/src/islands/GameScreen.tsx:220-230` never clears `farmDelta` when a later refresh changes nothing, so the card can describe a stale interval.
+  - `src/_astro/src/components/game/day-recap-dialog.tsx:23-51` repeats the same lines and adds suggestions; it is not the full morning view the engine returns on a new day.
+  - The engine's `ObservationDelta` (`src/farmbench/engine/observe.ts:2911-2949`) with `financeDelta`, `changes`, `workOrderCountDelta`, `noticeCountDelta` and `noticesDroppedDelta` is reachable only through `get_observation` with `mode: 'delta'` (`dispatcher-transcript.ts:49-97`); no dashboard component consumes it.
+  - No UI shows before/after amounts, added or removed ids, or a reconcile check.
+  - `src/_astro/src/api/types.ts` does not type the observation or the delta; `TurnContext.observation` is `unknown` (`protocol.ts:1194`).
+  - Manual has no "compare with previous read" toggle even though the session already keeps the last projected observation (`dispatcher-transcript.ts:44-46`).
+  - The AI job view has no per-delta accounting or reconciliation flag.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

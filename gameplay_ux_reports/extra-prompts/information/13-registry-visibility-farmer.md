@@ -125,3 +125,18 @@ Legend: yes = the surface fully supports it; partial = some support or only in o
 - Tool envelopes and phase-lock errors come from the engine; the UI reports them and never masks them.
 - Phase-banner copy and the dead-tool report route are frontend/server work, not engine work.
 - Any tool whose availability the engine does not publish keeps an honest "unknown" state instead of a UI guess.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-04-information-integrity-interaction-validity.md`.
+- **Delivered since the report** (wave run, per the area plan): evidence drawer, release panel + `GET /release`, integrity and run-verify tabs (Boundaries/Records/Money), info workbench, scheduler fairness.
+- **Still open:**
+  - The server publishes the complete picture: `ToolView` carries `available`, `prerequisite` and `phase` (`protocol.ts:602-614`), and `listToolViews` returns every non-placeholder tool with those flags (`sessions/tools.ts:10-52`). The Guided drawer throws most of it away.
+  - `buildGameActions` (`action-catalog.ts:1183-1264`) only knows a hand-written `DEFINITIONS` list plus *available* specialist tools; a locked specialist tool disappears entirely instead of appearing as a locked card.
+  - `partitionActionGroups` (`action-catalog.ts:1386-1398`) moves every group with no available action into a collapsed "More chores" details block (`GameScreen.tsx:866-879`), which is the opposite of the prompt's visible lock rack.
+  - `ToolIndexDialog` filters by domain and text only (`tool-index-dialog.tsx:22-40,69-81`) and claims to show every available tool while omitting locked ones (`:52-55`).
+  - There is no phase banner: the phase badge is one word (`GameScreen.tsx:755-765`) and nothing explains what the phase enables or which locks will lift.
+  - There is no pin in Guided, no state badge in the drawer, no dead-tool report, and no "what changed" line when the dock reorders.
+  - Manual does better - it lists all tools, sorts available first (`PlayScreen.tsx:222-243`) and prints the prerequisite (`:785-799`) - but still uses raw tool names and has no phase filter.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

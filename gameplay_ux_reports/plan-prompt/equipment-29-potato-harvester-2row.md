@@ -130,3 +130,19 @@ Legend: yes = the surface supports the step today; partial = data or a generic t
 - Potato cure and grade modelling, stone ingestion and bruise math live in the engine; the UI can only display their results.
 - A potato-lift contractor service may not exist in the core catalog; the frontend must show an honest unavailable state rather than invent one.
 - Full-store preflight currently covers bushel lots only; root-store capacity checks are a core dependency. The UI should still show cellar capacity from the root-store numbers it can read.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-08-equipment-fleet.md`):
+  - dealer browser/compare
+  - machine identity page
+- **Still open** (this report's own Gaps):
+  - **No potato-lift window guard.** `EQUIPMENT_LIFTING_CROP` (`machinery.ts:126-128`) names only the beet set, so a 35-day potato harvester order can arrive after the potato harvest window (`potato.json:45-55`) without a warning or refusal. - still open
+  - **No bruise/stone story in one place.** `stoneSurvey` lives in the field-pass planner (`field-pass-planner.tsx:53-114`) and moisture warnings in the machine dossier (`machine-dossier.ts:1147-1229`), but nothing joins them to the harvester or estimates grade risk. - _likely addressed - verify_ (wave: "machine identity page")
+  - **Storage is a later, separate action.** The harvest form has no destination field; a student lifts first and only then discovers a full cellar in `store_root_crop`. - still open
+  - **No cure/grade panel.** The lot passport shows moisture, grade and storability, but not a cure stage, temperature band, damage reasons, or projected value as the prompt asks. - still open
+  - **No pass card.** There is no tonnes-lifted count-up, storage fill during the pass, or boundary-aware stop. - still open
+  - **No honest hire comparison.** The contractor market is grain-oriented; the UI does not say "no potato-lift contractor" - the service simply is not listed. - still open
+  - **Journal cannot reconcile.** No tonnes, grade, damage, fuel, hours, condition and cash deltas in one entry. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

@@ -132,3 +132,19 @@ Legend: yes = the requirement is met on that surface; partial = some evidence is
 - The health diagnostic and the vaccination record are engine state (`herd-health-programme.ts`, `livestock-disease.ts:361-389`).
 - Disease outcomes and their financial effects are engine settlement.
 - Any value the engine does not publish shows an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-16-testing-probes.md`.
+- **Delivered since the report:** proof receipt; envelope witness; call-id replay/conflict ledger; integrity "Try it" drawer with findings; provenance seal; honesty formatters. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - The fridge and efficacy state lives only in `extendedSystems.herdWork` (`herd-work.ts:80-81`) and is returned by two tool payloads (`foundation.ts:388-392`, `herd-work.ts:232-233`); it is absent from `HerdObservation` (`observe.ts:1254`) and from every desk projection (`protocol.ts:931-962`).
+  - `herd.vaccinations` (`herd-state.ts:280-281`) is persisted but not observed, so a player cannot see whether a record exists after a roll.
+  - `power-panel.tsx` reads machine fuel and power-ish records (`power-plan.ts:213-276`) while the fridge warms from the engine power seam; the two stories never meet on screen.
+  - No coverage chip exists: `healthPct` is overall herd health, not the share protected by a current vaccination.
+  - The `HEALTH_DIAGNOSTIC` notice (`herd-health-programme.ts:389-399`) is not in the frontend journal; only tool-call lines are.
+  - The fridge alert's id and message (`herd-work.ts:663-671`) never mention a herd, so it cannot appear in the herd alert block even when it is the cause.
+  - No programme card exists, so a failed roll looks identical to a successful one in the form's raw result details.
+  - `language.ts:3-31` has no entry for cold-chain or vaccination codes; a failed roll is only a boolean in details.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

@@ -132,3 +132,21 @@ Legend: yes = the mode supports it today; partial = a raw readout or one leg exi
 - Electricity prices come from the input market catalog (`utility.json:6-9`).
 - Automation power dependencies come from the automation systems.
 - Usage attribution by activity needs an engine-side energy ledger before any chart is honest.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: in-progress.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`.
+- **Delivered since the report:** market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - The live power state is never rendered. `TurnContext` carries `power: { gridUp, cause, outageDaysRemaining, generatorFuelL }` (`observe.ts:2656-2661`), but nothing in `src/_astro` reads it; the panel infers risk from machine and record fields instead (`power-panel.tsx:112-152`).
+  - The power panel is buried in the Equipment tab and is an asset inspector, not a Utilities card: no current draw, no monthly cost, no bill, no outage history (`power-panel.tsx:160-280`).
+  - Electricity is a catalog input with a price (`utility.json:6-9`) but the Market desk's input price filter does not match it (`INPUT_PRODUCT` `market-desk.tsx:99-100`), so its cost is invisible.
+  - Outage verbs have no guided surface. `get_power_status` (`operations.ts:877-950`), `report_grid_outage` (`operations.ts:834-870`) and `refuel_generator` (`infrastructure.ts:730-760`) are registered tools, but they appear only as generic specialist actions in the tool index (`action-catalog.ts:1262-1277`): no outage card lists them, the Water & Energy tab's own action filter does not match `power`, and there is no offline list or bill context around them.
+  - "Report an outage" is semantically wrong as a player verb: the tool actually puts the grid down for a number of nights with a cause (`operations.ts:834-870`, `power-system.ts:248-330`). A player-facing report should be a message to the utility, not a switch that creates the outage.
+  - There is no "start generator" verb to build. The transfer switch runs automatically; the player's real lever is fuel (`power-system.ts:363-447`; `infrastructure.ts:730-760`), so the outage card should say `Refuel generator` and explain that backup starts itself.
+  - Export is real but unexplained. `sell_power_export` is a one-click action (`action-catalog.ts:852-858`) whose quote (`exportMeterKwh`, `tariffCentsPerKwh`, `creditCents`) appears only as flat engine facts (`market-depth.tsx:730`; `observe-views.ts:1346-1356`); nothing says what kWh means, that the meter is credited first, or that `settle_power_export` is an alias of the same settlement (`diversification.ts:98-144,298-321`).
+  - The prompt's "no grid-export market" explainer would now be false. The replacement - an export primer - does not exist.
+  - Automation cards do not say `paused - no power`; there is no power-gating readout in the automation plan or desk.
+  - No glossary terms for net metering, export tariff, transfer switch or outage (`glossary.ts:18-427`), and the fuel reserve is an estimate only labeled in the panel hint (`power-panel.tsx:148-152`).
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

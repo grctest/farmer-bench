@@ -136,3 +136,19 @@ Legend: yes = a dedicated working surface; partial = a generic or read-only surf
 - Egg grading and prices are catalog/engine truth (`automation-effects.ts:69-72`).
 - Flock production, health and withdrawal come from the livestock system (`poultry.ts`, `herd-plan.ts:629-645`).
 - Power comes from the power system.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-09-automation-infrastructure-energy.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: power & backup card, automation asset cards, nightly log, infrastructure watch, energy site card, rule-bound state.
+- **Still open** (this report's own Gaps):
+  - There is no morning egg card. The collected lot is one row among all inventory (`holdings-card.tsx:119-138`), with `productId` and a value but no grade, no price per dozen and no Sell entry point. - still open
+  - The withdrawal state lives on the herd page (`animals-desk.tsx:574,717`) and in the herd tile (`view-model.ts:195-201`), never beside the egg lot or the Sell action; a player can attempt a sale and only learn from the error. - still open
+  - The collector has no flock link: `equipment-desk.tsx` automation rows show id, kind, status, rule, kW and upkeep only (`equipment-desk.tsx:1356-1390`). - still open
+  - `automationPlan` has no egg vocabulary: no dozens collected, no last run, no bound flock (`automation-plan.ts:193-237`). - still open
+  - Egg price is engine/catalog truth (`automation-effects.ts:69-72`) and market prices are in `context.marketPrices` (`protocol.ts:1209`), but no component joins the egg lot to its price. - still open
+  - No nightly collection line exists; the executions are stored (`automation.ts:57-61,814`) and only returned by `get_power_status` (`operations.ts:929-930`). - still open
+  - `WorkforcePanel` has no automation labour line (`workforce-panel.tsx`). - still open
+  - The 200-head gate and 20-asset cap are engine-side (`automation-profiles.ts:136-147`, `automation-assets.ts:172-177`) with no UI message. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

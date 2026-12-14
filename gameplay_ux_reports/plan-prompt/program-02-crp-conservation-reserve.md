@@ -138,3 +138,19 @@ Legend: yes = the mode exposes the task end to end; partial = something exists b
 - Eligible-parcel flags, conflict rules, payment rate calibration and the annual payment band.
 - Spot-check mechanics, Night posting and once-only guards.
 - Contract persistence over the multi-year commitment and NAV/scoring treatment.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-11-finance-programs-land-and-competitors.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: certification/program matching, capacity ownership split, lien release card, typed readouts, position book, lender/tax cards.
+- **Still open** (this report's own Gaps):
+  - Eligibility is engine-only: `crpCatalogParcelEligible` reads the parcel's `program_eligible` feature (`programs.ts:275-277`; `parcels.json:56`), and `crpEnrollmentGateCode` distinguishes not-eligible, missing acreage report, late report and closed signup (`programs.ts:695-726`), but the parcel board shows only tenure, rent, owner and expiry (`land-desk.tsx:368-425`). - still open
+  - The commitment has no face. The $245-$290/acre band, the 10-15 year term and the $50,000 annual cap (`calibrated-finance.ts:359-367`) appear nowhere before the confirm, so the "contract you cannot casually undo" tension is lost. - still open
+  - The rules note is absent exactly where the confusion is most likely: the Programs desk shows AGI and payment-limit rows for any record that reports them (`programs-desk.tsx:106-152`; `program-plan.ts:220-304`) and never says CRP is exempt. - still open
+  - The planting prohibition is a punishment, not a prevention: the planting path explicitly allows it, records `crp_breach:planted_enrolled_cover`, and leaves settlement to the Night sweep (`registry-work-order-planting.ts:843-868`; `agronomy.ts:1277`). - still open
+  - The map cannot show CRP land, so the spatial "this strip along the creek is set aside" story has no place; the board is fields, herds and buildings (`farm-board.tsx:119-148`). - still open
+  - The payment is guarded once (`programs.ts:247-260`) but there is no statement, no posted-day line and no ledger link, so traceability fails. - still open
+  - The contract clock (years remaining) and payment month are computed by `get_program_status` (`observe.ts:1371-1400`) but never shown, so the long commitment is invisible after enrolment. - still open
+  - Violations and gate failures speak in codes: `PARCEL_NOT_PROGRAM_ELIGIBLE`, `MISSING_ACREAGE_REPORT`, `ACREAGE_REPORT_LATE`, `SIGNUP_WINDOW_CLOSED` (`programs.ts:695-706`) are not in `language.ts:3-38`. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

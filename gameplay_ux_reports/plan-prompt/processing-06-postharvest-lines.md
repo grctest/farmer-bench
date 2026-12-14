@@ -134,3 +134,21 @@ Legend: yes = the mode exposes the task end to end; partial = something exists b
 - Per-line capital and throughput values for the four postharvest lines.
 - Grade derivation from lot/crop state and the processing-window mechanics.
 - The shared graded sale gate across spot, elevator, logistics and Night outlets; NAV.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-12-processing-manure-and-logistics.md`):
+  - typed manure/value-added/postharvest slices
+  - batch wizard
+- **Still open** (this report's own Gaps):
+  - The postharvest chain has no home: it lives inside the Processing desk's regex filters (`processing-desk.tsx:13-17`) and shares its hints with cheese and canning (`95-132`). - still open
+  - The prompt's core teaching - the 7-day window is not shelf life - cannot be taught because neither clock is labelled. The engine even carries both seven-day concepts (`postharvest.ts:163-180` versus `185`), and the alert only fires after the shelf life has passed (`observe-alerts.ts:2226-2260`). - still open
+  - There is no pipeline, so the valid next step for a lot is unknown until a tool refuses with `ALREADY_GRADED` (`postharvest.ts:450-470`) or `NON_ORNAMENTAL_LOT` (`:483`). - still open
+  - Grade improvement is invisible: the output grade is the line grade capped by storage loss, bruising and chilling (`postharvest.ts:106-130`), but no card shows `Grade B -> Grade A` or the price difference. - still open
+  - Capacity is only visible to the agent through `get_postharvest_status` (`crop-animal-expansion.ts:136-180`), and the player never sees which line is the bottleneck. - still open
+  - The 8-line cap and the 6-processing-line cap are never shown together, so the "separate capacity choice" is not legible. - still open
+  - Cooling's value is not explained; a player cannot tell preservation from a free upgrade. - still open
+  - Costs (labour at 30 cents per minute plus energy) are hidden until the batch posts (`postharvest.ts:193,433-520`). - still open
+  - The packhouse is not on the farm map: the board draws fields, herds and buildings only (`farm-board.tsx:119-148,317`). - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

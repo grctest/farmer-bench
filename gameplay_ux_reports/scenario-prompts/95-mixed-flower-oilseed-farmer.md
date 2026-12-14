@@ -130,3 +130,17 @@ Legend: yes = fully supported for that mode; partial = some support with a named
 - Sunflower yields, oilseed prices, rotation penalties and identity-preserved settlement are engine models.
 - Shared-labour cost allocation and NAV buckets per enterprise are engine/scoring authority.
 - If the engine has no separate flower NAV line, the profit split shows the combined line with an honest note rather than a fabricated split.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): flower stand/lot detail; unified sale-gate banner across livestock/milk/flower/grain; ~75 code sentences.
+- **Still open:**
+  - No Two-block board exists; a player cannot see the flower block and the sunflower block side by side with unit badges.
+  - Lot identity has an `FL-` prefix for flowers but no visible enterprise tag on the lot passport (`get_lot_provenance` returns product and lineage, `src/farmbench/tools/registry/quotes.ts:616-670`).
+  - No inventory split view: the storage desk is one list (`src/_astro/src/components/game/storage-desk.tsx:83-130`), so a wrong-column lot would not be visibly wrong.
+  - No channel router: the market desk does not show which enterprise and unit each buyer accepts, and a mismatch surfaces as a raw code.
+  - No shared-crew panel: worker binding and contention are hidden in the generic workforce and task forms.
+  - No profit split with an allocation rule; the flower enterprise panel and general finance are adjacent but never reconcile.
+  - `FLOWER_BUNCH_ONLY` and related unit refusals have no player-facing text (`src/_astro/src/game/language.ts:3-40`).
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

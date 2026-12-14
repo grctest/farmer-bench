@@ -3,7 +3,10 @@ import type { EntityRecordView } from '../src/api/types.ts';
 import {
   agingLadder,
   batchPreview,
+  capacityPlan,
   compareStrip,
+  FLORIST_GRADE_LADDER,
+  gradeLadder,
   lineAccepts,
   processingInputs,
   processingPlan,
@@ -154,6 +157,120 @@ describe('processing line decisions', () => {
       line: cheese,
     });
     expect(preview.warnings.join(' ')).toContain('does not accept potato');
+  });
+
+  test('the postharvest ladder shares the component with its own bands', () => {
+    expect(agingLadder({ kind: 'postharvest', daysLeft: 5 }).band).toBe('fresh');
+    expect(agingLadder({ kind: 'postharvest', daysLeft: 2 }).band).toBe('amber');
+    const red = agingLadder({
+      kind: 'postharvest',
+      daysLeft: 0,
+      kgAtRisk: 40,
+    });
+    expect(red.band).toBe('red');
+    expect(red.sentence).toContain('40 kg at risk');
+  });
+});
+
+describe('grade ladder', () => {
+  test('marks the current rung and never invents a was/now pair', () => {
+    const ladder = gradeLadder('B');
+    expect(ladder.rungs.map((rung) => rung.label)).toEqual([
+      'cull',
+      'C',
+      'B',
+      'A',
+      'premium',
+    ]);
+    expect(
+      ladder.rungs
+        .filter((rung) => rung.state === 'current')
+        .map((rung) => rung.label),
+    ).toEqual(['B']);
+    expect(ladder.rungs[0]?.state).toBe('below');
+    expect(ladder.rungs[4]?.state).toBe('above');
+    expect(ladder.sentence).toContain('not published');
+  });
+
+  test('reads the florist ladder when the grade is a florist stamp', () => {
+    const ladder = gradeLadder('florist_a', FLORIST_GRADE_LADDER);
+    expect(ladder.rungs.at(-1)).toEqual({
+      label: 'florist_a',
+      state: 'current',
+    });
+  });
+
+  test('leaves every rung unmarked for a grade off the ladder', () => {
+    const ladder = gradeLadder('chilled');
+    expect(ladder.rungs.every((rung) => rung.state === 'unmarked')).toBe(true);
+    expect(ladder.sentence).toContain('chilled');
+    expect(gradeLadder(undefined).sentence).toContain('Ungraded');
+  });
+});
+
+describe('line capacity planner', () => {
+  const milkLine = (id: string, remainingKg: number) => ({
+    id,
+    kind: 'cheese',
+    label: `Line ${id}`,
+    capacityKgPerDay: 120,
+    remainingKg,
+    yieldRatio: 0.11,
+    shelfLifeDays: 60,
+    salePriceCentsPerKg: 8500,
+    inputProductId: 'milk',
+    inputAliases: ['milk'],
+  });
+
+  test('fills the oldest lot first and never exceeds remaining capacity', () => {
+    const plan = capacityPlan({
+      lines: [milkLine('L-1', 100), milkLine('L-2', 50)],
+      lots: [
+        { id: 'MILK-NEW', productId: 'milk', quantity: 40, daysHeld: 1 },
+        { id: 'MILK-OLD', productId: 'milk', quantity: 120, daysHeld: 6 },
+      ],
+    });
+    expect(plan.assignments[0]?.lots[0]?.lotId).toBe('MILK-OLD');
+    expect(plan.assignments[0]?.plannedKg).toBe(100);
+    expect(plan.assignments[1]?.plannedKg).toBe(50);
+    expect(plan.leftovers).toEqual([
+      {
+        lotId: 'MILK-NEW',
+        kg: 10,
+        reason: 'Every accepting line is out of capacity today.',
+      },
+    ]);
+    expect(plan.totalPlannedKg).toBe(150);
+    expect(plan.spareKg).toBe(0);
+  });
+
+  test('names why a lot cannot run instead of planning it', () => {
+    const plan = capacityPlan({
+      lines: [milkLine('L-1', 120)],
+      lots: [
+        { id: 'POTATO-1', productId: 'potato', quantity: 30 },
+        { id: 'MYSTERY-1', quantity: 5 },
+        { id: 'EMPTY-1', productId: 'milk', quantity: 0 },
+      ],
+    });
+    expect(plan.assignments[0]?.lots).toEqual([]);
+    expect(plan.assignments[0]?.plannedKg).toBe(0);
+    expect(plan.spareKg).toBe(120);
+    expect(plan.leftovers.map((entry) => entry.reason)).toEqual([
+      'No line accepts potato.',
+      'No line accepts this product.',
+      'The lot is empty.',
+    ]);
+  });
+
+  test('keeps a used-up line in the plan with zero capacity', () => {
+    const plan = capacityPlan({
+      lines: [milkLine('L-1', 0)],
+      lots: [{ id: 'MILK-1', productId: 'milk', quantity: 80 }],
+    });
+    expect(plan.assignments[0]?.remainingKg).toBe(0);
+    expect(plan.assignments[0]?.lots).toEqual([]);
+    expect(plan.leftovers[0]?.lotId).toBe('MILK-1');
   });
 });
 

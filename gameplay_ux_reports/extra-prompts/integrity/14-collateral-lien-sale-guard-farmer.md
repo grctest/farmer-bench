@@ -130,3 +130,20 @@ Legend: yes = fully supported today; partial = some evidence or engine backing b
 - Lender pledges, covenant checks and remedies are engine authority (`lender.ts:470-556`, `846-964`, `1112-1160`); the UI displays the lien state and the posting.
 - The market's sale handler owns the block; the ticket shows the refusal rather than re-implementing it.
 - If a lien or remedy amount is not published, the card keeps an honest unavailable state.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-04-information-integrity-interaction-validity.md`.
+- **Delivered since the report** (wave run, per the area plan): evidence drawer, release panel + `GET /release`, integrity and run-verify tabs (Boundaries/Records/Money), info workbench, scheduler fairness.
+- **Still open:**
+  - The engine guard is genuinely shared: `lienSaleDecision` is used by both the guard and the lot query (`lender.ts:853-873`), `lienSaleStatusForLot` exposes pledged, payoffReady, releaseRequired and the enabling tool (`875-922`), and multiple sale outlets call it (`market-system.ts:1567`; `perennial-blocks.ts:1194`; `machinery-auction.ts:190`). The lot badge and the refusal agree by construction.
+  - But the player-facing words stop at a generic held banner. `OutcomeBanner` classifies the code as held (`outcome-banner.tsx:20-28`), and `explainCode` falls through to "Sale requires lien release." (`language.ts:32-38`) - no lien id, no asset, no next step button, because `enablingTool` is not part of the summary payload for this code path (the alert mapping at `observe-alerts.ts:3829` is the only place that knows `release_lien`).
+  - The rich lender projection is dead on arrival: `lenderObservation` computes pledged ids, payoff-ready ids, released ids, per-lot value and warehouse receipt, borrowing base and enforcement (`observe.ts:3271-3310`), then `buildDesks` stores it as a bounded unknown (`observation.ts:626-640`) typed only as `lender?: unknown` (`protocol.ts:952`). Nothing in `components/game/` reads it.
+  - The finance desk's Collateral table is record-derived and has no lender, lien id, pledge status or release state (`finance-desk.tsx:1171-1246`); the borrowing-base card shows one lien badge for the whole farm (`650-670`), not per asset.
+  - The desk's covenant table is a second, independent derivation from record fields (`finance-plan.ts:320-355`) and can disagree with the engine's `covenantResults` (`lender.ts:470-527`) that `get_lender_status` reports. A player sees the guess, not the verdict.
+  - The remedy is invisible even though it is real money: the breach handler posts the waiver fee, updates cash from the ledger and raises the spread (`lender.ts:1112-1160`), then emits a notice with the fee and cure day (`1163`). The finance desk has no receipt, no breach timeline and no fee preview.
+  - `get_lender_status` already returns pledged collateral with `lienRelease`, `lienPayoff` and `pledged`, the covenant results and the lender identity (`finance.ts:1530-1540`, `1470-1520`), so a pledge card could be built without new engine work - it is simply not called by any desk.
+  - The Guided catalog has a Pledge collateral action (`action-catalog.ts:929-934`) but no Release lien or Pay off lien action, so the release path exists only in Manual's tool list (`finance-credit.ts:895`, `995`).
+  - The glossary teaches the nouns - collateral (`glossary.ts:239-245`), covenant (`246-250`), warehouse receipt (`327-331`), lien (`331-337`) - but nothing connects them to a live asset.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

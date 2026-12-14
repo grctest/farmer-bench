@@ -155,3 +155,21 @@ Legend: yes = fully served today; partial = some of it is visible or doable, but
 - Manifest and archive verification are persistence authority (`run-manifest.ts:77-130`; `archive.ts:226-258`); the UI shows the first broken link.
 - Replay execution is a runner/persistence capability (`replay-cursor.ts`); the UI compares published frames.
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-16-testing-probes.md`.
+- **Delivered since the report:** proof receipt; envelope witness; call-id replay/conflict ledger; integrity "Try it" drawer with findings; provenance seal; honesty formatters. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - There is no Archive desk: the game's Integrity desk audits record links, NAV residual, collateral and duplicate record ids (`integrity-desk.tsx:246-585`), not snapshot identity.
+  - The cached hash is invisible even though it exists as a session snapshot cache (`dispatcher.ts:655-680`) and a canonical subtree cache (`canonical.ts:16`).
+  - Dedupe is silent by design in the store (`snapshot-storage.ts:74-83`); no envelope field distinguishes written from reused, so the journal and job view cannot report it.
+  - `previewDigest` is computed for every preview (`dispatcher.ts:1312`) but `PreviewResult` omits it (`protocol.ts:1240-1248`).
+  - Frame diff hashes are already on the wire (`routes/runs.ts:434-435`) and unrendered (`RunDetail.tsx:446-481`).
+  - Verify collapses three checks into booleans (`RunDetail.tsx:190-199`); the first broken manifest or archive entry is never named.
+  - There is no in-game replay: Replay lives only on the run bench (`RunDetail.tsx:284`), while the game's History desk offers transcript, timeline and inbox (`history-desk.tsx:17-23`).
+  - There is no scratch-copy mutation control; the only mutation path is a real action on the live session (`GameScreen.tsx` action dialog).
+  - Hash teaching copy is absent: the glossary has no hash, snapshot or seed term (`glossary.ts:21-423`).
+  - Progression, the automation drill and the archive empty state have no host screen.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

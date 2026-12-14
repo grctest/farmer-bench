@@ -126,3 +126,18 @@ Progressive disclosure: one windrow and one dry day first; the rain band and bal
 - Seeded daily weather drives windrow moisture; the UI shows the weather-derived value and never accepts a caller-declared label.
 - Storage capacity, lot provenance and the ordinary hay lot are engine authority; the UI reflects them.
 - Any value the engine does not publish keeps an honest unavailable state with a reason.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
+- **Delivered since the report:** regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - The forage-lot view is empty by construction: `FORAGE_LOT_KEYS` keeps the engine's `id` (`observation.ts:770-782`) while `ForageLotView` declares `lotId` (`protocol.ts:1138-1150`) and `list` filters on `entry.lotId` (`observation.ts:171-180`). The Equipment desk therefore always says "No baled forage on hand" (`equipment-desk.tsx:1492-1494`).
+  - Curing windrows are never projected, even though they carry moisture, quality, rain hits and status (`forage.ts:205-217`) and advance from daily weather (`forage.ts:568-600`).
+  - There is no bale dialog: the safe threshold, free storage capacity and the provenance stamp are decided entirely inside `baleForage` (`forage.ts:907-960`) and shown only as a tool result.
+  - The moisture glossary is grain-oriented (`glossary.ts:88-95`); curing, windrow, provenance and combustion have no plain-language entries.
+  - The weather strip that would show the rain band exists only in Manual (`weather-card.tsx:74-107`); the Guided Farm top bar shows high/low/rain for today only (`farm-summary.tsx:83-88`). - likely addressed - verify (matches delivered: weather strip)
+  - Combustion is a notice and a silent lot change (`forage.ts:782-798`); the player sees no lot card heating, no capped-loss line and no remaining quantity.
+  - No feed budget beside the hay storage, and no season recap of bale timing even though early-cut/rain pricing is already state-derived (`forage.ts:944-960`).
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

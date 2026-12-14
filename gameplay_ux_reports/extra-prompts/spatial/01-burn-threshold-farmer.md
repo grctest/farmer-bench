@@ -137,3 +137,19 @@ Primary flow: open the field card → read the nutrition row and burn badge → 
 - The legacy whole-field scalar path remains authoritative when the grid is absent.
 - If the engine does not publish a per-cell value, the UI keeps an honest unavailable state rather than an estimate.
 - Durable burn history and report evidence need engine snapshot and report support before the season card can link to them.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Not supported** · status `triage` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-03-observability-operations-spatial.md`.
+- **Delivered since the report** (wave run, per the area plan): notices/domains/capacity/cash-flow/spatial projections, Farm Desk shell, Zone Board with quality, Work Orders desk with coverage receipt, Grid telemetry drawer, Day Clock/sleep dialog, Night desk, spatial evidence card.
+- **Still open:**
+  - No burn semantics reach the player: `burnFactorsForSoil` (`spatial-nutrients-spray-health.ts:254-289`) and over-rate phytotoxicity (`crop-operations.ts:974-992`) settle into quality, but `FieldObservation` carries no burn, ratio or floor field.
+  - The quality factor is invisible. `gridQualityFactorFor` (`grid-tick.ts:232-251`) mutates the stand used by harvest and by the explain view (`observe-views.ts:2406`) with no labelled number the player can inspect.
+  - The field card is a generic record dump: `FieldDesk` lists scalar fields and up to ten regex-matched hints (`field-desk.tsx:160-229`) with no burn badge, no per-zone split and no "at the limit" wording.
+  - There is no map layer system at all, so "Burn layer", "Coverage mask" and "Buffer hatch" have no home; `FarmBoard` draws one rect per field.
+  - The spray and fertilize dialogs are schema-driven forms. They cannot paint a mask, show a worked fraction, preview burned cells or compare two rates.
+  - Zone ids are free text: `ZONE_SCOPE_PROPERTIES` (`field-work.ts:240-278`) says ids come from `get_zone_detail`, but `entity-options.ts` has no zone option source, so the Guided form asks for an id the player cannot browse.
+  - The only burn-adjacent receipt is a raw details disclosure; `explainCode` has no burn or grid codes and falls back to de-underscored text (`language.ts:32-37`).
+  - The season recap is a ledger-only dialog; there is no Spatial evidence section to pin a pass, fail or unavailable row to.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); spot-checked in source: burn thresholds are now published (`src/_elysia/app/src/sessions/observation.ts:4019`) and rendered in the field card (`field-desk.tsx:795-817`), the glossary defines Burn (`glossary.ts:955-961`) and the season recap has a Burn threshold row (`season-recap.ts:729-737`); no burn layer, mask brush, half-vs-whole comparison or burn receipt was found.

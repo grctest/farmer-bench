@@ -690,12 +690,15 @@ export function MarketDesk({ context, actions, onOpenAction }: DeskProps) {
             onOpenAction(spotAction.id, { [cropKey]: lot.cropId });
           }
         };
-  const openTool = (tool: string): void => {
+  const openTool = (
+    tool: string,
+    prefill: Record<string, unknown> = {},
+  ): void => {
     const name = tool.split(/\s+/)[0] ?? tool;
     const action =
       actions.find((entry) => entry.toolName === name) ??
       actions.find((entry) => entry.toolName.startsWith(name));
-    if (action !== undefined) onOpenAction(action.id, {});
+    if (action !== undefined) onOpenAction(action.id, prefill);
   };
   const inputRows = inputPrices(context);
   const chips = [

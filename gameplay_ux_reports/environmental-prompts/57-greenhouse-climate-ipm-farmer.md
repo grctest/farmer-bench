@@ -145,3 +145,23 @@ Progressive disclosure: mode and humidity first; receipt and mould hours after t
 - Whether a short-cash night heats is engine behavior (`greenhouse-climate.ts:317`, `greenhouse-climate.ts:434-440`); the UI must report what the engine does, not what the prompt wishes.
 - Beneficial suppression and pest pressure are engine systems (`beneficials.ts`); the UI shows the sample and the result.
 - Energy pricing and the shared Night pass ordering are engine systems; the UI shows what was charged.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
+- **Delivered since the report:** regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - The humidity gauge is drawn against the wrong line: `MetricGauge` runs 0-100 and the warning tone comes from the controller target (`field-desk.tsx:341-359`, `game-ui.tsx:116-153`), while the mould threshold is 78 (`greenhouse-climate.ts:28`) and the target defaults to 70 (`observe-views.ts:3148-3149`). At target 90 the card is calm at 85% though the house is above the mould line; at target 70 it warns at 71% though it is not.
+  - The observation publishes no inside temperature, controller fault, energy rate or estimate, mould hours, last scout day or release detail (`observe.ts:1233-1243`), so the card cannot show four of the prompt's header facts; `enablingTool` is collected into `GreenhouseHouse` (`field-desk.tsx:255`, `field-desk.tsx:305-307`) and never rendered.
+  - Sticky cards are presented as a certainty ("18 sticky traps", `field-desk.tsx:375-377`) even though scouting is noisy (`greenhouse-climate.ts:542-550`) and capped at 40 (`greenhouse-climate.ts:29`); there is no range, sample label, read day or stale state, although `lastScoutDay` exists in state (`greenhouse-climate.ts:130-131`, `greenhouse-climate.ts:535-540`).
+  - Beneficial releases are a bare count (`field-desk.tsx:378-380`): no species, cost, days remaining or expected suppression, even though the release records exist (`greenhouse-climate.ts:498-524`).
+  - The `manage_greenhouse` button (`field-desk.tsx:382-395`) opens the generic specialist form in the guided action dialog, which lists only the first 24 of the tool's 484 schema properties (`action-catalog.ts:1252-1256`; `docs/reference/tools/field-work-30.json`), so `mode`, `setpointC`, `targetHumidityPct` and `beneficialId` are unreachable without the raw JSON editor; the pre-filled `field_id` is submitted (`GameScreen.tsx:380-395`) but never displayed.
+  - No mode preview: the climate action's preview reports only "Would change: fields" from the dry run (`action-dialog.tsx:268`), because the humidity blend and energy factor are server-side (`greenhouse-climate.ts:292-307`, `greenhouse-climate.ts:390-462`).
+  - No humidity path, mould-hours clock or nightly receipt: the only night feedback is the day recap's cash line (`feedback.ts:76-101`), and the season recap has no energy, mould or release rows (`season-recap.tsx:100-115`, `game/season-recap.ts`).
+  - No short-cash state and no honest receipt: the charge is silently skipped when cash is short (`greenhouse-climate.ts:317`) while the heat effect is still applied (`greenhouse-climate.ts:434-440`, `greenhouse-climate.ts:469`); scouting is likewise free when cash is short (`greenhouse-climate.ts:551-557`).
+  - The fault has no in-card presence and no repair verb beside the house; only a generic alert mentions `manage_greenhouse action=service` (`greenhouse-climate.ts:690-699`).
+  - No empty state: `GreenhouseBoard` returns `null` when no field has a greenhouse (`field-desk.tsx:319`), so a new player cannot discover the feature from the Field desk.
+  - The prompt places the card on the Crop desk; it lives on the Field desk (`field-desk.tsx:549`), which is the `fields` tab of the Farm Office (`office-dialog.tsx:227`).
+  - No glossary entries for relative humidity, degree-hours or beneficials; the handbook has `Growing degree days` and `Moisture` only (`glossary.ts:43-48`, `glossary.ts:86-90`).
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

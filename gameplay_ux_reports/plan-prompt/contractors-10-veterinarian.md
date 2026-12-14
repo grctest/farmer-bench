@@ -133,3 +133,20 @@ Primary flow: notice a health drop -> open the health card -> triage the band ->
 - Disease progression, treatment efficacy, reproduction and the accuracy/bias reply draw are engine-owned (`consultation.ts:527`); the UX asks only that results and the advice-versus-procedure split are visible.
 - The full drug formulary, dosage and script rules are core compliance systems; the UI reflects the gates that exist.
 - Individual animal personalities or home-life stories are out of scope for this professional-service surface.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-10-people-and-contractors.md`):
+  - consult reply card
+- **Still open** (this report's own Gaps):
+  - `Guided Farm`: no vet clinic and no "Ask a vet" / "Book a procedure" verbs on a herd. The only door is the generic specialist catalog entry in `action-catalog.ts:1250`, and consultation records land in the mixed `InfoDesk` list beside sensors and forecasts. - _likely addressed - verify_ (wave: "consult reply card")
+  - `InfoDesk` renders a consultation as generic scalar fields (`info-desk.tsx:354`): a pending consult, a resolved reply and an expired one look the same, and there is no reply day countdown, no advice-only banner and no "Act on this" link. - _likely addressed - verify_ (wave: "consult reply card")
+  - The consultation alert text uses raw ids and tool names (`consultation.ts:1359` "Consult requested from vet... use manage_livestock action=call_vet"), which is exactly the jargon the lens forbids. - _likely addressed - verify_ (wave: "consult reply card")
+  - No brief composer: the `ActionDialog` textarea (`action-dialog.tsx:419`) has no visible 12-character minimum, no quality hint, no budget chips (24 total / 6 per vet, `consultation.ts:95`) and no fee summary before submit. - _likely addressed - verify_ (wave: "consult reply card")
+  - No procedure sheet: price, script requirement, staff/tool binding and effect preview are spread across separate tools, and `issue_vet_script` (`animal-care.ts:1511`) is not offered from the procedure that needs it. - still open
+  - `euthanize_livestock` requires a vet script, a reason and a head count (`animal-care.ts:1583`), but the form does not name the animals or total, and it can appear among quick actions like any other tool. - still open
+  - `JournalPanel` has no health log: consult, reply, procedure and health delta are not tied together, so the player cannot see that the fee changed nothing while the procedure did. - _likely addressed - verify_ (wave: "consult reply card")
+  - Vet standing prices both the consult (`consultation.ts:402`) and the visit (`call-vet.ts:46`), yet it is invisible everywhere, so the price change looks like an unexplained fee. - _likely addressed - verify_ (wave: "consult reply card")
+  - `AIScreen`: the trace lists `manage_consultation` and `call_vet` as tool names; no decision line separates "consult (advice)" from "procedure (effect)". - _likely addressed - verify_ (wave: "consult reply card")
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

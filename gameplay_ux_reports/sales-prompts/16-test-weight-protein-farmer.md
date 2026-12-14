@@ -128,3 +128,19 @@ Primary flow: harvest -> Quality card (values, bands, marker) -> ladder -> segre
 - The nitrogen-to-protein response and whether that protein reaches the harvested lot and the grade.
 - The malting quality rule and whether its premium reaches settlement.
 - Yield and quality interplay, plus the band tables and buyer requirements.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: in-progress.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`.
+- **Delivered since the report:** market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - No band ladder: the engine publishes the grade/discount schedule and malting premium (`grade-discounts.ts`, `quotes.ts:371-430`) but no UI shows a band, a requirement or a price per band.
+  - The lot's `cropQualityOutlook` (potato rot share, sugar-beet storability, germination decay) is computed in `buildSalesObservationSlices` (`observe-views.ts:904-913,948`) and then dropped by the `SALEABLE_LOT_KEYS` whitelist (`_elysia/app/src/sessions/observation.ts:184-216`), so a real quality signal never reaches the player.
+  - `proteinPct` is a bare line with no gauge, band or sample date (`lot-quality.ts:123-125`); test weight gets a gauge with a made-up 60 lb/bu max (`:282-291`).
+  - Segregation is admonishment, not arithmetic: `mixingWarning` says combining lots lowers the grade (`:246-249`) but never shows the premium lost if the merge happens.
+  - The nitrogen planner is absent: nutrient gauges exist (`crop-desk.tsx:340`) but no target band, expected protein, marginal cost or chance of crossing a band.
+  - Malting contracts are records among many; requirements, tolerances and penalties are not surfaced before signing, and the premium is only visible after settlement (`logistics.ts:1825-1855`).
+  - No quality sample with a time stamp: `sample_lot` is about identity evidence, and lab values appear only as lot fields.
+  - The settlement ticket has no test-weight or protein line; the `explainTicketLine` text for protein (`settlement-preview.ts:345-348`) can only fire if the engine sends such a detail, which the ticket does not show as a band.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

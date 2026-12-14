@@ -109,6 +109,10 @@ function rowFromFacts(
   const band = firstString(facts, /band|rating|tier/i);
   const reputationScore = firstNumber(facts, /reputation|score/i);
   const blacklisted = firstBoolean(facts, /blacklist|blocked|banned/i);
+  const lastCause = firstString(facts, /lastReason/i);
+  const lastCauseDay = firstNumber(facts, /lastUpdateDay/i);
+  const defaults = firstNumber(facts, /(^|\.)defaults$/i);
+  const violations = firstNumber(facts, /(^|\.)violations$/i);
   return {
     id,
     kind,
@@ -117,10 +121,15 @@ function rowFromFacts(
     ...(band === undefined ? {} : { band }),
     ...(reputationScore === undefined ? {} : { reputationScore }),
     ...(blacklisted === undefined ? {} : { blacklisted }),
+    ...(lastCause === undefined ? {} : { lastCause }),
+    ...(lastCauseDay === undefined ? {} : { lastCauseDay }),
+    ...(defaults === undefined ? {} : { defaults }),
+    ...(violations === undefined ? {} : { violations }),
   };
 }
 
-const GENERIC_KIND = /^(neighbour|neighbor|community|organization|counterparty|record)$/i;
+const GENERIC_KIND =
+  /^(neighbour|neighbor|community|organization|counterparty|record)$/i;
 
 function mergeRows(
   base: CounterpartyRow,
@@ -131,6 +140,10 @@ function mergeRows(
   const band = base.band ?? extra.band;
   const reputationScore = base.reputationScore ?? extra.reputationScore;
   const blacklisted = base.blacklisted ?? extra.blacklisted;
+  const lastCause = base.lastCause ?? extra.lastCause;
+  const lastCauseDay = base.lastCauseDay ?? extra.lastCauseDay;
+  const defaults = base.defaults ?? extra.defaults;
+  const violations = base.violations ?? extra.violations;
   const kind =
     GENERIC_KIND.test(base.kind) && !GENERIC_KIND.test(extra.kind)
       ? extra.kind
@@ -143,6 +156,10 @@ function mergeRows(
     ...(band === undefined ? {} : { band }),
     ...(reputationScore === undefined ? {} : { reputationScore }),
     ...(blacklisted === undefined ? {} : { blacklisted }),
+    ...(lastCause === undefined ? {} : { lastCause }),
+    ...(lastCauseDay === undefined ? {} : { lastCauseDay }),
+    ...(defaults === undefined ? {} : { defaults }),
+    ...(violations === undefined ? {} : { violations }),
   };
 }
 
@@ -219,6 +236,11 @@ export interface CounterpartyRow {
   readonly band?: string;
   readonly reputationScore?: number;
   readonly blacklisted?: boolean;
+  /** Latest reputation cause the engine kept, with its day. */
+  readonly lastCause?: string;
+  readonly lastCauseDay?: number;
+  readonly defaults?: number;
+  readonly violations?: number;
 }
 
 /**
@@ -315,6 +337,93 @@ export function counterpartyHistory(
         text: recordText(record),
       };
     });
+}
+
+export interface CounterpartyCause {
+  readonly day?: number;
+  readonly kind: string;
+  readonly delta?: number;
+  readonly source: 'complaint' | 'donation' | 'reputation';
+  readonly detail?: string;
+}
+
+const CAUSE_LIMIT = 12;
+
+function objectOf(value: unknown): Record<string, unknown> {
+  return typeof value === 'object' && value !== null
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
+/**
+ * Per-event standing causes from the community slice: complaint notices with
+ * their signed delta, food-bank donations with their standing gain, and the
+ * latest reputation reason the engine kept. A notice the engine did not
+ * attribute to this counterparty is left out rather than guessed onto it.
+ */
+export function counterpartyCauses(
+  community: unknown,
+  id: string,
+): CounterpartyCause[] {
+  const slice = objectOf(community);
+  const causes: CounterpartyCause[] = [];
+  const standing = objectOf(slice['standing']);
+  for (const entry of Array.isArray(standing['complaintChain'])
+    ? standing['complaintChain']
+    : []) {
+    const record = objectOf(entry);
+    if (record['neighbourId'] !== id) continue;
+    const delta = toNumber(record['standingDelta']);
+    causes.push({
+      ...(typeof record['day'] === 'number' ? { day: record['day'] } : {}),
+      kind: typeof record['kind'] === 'string' ? record['kind'] : 'complaint',
+      ...(delta === undefined ? {} : { delta }),
+      source: 'complaint',
+    });
+  }
+  const neighbours = Array.isArray(slice['neighbours'])
+    ? slice['neighbours']
+    : [];
+  for (const entry of neighbours) {
+    const neighbour = objectOf(entry);
+    if (neighbour['id'] !== id) continue;
+    for (const donationEntry of Array.isArray(neighbour['donationHistory'])
+      ? neighbour['donationHistory']
+      : []) {
+      const donation = objectOf(donationEntry);
+      const gain = toNumber(donation['standingGain']);
+      const amountCents = toNumber(donation['amountCents']);
+      causes.push({
+        ...(typeof donation['day'] === 'number'
+          ? { day: donation['day'] }
+          : {}),
+        kind: 'donation',
+        ...(gain === undefined ? {} : { delta: gain }),
+        source: 'donation',
+        ...(amountCents === undefined ? {} : { detail: money(amountCents) }),
+      });
+    }
+  }
+  const reputation = Array.isArray(slice['reputation'])
+    ? slice['reputation']
+    : [];
+  for (const entry of reputation) {
+    const record = objectOf(entry);
+    if (record['counterpartyId'] !== id) continue;
+    const reason =
+      typeof record['lastReason'] === 'string' ? record['lastReason'] : '';
+    if (reason.length === 0 || reason === 'no history') continue;
+    causes.push({
+      ...(typeof record['lastUpdateDay'] === 'number'
+        ? { day: record['lastUpdateDay'] }
+        : {}),
+      kind: reason,
+      source: 'reputation',
+    });
+  }
+  return causes
+    .sort((left, right) => (left.day ?? 0) - (right.day ?? 0))
+    .slice(-CAUSE_LIMIT);
 }
 
 export interface CounterpartyPlanEntity extends CounterpartyRow {
@@ -433,6 +542,29 @@ export function counterpartyPlan(
       label: 'Blacklist',
       value: blacklisted ? 'yes' : 'no',
       tone: blacklisted ? 'danger' : 'success',
+    });
+  }
+  if (entity.lastCause !== undefined) {
+    lines.push({
+      label: 'Last standing cause',
+      value: `${entity.lastCause}${
+        entity.lastCauseDay === undefined ? '' : ` (day ${entity.lastCauseDay})`
+      }`,
+      tone: 'info',
+    });
+  }
+  if (entity.defaults !== undefined && entity.defaults > 0) {
+    lines.push({
+      label: 'Defaults',
+      value: String(entity.defaults),
+      tone: 'warning',
+    });
+  }
+  if (entity.violations !== undefined && entity.violations > 0) {
+    lines.push({
+      label: 'Violations',
+      value: String(entity.violations),
+      tone: 'danger',
     });
   }
   const seen = new Set<string>();

@@ -124,3 +124,18 @@ Legend: yes = the mode has the surface and the evidence behind it; partial = the
 - Night settlement modules and their order are finance-system authority (`obligations-night.ts:1-8`); the UI shows the ticket.
 - Upkeep accrual and haircuts are engine authority (`upkeep.ts`, `finance-upkeep.ts`); the UI shows the debt.
 - Bankruptcy threshold and score computation are engine scoring authority (`scoring.ts:1208-1277`); the UI shows the reason and the bases.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-16-testing-probes.md`.
+- **Delivered since the report:** proof receipt; envelope witness; call-id replay/conflict ledger; integrity "Try it" drawer with findings; provenance seal; honesty formatters. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - Advancing is the whole verb set of this control, yet it is the least explained action in the game: one click, no confirmation, no forecast, and in Guided no journal entry at all (`GameScreen.tsx:587-594`). The player learns what happened only from the day-recap dialog (`day-recap-dialog.tsx:23-58`) or by noticing the HUD.
+  - The Night is invisible as a process. Its subsystem order is documented in code (`obligations-night.ts:1-8` lists lease rent ninth, machinery leases sixteenth, property tax seventeenth, upkeep eighteenth; `insurance-night.ts:1-6` places insurance seventh after payroll), but no surface shows a posting list with amount, once-only key and order.
+  - There is no idle card and no "start farming" exit from idling; the player who does nothing gets no narrative acknowledgment that the world kept running.
+  - Upkeep debt is only rendered for automation assets, as a one-line plan value; there is no per-asset debt points, haircut or next accrual, and no service action in that view.
+  - The score floor panel does not exist: the Integrity desk's NAV residual is an accounting check (`integrity-desk.tsx:274-315`), not a holding-vs-liquidation comparison. `SessionView.navCents` silently switches to the forced-liquidation basis on bankruptcy (`manager.ts:570-578`, `facade.ts:129-138`) without saying so.
+  - A bankruptcy has no in-game screen: the season recap shows Outcome and a Profitable gate (`season-recap.ts:218-231`) but not the reason, the day, or what liquidation left.
+  - There is no "advance was idempotent / snapshot already written" message, so a double advance is indistinguishable from a normal one.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

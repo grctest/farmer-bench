@@ -149,3 +149,20 @@ Legend: yes = dedicated player-facing surface; partial = reachable through a gen
 - Applying forage weather to pollination efficacy is engine work: `pollinationFactor` already consumes `forageWeatherFactor` at the agronomy seam (`src/farmbench/engine/agronomy-field-weather.ts:8-28`), but no per-contract weather factor is published for the card.
 - A weather-depressed versus counterfactual nectar estimate for the harvest preview is engine work; today only the settled pile exists.
 - Harvest capacity, grade and settlement remain engine authority (`apiary-quality.ts:128-180`, `:913-944`; `registry-apiary-harvest.ts:68-72`, `:414-427`).
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
+- **Delivered since the report:** regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - **The hive card stops at one number.** It shows `forage N%` but no rain, wind, temperature or gate (`apiary-desk.tsx:238-252`); those inputs live one tab away and farm-wide (`:569-622`), so "can they fly today?" is still a two-screen read.
+  - **Every hive gauge shows the same value.** The published index depends only on weather and bloom (`src/farmbench/engine/observe-views.ts:3795-3808`), yet the desk draws one gauge per hive (`apiary-desk.tsx:629-647`), implying per-hive measurement that does not exist.
+  - **The gauge's 60/30 colour cutoffs are invented UI bands** (`apiary-desk.tsx:642-645`) and are not labelled as such; the engine publishes no flyable threshold.
+  - **No temperature band** even though min/optimal/max are calibrated (`apiary-quality.ts:29-42`); the UI cannot honestly draw 18-32 °C without a published band field.
+  - **The 7-day forecast is on the wire and unused by the apiary** (`protocol.ts:1152-1165`; `observation.ts:1118-1140`; only `water-desk.tsx:358-359` reads it).
+  - **Parsed but unrendered hive data:** `nectarWindow` is parsed per hive (`apiary-plan.ts:176-187`, `:334-336`) and never shown on the card or detail; the Bloom tab shows field windows instead (`apiary-desk.tsx:512-546`).
+  - **Pollination tab has no bloom stage or forage forecast** - only overlap days and a settlement-risk chip (`apiary-desk.tsx:686-705`), so the contract's weather exposure cannot be judged before settlement.
+  - **No harvest preview surface:** grade, extraction/storage capacity and the capacity note are returned (`registry-apiary-harvest.ts:414-427`) but filtered out of the ticket (`settlement-preview.ts:37`).
+  - **No season learning, tutorial or gate alert:** apiary alerts are need-based (`bees.ts:854-961`) and the recap has no apiary block (`season-recap.ts:146-149`).
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

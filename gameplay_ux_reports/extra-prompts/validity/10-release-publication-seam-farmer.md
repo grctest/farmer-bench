@@ -136,3 +136,21 @@ Legend: yes = the surface supports it today; partial = an adjacent element exist
 - The release commands and the release workflow are release authority (`scripts/release.ts:118-190`).
 - Season leaderboard building, evidence collection and report writing are report authority (`src/farmbench/season/reports.ts`).
 - The validity release report, the V1-V9 definitions and the V7 dominance minimum are validity authority (`src/farmbench/validity/`); the UI displays their verdicts.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-04-information-integrity-interaction-validity.md`.
+- **Delivered since the report** (wave run, per the area plan): evidence drawer, release panel + `GET /release`, integrity and run-verify tabs (Boundaries/Records/Money), info workbench, scheduler fairness.
+- **Still open:**
+  - The V1-V9 report never reaches the dashboard. `validityReleaseReport` (`gates.ts:559-568`) is called by `evaluatePublicationGate` (`publish-gate.ts:66`), `src/farmbench/validity/evidence.ts:379` / `:390` and `scripts/validity-gates.ts:144` / `:379` / `:665`; no file under `src/_elysia` imports it.
+  - The season report route drops what the artifact can carry. `SeasonReport` has `validity` and `catalogProvenance` (`reports.ts:87-88`) and `writeSeasonReport` persists them (`:618-629`), but `/api/seasons/:seasonId/report` builds from attempts only (`src/_elysia/app/src/routes/seasons.ts:194-224`, `buildSeasonReport` at `:206`) and `SeasonReportView` exposes no validity, dominance or report state (`protocol.ts:374-381`).
+  - No UI reads the season report. `getSeasonReport` (`client.ts:213`) has no caller, and `src/_astro/src/pages` contains ai, compare, game, index, play, runs, settings - no seasons page.
+  - The five-row summary is run-artifact scope. Rows are manifest / archive / ranking / outcome / provenance (`validity-summary.ts:141-147`); `releaseReady` means all five pass (`:150`); `buildValiditySummary` is called only from the run-report route (`routes/runs.ts:584`).
+  - The badge fix is honest but cosmetic relative to the seam. `ReleaseBadge` (`evidence-card.tsx:46-55`) and the paragraph (`:90-94`) now say publication is decided elsewhere, but nothing elsewhere is reachable from the dashboard, so the sentence points at an absent surface.
+  - The badge lives only in the AI cockpit. `EvidenceCard` renders in the Run detail Report tab (`src/_astro/src/islands/RunDetail.tsx:558`, `:571`); the Guided Farm Integrity desk (`src/_astro/src/components/game/integrity-desk.tsx:190`) and its tab (`office-dialog.tsx:179-181`) have no release content.
+  - The dominance premise is false at the default. The collector defaults to exactly 4 seeds (`exploits.ts:1033`), which is V7's minimum (`gates.ts:895`), so the default satisfies V7 with zero margin rather than failing it; a probe that must be denied needs an explicit below-minimum count, which `reports.ts:496-502` otherwise rejects.
+  - The release sequence is script-only. `RELEASE_COMMANDS` (`scripts/release.ts:118-190`) runs validity-gates, validity-publish and nightly-gate; the ordering is asserted in `scripts/release-check.ts:84-98`; `dist/release.json` is written only when the collection is publishable (`release.ts:452-466`) and records validity and nightly blocks (`:497-514`); nothing serves `dist/` to the dashboard.
+  - Publication is a dry run. The CLI prints "publication approved; no artifact emitted by this dry-run CLI" (`cli.ts:291-294`) and exits 2 on refusal (`:285`).
+  - Test expectations are stale. `src/_astro/tests/evidence-card.test.ts:53`, `:61` and `:67` still assert "Release-ready" / "Not release-ready", which `ReleaseBadge` no longer renders (`evidence-card.tsx:46-55`); the Evidence column above is audited against source, not that suite.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

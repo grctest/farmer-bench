@@ -137,3 +137,19 @@ Legend: yes = the mode exposes the task end to end; partial = something exists b
 - Control values, habituation and persistence are engine and catalog data (`wildlife.ts:96-133`).
 - Crop and lot damage settlement are engine rules; today the effect is a yield factor with an 18% cap.
 - A rabbit fence, trap line and edge/habitat pressure model are catalog and engine additions; only repellent targets rabbits today.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-05-livestock-and-wildlife.md`):
+  - pond/wildlife/beneficial cards
+- **Still open** (this report's own Gaps):
+  - **No rabbit control exists beyond repellent.** `repellent` is the only profile whose targets include rabbit (`wildlife.ts:115-123`); the deer fence targets deer alone (`wildlife.ts:97-105`), and no rabbit fence, trap line or edge mowing is in the catalog. The prompt's central "fence the edge" decision cannot be made. - _likely addressed - verify_ (wave: "pond/wildlife/beneficial cards")
+  - **The edge model is absent.** Rabbit pressure is a seeded per-field value (`wildlife.ts:203-231`), so a browse note saying damage clusters at hedgerows would be invented copy. The map has no hedgerow, margin or edge layer. - _likely addressed - verify_ (wave: "pond/wildlife/beneficial cards")
+  - **The window is shown nowhere.** The damage window is day 1-90 in run-day terms, roughly March to May, while the pressure curve runs to about day 170 (`wildlife.ts:223-228, 488-499`); a June sighting shows pressure with no damage left, and nothing explains that. - _likely addressed - verify_ (wave: "pond/wildlife/beneficial cards")
+  - **No damage read.** The yield factor (`src/farmbench/engine/agronomy.ts:1693`) and the cap are not surfaced, and the affected crop is not named on any rabbit surface. - still open
+  - **Repellent habituates fast and invisibly.** Efficacy is 0.38 with 0.009/day habituation (`wildlife.ts:122-123`), so it is nearly gone after a month; the UI shows only a `habituated` badge if a record happens to carry it (`pest-desk.tsx:652-654`). - _likely addressed - verify_ (wave: "pond/wildlife/beneficial cards")
+  - **No removal path.** Only `install_wildlife_control` exists (`registry/wildlife.ts:27-266`). - _likely addressed - verify_ (wave: "pond/wildlife/beneficial cards")
+  - **Staleness is unprotected.** The install payback check falls back to hidden pressure (`wildlife.ts:699-703`). - _likely addressed - verify_ (wave: "pond/wildlife/beneficial cards")
+  - **No rabbit suggestion or glossary anchor.** `suggestions.ts` has no wildlife branch (`src/_astro/src/game/suggestions.ts:291-305`); `glossary.ts` has no habituation or break-even term. - _likely addressed - verify_ (wave: "pond/wildlife/beneficial cards")
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

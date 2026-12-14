@@ -138,3 +138,20 @@ Legend: yes = reachable and complete for the requirement; partial = reachable bu
 - GDD accumulation, frost dates and hybrid trait values are catalog/engine truth.
 - Moisture shrink, drying physics, grade discounts and elevator settlement are engine authority.
 - Per-field and per-enterprise P&L needs engine attribution; the UI must show "not available" rather than derive it.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): flower stand/lot detail; unified sale-gate banner across livestock/milk/flower/grain; field-card primitive; ~75 code sentences.
+- **Still open:**
+  - `crop-season-wizard.tsx:25,49-57` is a two-step field/operation picker, not the prompt's one-step-per-decision season plan; crop, variety, seedbed, planting window and insurance deadline are absent.
+  - `season-plan.ts:30-105` `cropPlan` shows field facts and one operation but no expected margin, so "before committing" cannot be answered.
+  - `crop-desk.tsx:100-118` `daysToNextPhase` is a frontend heuristic over `BOUNDS` and `daysToMaturity`, yet `crop-desk.tsx:820-824` presents it as a plain chip with no estimate marker.
+  - `crop-desk.tsx:1095-1142` harvest readiness has no shrink, drying cost or storage-risk number; `crop-plan.ts:338-344` only warns in words.
+  - `crop-desk.tsx:1188-1220` bin rows are not interactive; there is no lot passport, no holding days, no grade and no path to the Storage desk.
+  - `sale-estimate.ts:13-44` has no elevator fees, moisture discount or haulage line, and no source per line; the settled ticket only appears after a delivery is settled.
+  - `season-recap.ts:234-293` is a journal-category count, not a per-field or per-enterprise net; the prompt's "best and worst decisions" has no data source.
+  - `suggestions.ts:91-95` guesses `frost -> spray` and `heat -> irrigate`; the engine's own `enablingTool` is only used in the generic alert loop (`suggestions.ts:291-305`).
+  - `crop-desk.tsx:806-825` puts five chips and a full card stack above the fold; the desk is a long scroll of 12 cards with no hierarchy between "act now" and "reference".
+  - No AI crop view: `AIScreen.tsx` streams logs and `RunDetail.tsx` lists tool names and error codes, with no field grouping or deltas.
+- **Verification:** spot-checked in source: `crop-desk.tsx` (incl. the Rotation & calendar block at :1744) and `crop-season-wizard.tsx` are present and wired.

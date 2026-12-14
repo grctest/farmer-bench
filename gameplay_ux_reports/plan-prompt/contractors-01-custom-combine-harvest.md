@@ -128,3 +128,20 @@ Legend: yes = a dedicated, legible path in that mode; partial = the desk or raw 
 - Seeded crew-day pools, Gaussian demand, the rate curve, reputation math and settlement are core-owned (`contractor-capacity.ts`, `coop-system.ts`); the UI presents the published quotes, capacity and results.
 - Harvest quality and moisture rules are engine-owned; the UI reflects them in the settlement rather than recomputing them.
 - Header compatibility and combine settings are engine rules; the UI should surface the refusal and the enabling tool, not duplicate the check.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-10-people-and-contractors.md`):
+  - contractor shelf/peak marker
+- **Still open** (this report's own Gaps):
+  - The quote view publishes a rate and remaining percentage but not the pool, booked share or base rate (`crew-plan.ts:79-115`), so the player cannot see why the rate climbs or where week 30 is. - _likely addressed - verify_ (wave: "contractor shelf/peak marker")
+  - The peak marker, base rate and ceiling multiple exist in the engine (`contractor-capacity.ts:18-19,73-85`) and nowhere in the client. - _likely addressed - verify_ (wave: "contractor shelf/peak marker")
+  - Maturity is invisible before booking. A booking on an immature stand is accepted, then deferred at Night with a notice (`coop-system.ts:890-920`) that never reaches the dashboard; only the immediate hire path refuses `CROP_NOT_MATURE` (`hire-contractor.ts:833-847`). - still open
+  - The booking projection drops `standStage`, `enablingTool`, `nextEnablingTool` and `recordedOnly` (`observation.ts:517-534`) even though the engine computes them (`observe-views.ts:4755-4809`). - still open
+  - No standing-effect preview or receipt: +2 is applied on immediate hire and at settlement (`hire-contractor.ts:1139-1153`, `coop-system.ts:1252`), -3 on forfeiture (`coop-system.ts:609`), and the multiplier formula is never explained. - still open
+  - No settlement card for a booking: the selected record only says `Settled` or `Open / quoted` (`contractor-desk.tsx:201-209`), and grain delivered is not compared with cost. - still open
+  - There is no "you have booked this week" marker and no post-booking task ("Wait for maturity", "Rebook if the window will be missed"). - still open
+  - Cancellation is buried in the All tools list; the confirm is a generic form submit, not a consequence dialog. - still open
+  - The cheapest-week badge is the only seasonal cue; it does not say that the rate tracks scarcity or that peak demand sits at week 30. - still open
+- **Verification:** 2026-12-13 wave audit; spot-checked in source: the contractor shelf now shows per-week rate/acre, booked, pool, left and capacity-left columns with cheapest and peak badges (`contractor-desk.tsx:420-480`; `crew-plan.ts:76-126`), which covers the pool/booked-share and peak-marker gaps; maturity-before-booking was not found stated in the client.

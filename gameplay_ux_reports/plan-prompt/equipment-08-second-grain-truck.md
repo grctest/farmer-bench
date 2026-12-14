@@ -129,3 +129,19 @@ Legend: yes = the mode exposes the task end to end; partial = something exists b
 - The economic claim of parallelisation is a simulation outcome, not something the UI can manufacture.
 - Distance fuel accounting and default bushel weights are core mechanics (`crop-haul.ts:383-457`).
 - Auction and lien settlement are core.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-08-equipment-fleet.md`):
+  - dealer browser/compare
+- **Still open** (this report's own Gaps):
+  - The upgrade is invisible: the shop has no "Second grain truck" card and no lead-time or price (`shop-dialog.tsx:124-133`; `equipment.json:277-303`), and no suggestion measures hauling as the bottleneck (`suggestions.ts:111-125,260-274`). - still open
+  - There is no dispatch board. Hauls are driven one at a time through the wizard (`haul-settle-wizard.tsx:131-241`); the two units never appear as lanes with load, destination, ETA, queue wait and status. - still open
+  - Shared bottlenecks are scattered: elevator queue in one wizard line (`haul-settle-wizard.tsx:121-126`), bin capacity in Storage (`storage-desk.tsx:319-362`), dryer throughput in Equipment (`equipment-desk.tsx:1440-1486`). Nothing says "this caps your second truck". - still open
+  - The with/without claim has nowhere to land: the season recap reports money and decisions (`season-recap.ts:374+`) but no delivered-bushels or cost delta for one vs two trucks. - still open
+  - Per-unit identity is thin: `MachineRow` shows id, condition and Down (`equipment-desk.tsx:233-274`); no per-unit fuel, service clock, driver or assigned load in one card. - still open
+  - A breakdown is not contained in the UI: the Down badge is per machine, but no board flags the stalled load while the other lane keeps working, and there is no transfer action. - still open
+  - Compliance is per load per truck in the engine (`crop-haul.ts:383-457`) but has no per-lane UI, so an overload on truck 2 looks the same as truck 1. - still open
+  - Yard fuel is not checked as a shared supply before two refuels; only the power summary shows fuel on hand (`equipment-desk.tsx:1526-1566`). - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

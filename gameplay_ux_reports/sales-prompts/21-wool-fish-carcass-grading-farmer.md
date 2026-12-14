@@ -133,3 +133,21 @@ Primary flow: shelf → lot → inspect grade and yield → sell or send to proc
 - Dressing yields, fish grade thresholds and processor acceptance rules are engine calibration.
 - Animal feeding, breeding and health effects on grade come from the livestock systems.
 - Processor capacity and delivery-slot scheduling are machinery/processing rules; the UI only presents them.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: in-progress.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`.
+- **Delivered since the report:** market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - There is no animal-products shelf. Wool, fish and meat are single rows among every other lot, so the player cannot compare the three enterprises at a glance.
+  - Dressing yield never reaches the player. The carcass grade is derived (`livestock-processing.ts:280-430`) and acceptance consumes weight and grade (`:931-1015`), but the lot view has no yield field and the processing wizard only shows a yield if a record happens to report one (`game/processing-plan.ts:111-140`).
+  - Processor acceptance is invisible before delivery: the player learns about underweight, welfare floor, quarantine, withdrawal or capacity only from the result (`livestock-processing.ts:954-1015`). There is no processor card and no "would be rejected today" list.
+  - Rejection reasons are not given a human surface. `processorDeliveryAcceptance` returns `reasons`, but the banner ignores detail (`outcome-banner.tsx:194-240`), and no ticket keeps the lot with its reason.
+  - The fish path is a trust trap in the shared table: with no market quote for fish, `netQuoteCentsPerUnit` floors at 1 cent (`observe-views.ts:873-883`) while `sell_fish` settles at the provisional price and its grade multiplier (`animal-enterprises.ts:1601-1618`; `crop-animal-expansion.ts:659-700`). A player reading the table sees a near-worthless lot.
+  - The `ponds` desk slice - fingerlings, days growing, days remaining, harvest readiness, health - is already on the wire but unrendered (`protocol.ts:951`; `sessions/observation.ts:632`).
+  - No grade inspection exists for animal products: the badge is a letter with no expander and no "what moved it" (`market-depth.tsx:118-131`).
+  - The processor queue, delivery slots and late-sale discount are engine concepts (`livestock-processing.ts:439-460,772-880`) with no UI.
+  - Wool clip history and fish pond history live only in generic records; there is no enterprise trend.
+  - Locked grade hints ("breed or feed for a finer fleece") are absent; the player sees nothing rather than a locked path.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

@@ -127,3 +127,19 @@ Legend: yes = the mode supports it today; partial = a raw readout or one leg exi
 - Hours accrual depends on work-order recording in the machinery system.
 - The machinery NAV bucket and net-worth aggregation come from the scoring/finance engines.
 - Breakdown reliability modelling, if added, is engine work beyond this UX.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: in-progress.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`.
+- **Delivered since the report:** market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - The value decomposition is missing: `realisticResaleValueCents` applies condition once, then hours/age appraisal and the 25% used-sale haircut (`machinery.ts:579-616`), but the desk shows only the final resale and book (`equipment-desk.tsx:542-553`), so the player cannot see why a 90%-condition machine is worth far less than its full-condition value.
+  - Age is engine-only: `machineAgeYearsAt` exists (`machinery.ts:1937-1976`) and `sell_machine` even returns `ageYears` (`machinery.ts:1592-1607`), but `MachineView` carries no acquisition date or age, so the valuation tab cannot show it.
+  - No depreciation line: the annual age factor and hours scale (`machinery.ts:1925-1930`) are constants with no UI presence anywhere in `machine-dossier.ts` or `equipment-desk.tsx`.
+  - Repair is priced but not evaluated: `repairQuote` aggregates parts and labour (`machine-dossier.ts:264-295`), yet nothing computes the condition gain or the resale after repair, so "costs more than it adds" can never be shown.
+  - The repair thresholds are inconsistent: the equipment gauge warns below 70 and fails below 40 (`equipment-desk.tsx:112-114`), while the care plan warns below 60 and calls below 30 critical (`machine-plan.ts:56-62`, `79-81`).
+  - Net worth is opaque: the machinery bucket comes from merged finance fields (`finance-plan.ts:441-477`) and is rendered as one `LedgerTable` row group (`finance-desk.tsx:773-781`); no machine ids or values are attached.
+  - No reliability story: `outOfService` and `repairTimeDays` show a breakdown after it happens (`equipment-desk.tsx:788-798`), but there is no risk indicator before working a low-condition machine.
+  - Hours have no trend: the dossier shows a single `Engine hours` figure (`equipment-desk.tsx:510-517`), not hours this year versus lifetime.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

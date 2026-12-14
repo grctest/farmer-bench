@@ -134,3 +134,19 @@ Legend: yes = a dedicated surface exists today; partial = reachable through a ge
 - Pollination yield math, colony health, apiary seams and bloom estimation from GDD are engine-owned; the UX only makes their state legible.
 - Live per-hive fee calibration and hive asset value come from calibrated livestock data; the UI must not hardcode a different price.
 - Whether apiary standing changes contract terms is a core rule; the UX reports the relationship honestly and does not invent terms.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-10-people-and-contractors.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: crew readiness + worker cards, counterparty standing, contractor shelf/peak marker, consult reply card, delegation board.
+- **Still open** (this report's own Gaps):
+  - `desks.apiary` is projected (`protocol.ts:936`; `observation.ts:628`) with bloom calendar, drift geometry and per-contract `bloomOverlapDays`, `deliveryBasis`, `settlementRisk` (`observe-views.ts:3722-3850`), but the only render is a filtered scalar strip plus a read-only contract list in the Neighbours desk (`neighbours-desk.tsx:285-291,630-676`). - still open
+  - The guided catalogue has no pollination or beekeeping chore; `manage_bees` is reachable only as a specialist entry through More tools (`action-catalog.ts:1266-1296`, `apiary.ts:46-53`). - still open
+  - The field card has no bloom window or pollination outlook, so the player never sees step 1 of the core loop ("Pollination: low"). - still open
+  - There is no hive-count stepper, recommended-count display or coverage bar; the generic numeric input cannot say "0.5 hives/acre recommended for canola". - still open
+  - The accept preview never shows the total fee, the colony placement, or the on-farm contribution given up; the one-contract-per-field check is only an engine refusal. - still open
+  - No contract inspector or settlement card exists; settlement lands as raw inbox/tool text with no NAV line. - still open
+  - The spray warning lives inside pest triage only, not on the Spray a field action, the plan tray, or a planned spray order. - still open
+  - `glossary.ts` has no bee or pollination term and `suggestions.ts:120-341` has no bloom or contract nudge. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

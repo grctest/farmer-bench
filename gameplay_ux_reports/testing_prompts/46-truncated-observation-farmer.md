@@ -144,3 +144,21 @@ Legend: yes = fully served today; partial = some of it is visible or doable, but
 - Severity and deadline ordering happen in observation building before any cap; the UI cannot reorder its way out of a bad source order.
 - Whether the enabling tool exists for a state is decided by the tool registry; the UI can only show presence or absence.
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-16-testing-probes.md`.
+- **Delivered since the report:** proof receipt; envelope witness; call-id replay/conflict ledger; integrity "Try it" drawer with findings; provenance seal; honesty formatters. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - The prompt window is computed and discarded from the player's view: `PromptWindow` has `estimatedChars`, `maxPromptChars`, `overflow`, `trimmedSections`, `alertsDropped`, `criticalAlertsDropped`, `droppedCriticalAlertIds`, `droppedDeadlineAlertIds`, `droppedCriticalEnablingTools` and `truncated` (`prompt.ts:60-99`), and `session.ts:643-654` records only two of them in transcript evidence.
+  - The transcript view erases that evidence: `TranscriptEntryView` carries seq, tick, phase, round, tool calls and error code only (`protocol.ts:270-277`).
+  - There is no day-prompt preview in the AI cockpit: AIScreen lists jobs, run details, logs and a transcript link (`AIScreen.tsx:869-1010`), and RunDetail's transcript tab shows tool calls and error codes (`RunDetail.tsx:578-648`).
+  - Ranking is invisible: `selectPromptAlerts` sorts by severity then id and de-duplicates (`prompt.ts:277-294`), while the journal's Alerts tab prints the raw order and only ten entries (`journal-panel.tsx:346-360`).
+  - Dropped notices are silently gone in the dashboard: the 25-notice trim (`prompt.ts:697-703`) has no counterpart list, even though the server records `trimmedSections`.
+  - The 200/300 tool slices are silent: `tool-index-dialog.tsx:40` and `PlayScreen.tsx:759` cut the list with no "showing 200 of N" label, while `TurnContext.tools` holds every available tool (`protocol.ts:1213`).
+  - The critical reachability pairing is absent: enabling tools for dropped critical alerts exist only in the truncated floor payload (`prompt.ts:455-460`), and a player can never see "this alert survived, its tool did not".
+  - Reduced observability can remove a critical alert before the slice (`prompt.ts:536-551`), and the `unobservableCriticalAlerts` record (`:83-89`) is not surfaced either.
+  - The floor is a constant with no player-facing explanation; a cut below it is only an `overflow` flag (`prompt.ts:874-917`).
+  - No saved truncation record exists for replay, so a student cannot compare two floods on the same seed.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

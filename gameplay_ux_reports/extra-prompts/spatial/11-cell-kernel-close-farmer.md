@@ -123,3 +123,19 @@ Legend: yes = the mode can do this today; partial = a fragment exists but not th
 - The day-close kernel, its sensitivities and the thermal fallback are engine-owned (`spatial/kernels.ts`).
 - Grid tick accumulation and dirty-bit handling are engine-owned (`spatial/grid-tick.ts`).
 - The UI displays closed values and never recomputes quality itself.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Not supported** · status `triage` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-03-observability-operations-spatial.md`.
+- **Delivered since the report** (wave run, per the area plan): notices/domains/capacity/cash-flow/spatial projections, Farm Desk shell, Zone Board with quality, Work Orders desk with coverage receipt, Grid telemetry drawer, Day Clock/sleep dialog, Night desk, spatial evidence card.
+- **Still open:**
+  - `src/_astro/src/game/feedback.ts:13` `FarmDelta` tracks cash, messages, alerts, deadlines, day and phase - no quality - so `DayRecapDialog` cannot mention the close that just happened at Night.
+  - `src/_astro/src/game/season-recap.ts:159` shows an estimated Growing crops value but never the quality factor behind it; a student cannot connect the closed quality to NAV.
+  - `src/farmbench/tools/registry/grid.ts:117` publishes `fieldQDay` and `qDayByZone`, but the only renderer is the generic details list in the journal; there is no ring, bar or word.
+  - No component exposes the six channels: not the field desk (`field-desk.tsx:160` hints only scalar record keys), not the crop desk, not the season recap.
+  - `thermalUnweighted` and `thermalCount` (`grid-tick.ts:178`) are persisted in snapshots but never surfaced, so the zero-GDD rescue cannot be shown.
+  - The reset that prevents double counting (`grid-tick.ts:1056`) has no visible `closed once` checksum or "fresh totals" confirmation.
+  - `src/_astro/src/game/glossary.ts` has no "sensitivity", "day close" or "quality channel" entry.
+  - No evidence card host exists in the Guided Farm; the AI cockpit's RunDetail shows only grid record counts (`RunDetail.tsx:160`).
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

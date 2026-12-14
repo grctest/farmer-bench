@@ -132,3 +132,19 @@ Legend: yes = a dedicated, legible path in that mode; partial = raw data or a ge
 - Habitat accounting, drift decisions, buffer thresholds and premium settlement are core-owned; the UI presents the decisions and evidence (`certifications.ts:340-455,978-1142`).
 - Hive health and pollination yield effects are engine mechanics; the UI links to them but never promises a yield increase from the badge alone (`bees.ts:459-720`).
 - A per-stream audit chance would be a core scoring change; the catalog today has one `audit_probability_pct` per program (`certifications.json:112-133`).
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-11-finance-programs-land-and-competitors.md`):
+  - certification/program matching
+- **Still open** (this report's own Gaps):
+  - The two evidence streams are invisible: a player cannot see that habitat work and a low-drift ticket are separate prerequisites until an application is refused (`certifications.ts:430-455`, `certification.ts:178-187`). - _likely addressed - verify_ (wave: "certification/program matching")
+  - "Low-drift ticket" is undefined in the UI: the engine requires a completed spray with `bufferM ≥ 15`, a `stopRule` and a confirmed read-back (`certifications.ts:316-341`), and none of those terms is explained. - _likely addressed - verify_ (wave: "certification/program matching")
+  - Habitat work is accepted from ecosystem market records or an agent-filed operations log (`certifications.ts:342-386`); no catalog action files habitat work, and only "Settle ecosystem credits" exists (`action-catalog.ts:868-870`). - _likely addressed - verify_ (wave: "certification/program matching")
+  - The spray warning names bloom and hives but not the product hazard, wind, buffer distance or a low-drift window, and it has no action (`pest-triage-wizard.tsx:194-201`). - still open
+  - The buffer ring cannot be seen: hive siting and drift geometry exist in the engine (`bees.ts:225-260`, `quotes.ts:1167-1205`) but no screen draws them. - still open
+  - No records drawer, no audit panel, no suspension banner, no duplicate guard. - still open
+  - The premium is invisible at sale, and the audit chance (15%) is only in tool data. - still open
+  - Apiary information is buried in the Neighbours desk instead of a pollinator strategy surface (`neighbours-desk.tsx:630-660`). - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

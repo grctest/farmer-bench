@@ -396,3 +396,14 @@ export function explainTicketLine(key: string): string | undefined {
   }
   return undefined;
 }
+
+/**
+ * Names the settlement path behind a tool, so a seed ticket says it settled
+ * through the specialty path instead of reading as a grain default.
+ */
+export function settlementPathLabel(toolName: string): string | undefined {
+  if (toolName === 'settle_specialty_contract') return 'Specialty path';
+  if (toolName === 'settle_florist_demand') return 'Florist channel';
+  if (toolName === 'sell_forage') return 'Forage sale';
+  return undefined;
+}

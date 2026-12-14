@@ -155,3 +155,26 @@ Legend: yes = the mode exposes the task end to end; partial = something exists b
 - Whether an incomplete ration is refused or merely priced lower is an engine rule; strict mode and the opt-in live in the handler (`registry-livestock.ts:648-677`).
 - The TMR mixer requirement, calibration debit and fuel/wear settlement are engine-owned (`registry/inputs.ts:610-615, 900-970`).
 - A persisted expected-vs-actual history and a reservation seam for feed lots need new engine state.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · open (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-07-inputs-water-and-sensors.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: amendment profile drawer/picker, diesel depot, variety chooser, irrigation receipts, nutrient advice, water service in the wizard.
+- **Still open** (this report's own Gaps):
+  - The guided feed form asks only for the herd target: `feed` declares no `extraInputs` and `deriveInputs` hides optional keys, so quantity, lot, components, bunk, transition days and mold risk never appear (`action-catalog.ts:256-264, 1386-1415`) even though the handler needs `quantityKg` above zero (`registry-livestock.ts:538, 578-588`). - still open
+  - Completeness and missing components arrive only after a submitted feed: the `RATION_INCOMPLETE` rejection names them (`registry-livestock.ts:653-677`), but the card cannot warn before commitment. - still open
+  - The card offers no path to fix an incomplete ration - no builder, component picker or `Mix TMR` entry (`animals-desk.tsx:430-529`); its empty state points at mixing a TMR the Animals desk does not offer (`animals-desk.tsx:466`). - still open
+  - No expected milk or gain line before feeding and no after-the-night compare; `outputMultiplier` and `gainCreditedKg` stay in the tool result (`registry-livestock.ts:1092, 1101`). - still open
+  - The switch penalty is visible only once active, as days left plus one end day (`animals-desk.tsx:510-522`); there is no pre-switch warning, no full date range and no Postpone. - still open
+  - `transitionDays` is a hidden argument (`registry-livestock.ts:691-698`), so the player cannot choose a gradual switch; any ration change without it stamps the acidosis clock (698, 985-993). - still open
+  - The `Substitute only` badge and the `Ration output 75%` row are unexplained: the label-only TMR rule (`livestock-ration.ts:258-267`) is never stated, and 75% versus 50% is not distinguished. - still open
+  - Bunk space is a bare number with no species requirement or adequacy verdict (`herd-plan.ts:1358-1363`), although `assessBunkSpace` already decides `BUNK_OK` / `BUNK_CROWDED` (`livestock-ration.ts:743-768`). - still open
+  - Feed value is shown per kg (`herd-plan.ts:1352-1357`), not per head per day or per group per day as the prompt requires. - still open
+  - Feed days uses the flat alert default draw rather than species intake (`observe-alerts.ts:2807-2811`) and the card shows it with no estimate marker (`herd-plan.ts:1340-1351`). - still open
+  - `mix_tmr` has no guided surface; its validations (grain share 40-85%, per-component share bands, pad trafficability, calibration debit) surface only as errors after submission (`registry/inputs.ts:746-765, 900-970`). - still open
+  - The observation publishes `tmrMixing` (pad condition, grain share, calibration) (`observe.ts:2487-2505, 3683-3705`) but no frontend reads it. - still open
+  - The `Ration incomplete` chip is a dead end: it is a Badge, not a button, and does not open the herd page (`animals-desk.tsx:2052-2060`; the herd page is reached from `animals-desk.tsx:2097-2107`). - still open
+  - The review step cannot carry the ration detail: `PreviewResult.details` is scalar-only (`protocol.ts:2124-2132`) while the feed result carries arrays (`registry-livestock.ts:1067, 1079-1090`). - still open
+  - The AI cockpit cannot show components, completeness or expected performance; `manage_livestock` is just an `animals` call count (`decision-trace.ts:85-94`). - still open
+- **Verification:** 2026-12-13 wave audit; spot-checked in source: the Animals desk renders the ration readout (`animals-desk.tsx:705,1157-1158`), but the guided feed form still exposes no quantity/components and there is no TMR builder entry in the desk; the switch-penalty pre-warning and bunk adequacy verdict were not found.

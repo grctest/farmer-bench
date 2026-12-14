@@ -129,3 +129,19 @@ Legend: yes = the surface exists and is named; partial = the capability exists o
 - Rejection probabilities, confidence scores and the price effect of traceability are engine calibration.
 - Which buyers require which chain records is catalog and marketing-channel truth.
 - Residue test science and outcomes belong to the food-safety system.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: in-progress.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`.
+- **Delivered since the report:** market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - The engine's chain audit is farm-wide lifecycle duty completion (`src/farmbench/engine/chain-audit.ts:41-92`), not the per-lot field -> harvest -> storage -> haul -> buyer lineage the prompt describes; there is no custody record to repair at day 143.
+  - The lot-level `traceable` flag is a coarse origin check, not a chain: `traceabilityComplete` only asks for lot id, product id and some seed/processing/harvest/herd origin (`src/farmbench/engine/food-safety.ts:388-411`).
+  - `ChainAuditRow` already carries `chainId`, `dutyId`, `title`, `status`, `evidenceTool`, `yearIndex`, `day` and `note` (`chain-audit.ts:7-16`), but the dashboard receives only `complete`/`missing`/`waived` counts and outstanding duty ids (`observe-views.ts:1235-1252`) rendered as flat facts by `EngineSlice` (`market-desk.tsx:723`).
+  - No traceability card, no chain badge on the lot row, no lineage drawer, no audit verdict, no severity list and no confidence score in any component.
+  - Gap repair is a blind form: `record_chain_audit` validates against the duty registry but the player cannot see which duty is missing from the lot they are looking at.
+  - Residue outcome is not linked visually to lineage; the result appears as inbox text, and `unverified` for an unattached sample has no dedicated state.
+  - The sale preview carries no confidence chip and no rejection-risk note, so a gapped lot and a complete lot look identical at the sell button.
+  - A rejection leaves a generic inbox entry; the report is not attached and no next valid action is offered.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

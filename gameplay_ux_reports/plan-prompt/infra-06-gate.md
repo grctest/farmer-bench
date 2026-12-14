@@ -155,3 +155,27 @@ Legend: yes = the mode has a working surface today; partial = reachable but miss
 - Theft-night loss and its deterrence breakdown must be readable on the receipt (`transfers-night.ts:182-257`).
 - Storm damage and NAV pricing come from the engine (`infrastructure-assets.ts:1393-1396`, `scoring-nav-helpers.ts:35-48`).
 - The 140-day clock and inspection risk are engine rules (`infrastructure-service.ts:47-76,103-115`).
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · open (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-09-automation-infrastructure-energy.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: power & backup card, automation asset cards, nightly log, infrastructure watch, energy site card, rule-bound state.
+- **Still open** (this report's own Gaps):
+  - No gate action exists anywhere: the card is read-only (`security-desk.tsx:246-332`) and the only remedies are specialist tools that may not survive the 12-item quick-action cap (`security-desk.tsx:392-403`) or the 200-item tool-index slice (`tool-index-dialog.tsx:26-40`). - still open
+  - The access list is one row per gate, always `open` or `blocked` (`observe-views.ts:2377-2385`); there is no per-entry state, no `locked`, no reason variety and no allow-list, so the prompt's `locked` state has no producer. - still open
+  - The new tests cover healthy, failed, unscoped, lock-installed and bounded rows (`gate-access-projection.test.ts:62-149`) plus the Elysia desk slice (`gate-desk.test.ts:29-52`), but no test can cover a `locked` entry or a lock action because neither exists. - still open
+  - The card's `passable` badge (`security-desk.tsx:250-258`) only tracks `failed`, while theft uplift tracks condition (`farm-security.ts:86-93`); a 30% gate reads passable and still raises exposure. - still open
+  - A failed gate contributes at most +6% exposure, not the +20% the component test uses as a fixture: `0.2 * (1 - 0.7)` from the kind floor (`farm-security.ts:78`, `infrastructure-service.ts:161-169`), rounded at `observe-views.ts:2391`; `security-desk.test.ts:165-171` never exercises the real ceiling. - still open
+  - `gateUpliftPct` is kind-wide and worst-case, not per gate: `infrastructureKindFactor` reduces all matching assets with `Math.min` (`infrastructure-service.ts:129-151`), so one card's footnote cannot be attributed to the gate above it. - still open
+  - The site `lock` control is shown per gate (`security-desk.tsx:326-331`) but priced farm-wide by `theftDeterrenceFactor(state)` in the Night theft path (`transfers-night.ts:211`, `farm-security.ts:487-503`); two gates on one field both read `Locks: installed`. - still open
+  - The access reason says `pasture assignment is blocked` (`observe-views.ts:2382`), which is true, but the heading `Access list` implies crop field access that the engine does not gate (`infrastructure-assets.ts:1249-1259`). - still open
+  - `daysUntilDue` ignores the year index (`observe-views.ts:2370`) while `overdueDays` honours it (`observe-views.ts:2371`); at a year boundary the two disagree, and the card shows `due day 140` beside `overdue 235 days`. - still open
+  - The card displays `lastInspectedDay` but drops the published `lastInspectedYearIndex` (`security-desk.tsx:231,281-286` vs `observe-views.ts:2374-2375`), so `day 12` is ambiguous across years. - still open
+  - No gate deadline: `namedDeadlines` pushes contracts, filings, auctions and machine service (`observe-alerts.ts:520-1040`) but no infrastructure due day, so the 140-day clock never reaches the deadlines tab. - still open
+  - No gate vocabulary: no `gate` entry in the glossary (`glossary.ts:18`) and no `INFRASTRUCTURE_*` copy in the code table (`language.ts:3-114`), so journal codes fall back to sentence-cased code text (`language.ts:116-122`). - still open
+  - The prompt's Guided placement (`Buildings & works`, `Livestock and security`) does not exist; the card sits in Office > Security (`office-dialog.tsx:192-197`), and the Water tab's drainage card still excludes gates (`water-desk.tsx:366-373`). - still open
+  - `assetWatch` gate rows (`observe-views.ts:2135,2312`) remain unrendered anywhere, and the Security tab's record filter (`office-dialog.tsx:361-366`) does not match infrastructure records. - still open
+  - No theft surface: the warning is a static footnote inside the card, not an inbox item, and the receipt is a bare ledger memo (`transfers-night.ts:210-221`). - still open
+  - No NAV or storm line names the gate: NAV is a generic condition write-down (`scoring-nav-helpers.ts:35-48`), and the storm cap (`infrastructure-assets.ts:1393-1396`) reaches only the asset condition. - still open
+- **Verification:** 2026-12-13 wave audit; spot-checked in source: the Gate access card exists in `security-desk.tsx:446-470`; no gate action verb was found on the card, `daysUntilDue` still ignores the year index (`observe-views.ts:2877`), `lastInspectedYearIndex` is published (`:2882`) but the card was not seen reading it, and `assetWatch` is still projected (`:2804`) with no gate reader found.

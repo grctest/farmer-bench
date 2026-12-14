@@ -134,3 +134,20 @@ Primary flow: header -> outage card -> critical load -> generator (refuel or she
 - Metered export quantity, rate and settlement are engine authority (`diversification.ts`).
 - The lien guard, payoff and release are engine and finance authority (`credit.ts`, `finance-credit.ts`); the UI explains the block and the release path.
 - NAV, forced-liquidation haircuts and asset valuation are engine authority; the UI shows both bases.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): unified sale-gate banner across livestock/milk/flower/grain; workspace tabs; ~75 code sentences.
+- **Still open:**
+  - There is no Power desk. Power data is split between the Equipment desk (`equipment-desk.tsx:1438`), the Finance desk (`finance-desk.tsx:580-674`), the Integrity desk (`integrity-desk.tsx:337`) and a raw "Energy export" slice in the Market desk (`market-desk.tsx:730`).
+  - `desks.finance` and `desks.infrastructure` are typed `unknown` (`protocol.ts:934-935`), so no typed outage, load or lien view can be built without a wire change.
+  - `get_power_status`, `report_grid_outage`, `refuel_generator`, `buy_automation`, `release_lien` and `pay_off_lien` are all unmapped in `action-catalog.ts`, so they appear only in the specialist tool list (`action-catalog.ts:1250-1264`).
+  - The power panel shows fuel as a percent of tank capacity, an estimate (`power-panel.tsx:148-152`), but never reserve hours at the current load - the number that decides whether the farm survives the night.
+  - There is no critical-load list and no transfer-switch coverage: backup ids are badges (`power-panel.tsx:191-207`), not "this load is covered by this switch".
+  - No export meter: the player cannot see the metered surplus kWh, the tariff or the last settlement before pressing "Sell surplus power" (`action-catalog.ts:851-856`).
+  - No settlement receipt and no estimate-versus-settled comparison; export estimates live in the same raw slice as everything else.
+  - The lien is one badge in a borrowing panel; there is no asset-to-loan link, no release conditions and no blocked-settlement explanation beyond the generic held code.
+  - `suggestions.ts` has no power, outage or lien branch; `glossary.ts` defines "Lien" (`:332-337`) but not critical load, surplus or forced liquidation.
+  - No outage countdown card: an outage is one alert line among many in the generic Alerts tab.
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

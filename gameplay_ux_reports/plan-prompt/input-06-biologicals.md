@@ -132,3 +132,20 @@ Legend: yes = the mode exposes the task end to end; partial = something exists b
 - Whether seed treatment is priced inside the seed order or as its own ledger line is an engine decision; the UI must show the number the engine charges.
 - A writer for `seedTreatment` on a seed lot is engine work; the UI cannot offer the step before it exists (`foundation-seams.ts:192-210`, `crop-completion.ts:1240-1252`).
 - Applying to part of a field is not supported: the engine applies to the whole field (`soil-amendments.ts:276-278`).
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-07-inputs-water-and-sensors.md`):
+  - amendment profile drawer/picker
+- **Still open** (this report's own Gaps):
+  - The treated-seed path is unreachable: `crop-completion.ts:102-105` augments `SeedLotState` with `seedTreatment`, but the real `SeedLotState` (`foundation-seams.ts:192-210`) does not declare it and nothing in `src/farmbench` writes it, so `recordPrepaidAmendment(...,'seed_treatment')` (`crop-completion.ts:1247-1252`) never fires. - _likely addressed - verify_ (wave: "amendment profile drawer/picker")
+  - There is no `Treat seed` step: the planting wizard is a two-step field/operation chooser (`crop-season-wizard.tsx:44-58`) and the planting form is the generic schema form. - still open
+  - Neither biological can be chosen in the guided UI: `amendmentId` is absent from the `amend` action's inputs, and when amendment records exist the select is populated from record ids rather than products (`entity-options.ts:70-97`). - _likely addressed - verify_ (wave: "amendment profile drawer/picker")
+  - The stacking meter does not exist and cannot be trusted: slots are aggregated across the whole farm (`input-plan.ts:354-404`) and no cap or uptake factor is projected (`observe-views.ts:2838-2840`). - still open
+  - Active boosts are invisible: no remaining days, no start day, no expiry chip, and no indication that a boost has lapsed. - still open
+  - The 30-day expiry alert is generic; it does not name the product, the field's next stress period or offer a one-click reapplication with the previous product and quantity. - still open
+  - The shop gives no price, no per-acre unit and no purpose text for either product. - still open
+  - Nothing on the crop card or harvest report links a treated stand to the boost it received, so the "quiet edge" cannot be felt or learned. - still open
+  - The AI cockpit cannot show the timing choice or the headroom the model saw. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

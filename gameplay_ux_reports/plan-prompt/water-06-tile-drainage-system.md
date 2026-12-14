@@ -138,3 +138,21 @@ Legend: yes = the flow exists and is legible end to end; partial = a generic or 
 - The soil-water interaction between drainage and irrigation is engine math.
 - Storm intensity and soil temperature come from the weather engine.
 - The trafficability effect on machine work is engine rules (`tile-drainage.ts:368-385`); the UI reads the resulting status.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-07-inputs-water-and-sensors.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: amendment profile drawer/picker, diesel depot, variety chooser, irrigation receipts, nutrient advice, water service in the wizard.
+- **Still open** (this report's own Gaps):
+  - The install design is a fiction today: the tool always installs `DEFAULT_TILE_SYSTEM` and returns the design keys as `ignoredArgs` (`field-work.ts:1409-1418`), so "spacing, depth, coefficient" cannot be chosen or validated. - still open
+  - No price before commit: the per-acre rate x acres total is computed at submit (`tile-drainage.ts:143`; `field-work.ts:1436-1455`), and the wizard shows only the generic dry-run outcome. - still open
+  - Field drainage facts exist but are unread: `tileInstalled`, `tileBlowout`, `tileConditionPct`, `effectiveDrainageMmPerDay`, `waterwayConditionPct`, `outletBlocked`, `outletControl` (`observe-views.ts:3009-3026`) never reach the Drainage card, which reads record keys and infrastructure assets instead. - still open
+  - No waterlogging band or gauge: pond depth is a hint (`field-desk.tsx:190-193`), and the wetness words `dry`/`moist`/`waterlogged`/`ponded` do not exist. - still open
+  - Trafficability is not tied to drainage in the UI; the field block publishes it (`observe-views.ts:2742`) and the engine computes the gain (`tile-drainage.ts:368-385`), but nothing says "drainage made this field workable". - still open
+  - A blowout has no banner: `tileBlowout` is in the observation and `repair_tile` is one button among fourteen quick actions; the repair price is only known after opening the form. - still open
+  - Maintenance is charged silently at Night (`tile-drainage.ts:748-780`); there is no due badge, no Pay/Defer, and no statement of what deferring does to condition and blowout risk. - still open
+  - The outlet control readout (`observe-views.ts:635-649`, with its basis sentence) is in the environmental derived block but not surfaced. - still open
+  - No storm warning even though storm-conditioned blowout probability exists (`tile-drainage.ts:517-557`). - still open
+  - The irrigation-plus-blocked-outlet compounding is never stated; the two systems are shown in separate cards. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

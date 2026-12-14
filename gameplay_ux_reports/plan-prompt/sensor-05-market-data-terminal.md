@@ -116,3 +116,18 @@ Legend: **yes** = the surface exposes the requirement with real state; **partial
 - Hidden prices, advice noise, multipliers, the sale-price cap and residual valuation are engine-owned; the UI displays the published band and cap.
 - Sensor catalog rows and advice sources are content; the UI reads them.
 - Settlement price authority stays with the market system; the terminal only improves advice fidelity.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-07-inputs-water-and-sensors.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: amendment profile drawer/picker, diesel depot, variety chooser, irrigation receipts, nutrient advice, water service in the wizard.
+- **Still open** (this report's own Gaps):
+  - The cap is invisible: `ADVICE_SALE_PRICE_CAP_BPS = 100` (`market-advice.ts:68`) is returned as `capBps` on delivered signals (`info-advice.ts:333`) and a grep of `src/_astro/src` finds no consumer, so the player cannot tell a 1% nudge from a price promise. - still open
+  - No coverage matrix: `coveredSourceIds` is in the info projection (`observe.ts:3459-3466`) and the subscription catalog (`info-subscriptions.ts:32-90`), but no screen says which market sources the terminal improves. - still open
+  - The advice card has no delivered date, no terminal-backed badge, and no "this is advice, not the price" line; freshness is only the word `stale` after expiry (`market-depth.tsx:517-519`). - still open
+  - The sale preview never separates the engine quote from the advice shift, so the capped influence is unobservable at the moment of decision (`sale-estimate.ts:10-48`). - still open
+  - Report days are buried in the Info desk and not linked to the marketing card or a sale decision (`info-desk.tsx:699-731`). - still open
+  - No uncovered-source state ("the published band applies") and no expired-terminal state with a replace action. - still open
+  - The terminal is missing from the public sensor JSON (`catalog/data/sensors/sensors.json` lists only the probe, station and yield monitor), so no shop row is possible. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

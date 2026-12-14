@@ -268,3 +268,18 @@ Status: in-progress
 | 8 | No UI element implies a capability that does not exist | partial | No UI claims net metering, but there is also no honest export panel; export is only a tool button. |
 | 9 | Outage leaves a trail of what was offline and how long | unmet | No outage history card; the engine exposes only last-night executions and the current power state. |
 Notes: metered export and outage mechanics exist in the engine; the Utilities card, bill and outage trail do not.
+
+## Progress (2026-12-13)
+
+- **Ledger:** no `LEDGER.json` entry for this path (walkthroughs are not in the ledger).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`): market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell.
+- **Still open:**
+  - all 18 sub-reports remain open (18 in-progress); the walkthrough's own tables count 21 met, 106 partial and 30 unmet criteria.
+  - direct sales are engine-complete (capacity, labour, standing, certification) but have no channel surface.
+  - cull quotes and withdrawal clocks are visible on the herd page; the cull decision surface is missing.
+  - young-stock sales are generic livestock-product sales; no species product card or grade display.
+  - the equipment desk is a strong dossier; the sell/repair decision sheet and NAV bucket are still missing.
+  - land sale is engine-solid and reachable; the sale sheet, block card and structure state are missing.
+  - auction mechanics and determinism are engine-tested; the board, sealed-bid confirmation and result card are missing.
+  - ...and 12 more per-report Notes lines in the walkthrough above.
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

@@ -122,3 +122,18 @@ Legend: yes = the mode can do this today; partial = a fragment exists but not th
 - LOD selection, memory estimation and delta encoding are engine-owned (`spatial/parallel/lod.ts`, `grid-tick.ts` encode/decode).
 - The grid tick cadence and chunk layout are engine-owned (`CHUNK_CELLS`, `GRID_TICKS_PER_YEAR`).
 - If the engine cannot estimate memory, the UI shows unavailable rather than a guess.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-03-observability-operations-spatial.md`.
+- **Delivered since the report** (wave run, per the area plan): notices/domains/capacity/cash-flow/spatial projections, Farm Desk shell, Zone Board with quality, Work Orders desk with coverage receipt, Grid telemetry drawer, Day Clock/sleep dialog, Night desk, spatial evidence card.
+- **Still open:**
+  - `GRID_LOD_DOWNGRADE` notices are generated with a stable id and message (`grid-tick.ts:1176`, `:1186`) but no component reads the notices the observation carries; `records.ts:20` explicitly skips them. The warning is effectively silent in the game.
+  - `src/farmbench/tools/registry/grid.ts:97` already assembles the ideal payload - `lod.degraded`, `lod.warning`, `lod.estMB`, `lod.cells`, `lod.dirtyBefore`, `lod.dirtyClosed`, `lod.fieldQDay`, `lod.qDayByZone` and `strips.headlandRows` - yet it is rendered as an unlabelled definition list in `journal-panel.tsx` details.
+  - No field memory card exists in `field-desk.tsx`; its hints (`field-desk.tsx:160`) never mention cell size, memory or smoothing.
+  - `src/_astro/src/components/game/farm-board.tsx` has no per-field badge, so a coarsened field looks identical to a 1 m field.
+  - No visual or textual ladder: the 1 -> 5 -> 10 rule (`lod.ts:114`) exists only in engine code and lat docs.
+  - `src/_astro/src/game/glossary.ts` has no "LOD" or "map detail" entry for the first-use explanation.
+  - The AI cockpit job card (`AIScreen.tsx:735`) shows day and phase badges but no LOD decision, warning or delta record.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

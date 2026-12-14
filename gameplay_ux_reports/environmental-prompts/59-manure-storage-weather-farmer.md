@@ -133,3 +133,19 @@ Legend: yes = dedicated player-facing surface; partial = reachable through a gen
 - Fill, overflow, compost cure and nutrient content are engine storage models (`manure-storage.ts`); the UI displays them.
 - Weather gating for frozen or wet days is engine weather; the UI shows the gate and its inputs.
 - Settled haul value and disposal rates remain engine economics.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
+- **Delivered since the report:** regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - The storage facilities are on the farm but not on the desk: `EntityRecordView` names the nested `facilities` array's entries `facility` (`records.ts:85-90,218-223`), and `ManureDesk` filters `MANURE_KIND` against `record.kind` only (`manure-desk.tsx:16-18,195`), so no gauge, no capacity badge and no structure count appear.
+  - `manureReadiness` already projects per-facility `fillPct` and `daysToFull` (`observe.ts:3228-3288`, published at `:3672`), but `buildDesks` has no manure key (`observation.ts:606-650`), so the dashboard discards it.
+  - The winter gate is engine truth but not player truth: `spreadWindow` guesses from field record keys (`manure-plan.ts:209-221`) that the field projection does not carry, so the planner almost never warns.
+  - Overflow is silent: the fine and notice are posted in `advanceManureStorageNight` (`manure-storage.ts:558-620`) but the notice code is unread; the player sees only cash move.
+  - The turn-due card does not exist: `manure-cured`/`manure-turn-due` alerts are strings (`manure-storage.ts:1240-1265`) with no turn button, labour hours or cure percent.
+  - Hauling has no ticket: the settled value and "already priced" fact live only in `haulManure`'s data (`manure-storage.ts:820-856`).
+  - The variance path is invisible and still caller-addressable (`manure.ts:385-390`); the UI can neither show nor request one.
+  - The guided spread cannot reach review (`manure-spread-wizard.tsx:89-92`) because `apply_manure` is not a catalog action, and the confirm is a form hand-off, not a receipt (`:94-112`).
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

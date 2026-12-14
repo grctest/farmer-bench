@@ -126,3 +126,18 @@ Legend: yes = dedicated player-facing surface; partial = reachable through a gen
 - Event and weather generation decide when a stage lands; the UI attributes and explains.
 - Claims and settlement remain engine processes; the UI tracks status rather than deciding it.
 - A per-field, per-stage damage range needs an engine projection that does not exist yet.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
+- **Delivered since the report:** regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - **The campaign is a data structure with no face.** `COMPOUND_DISASTER_CAMPAIGNS` defines named multi-step crises (`src/farmbench/engine/weather-compound-disasters.ts:37-213`), `compoundDisasterSchedule` resolves dates and severities (`weather-compound-disasters.ts:215-245`), and the observation already carries `campaignId`, `compoundFactor` and `activeHazardCount` (`src/farmbench/engine/observe.ts:2713-2715`), yet no component under `src/_astro/src` reads them.
+  - **The war-room feeling is absent.** There is no banner, no countdown, no stage rows, no `upcoming / active / past` chips and no per-stage hazard iconography.
+  - **The compound story is untold.** The player sees one number in the ledger after the fact, never `sum of stages` versus `compound amplification`, which is the exact misconception the lens flags.
+  - **Playbooks are invisible as plans.** `INCIDENT_PLAYBOOKS` knows each action's label and cost (`emergency-response.ts:40-156`), but the UI only receives action ids and cannot preview crew, lead time or protection.
+  - **The squeeze has no decision surface.** Replant economics exist in the engine, but the player gets a generic plant dialog with no window countdown, no seed/fuel quote and no keep-versus-replant comparison.
+  - **The claim is disconnected.** The hail/flood causes exist in the insurance wizard, but a campaign loss does not offer `File a claim` with the loss record attached.
+  - **No receipt, no lesson.** Losses are scattered ledger lines and the recap ignores the campaign, so a well-responded season and an ignored one end identically on screen.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

@@ -122,3 +122,18 @@ Legend: yes = the mode has the surface and the evidence behind it; partial = the
 - Carry-over limits, auto-cancel thresholds and resume decisions are scheduler behaviour; the UI shows the outcome.
 - Stored quality aging, perennial stage and certification timing are engine systems; the UI never recomputes them.
 - Upkeep debt accrual, term loans and property tax are finance authority; the UI reconciles the report to them.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-16-testing-probes.md`.
+- **Delivered since the report:** proof receipt; envelope witness; call-id replay/conflict ledger; integrity "Try it" drawer with findings; provenance seal; honesty formatters. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - The carryover panel is a flattened dump. `carryoverRows` walks the bounded record to at most 40 rows (`carryover-plan.ts:34`, `:161-172`) and silently drops the rest; it groups by value type (`:174-186`), not by farm meaning, and nothing tags a row persisted, expired, cancelled or aged with its day.
+  - The opening-change table is honest but thin: three lines (cash, debt, NAV) appear only when both sides are reported (`carryover-plan.ts:188-213`), with the note that the rows explain them rather than a UI guess (`:43-44`) - good trust language, but no per-item explanation.
+  - There is no New Year review. The year boundary lives as one panel inside the Money desk (`finance-desk.tsx:808-915`); the season recap is end-of-season (`season-recap.tsx:50-165`), and no surface summarizes what persisted, expired, cancelled or aged.
+  - Work orders have no player-facing queue. They appear only inside the Equipment desk (`equipment-desk.tsx:450`) and the machine dossier (`machine-dossier.ts:543-...`), so a paused order cannot be inspected, resumed or cancelled as a carried thing.
+  - The engine's carryover observation covers only paused/overdue work orders (`observe.ts:3126-3160`); stored lots, perennials, certifications, leases and upkeep are not in the same record, so the UI cannot show them together even if it wanted to.
+  - No stewardship report exists, and no year comparison exists inside the game; `CompareScreen` is a benchmark surface and carries no same-seed guarantee for a farm year.
+  - The HUD hard-codes "Standard · scored" (`farm-summary.tsx:39`), so even the year's ruleset is not stated where the year is named.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

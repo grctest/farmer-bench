@@ -131,3 +131,21 @@ Legend: yes = the mode exposes the task end to end; partial = an action exists b
 - Flat revenue cadence and the once-per-year guard are engine rules the UI only displays (`diversified-enterprises.ts:1214-1240`).
 - NAV inclusion of the digester and digestate handling costs are core bookkeeping.
 - Applying P/K as well as nitrogen would be an engine change; the UI must not promise it.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-09-automation-infrastructure-energy.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: power & backup card, automation asset cards, nightly log, infrastructure watch, energy site card, rule-bound state.
+- **Still open** (this report's own Gaps):
+  - The gate is invisible until it fails. `build_digester` has no inputs and no pre-check, so a player with 64 head learns the rule only from `SCALE_NOT_MET`; the `requiredHead` and `currentHead` in the result details are hidden inside a collapsed table (`journal-panel.tsx:202-220`). - still open
+  - There is no "Grow your herd" recovery link. Herds are on the map and in the Animals desk, but the refusal carries only `enablingTool: 'buy_livestock'` (`diversified-enterprises.ts:1092`), which the outcome banner renders as a tool name. - still open
+  - No Digester card: condition, settlement due day, last payment, digestate inventory and the next enabling action live in separate raw places or not at all. - still open
+  - Digestate has no card and no product identity. `DIGESTATE_PRODUCT_ID` is a synthetic id (`diversified-enterprises.ts:291`) absent from the product catalog, so inventory lists show `digestate` and the Storage Desk only counts it. - still open
+  - The application has no preview of kg or N. The engine applies `min(lot, max(1, acres))` kg and only nitrogen (`diversified-enterprises.ts:1590-1594`); the form shows a field picker and nothing about the rate, and there is no rate input at all despite the prompt's "rate too high" failure. - still open
+  - NAV has no digester line. `navBreakdown` only reads records whose kind matches `/nav|balance|ledger|asset|liabilit/` (`finance-plan.ts:432-450`), so neither the digester nor its decommission payable appears as a bucket. - still open
+  - The settlement receipt is undressed: `flatCashCents`, `digestateCoproductCents` and the handling cost are raw details, and the annual cadence is a code (`ALREADY_SETTLED`) rather than a due-date state. - still open
+  - The power dependency is unexplained: `buildDigester` refuses when power is unavailable (`diversified-enterprises.ts:1094-1104`) but no panel says the digester needs a live grid or generator. - still open
+  - `apply_digestate` is buried in More tools; there is no suggested action after settlement even though digestate must be spread before spring. - still open
+  - The Office Water & Energy tab (`office-dialog.tsx:122`) lists digester records among generic energy records with no ordering or explanation (`water-desk.tsx:32,446`). - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

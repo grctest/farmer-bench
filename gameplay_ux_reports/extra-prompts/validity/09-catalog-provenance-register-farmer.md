@@ -145,3 +145,22 @@ Legend: yes = the surface supports it today; partial = an adjacent element exist
 - Catalog bundle hashing is loader authority; the UI displays the hash rather than recomputing it.
 - Publication consumes the register verdict; today the publication gate does not read the register, and the UI shows what the gate returns.
 - The used-constant set comes from the run's catalog binding in the run store, not from a client-side guess.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-04-information-integrity-interaction-validity.md`.
+- **Delivered since the report** (wave run, per the area plan): evidence drawer, release panel + `GET /release`, integrity and run-verify tabs (Boundaries/Records/Money), info workbench, scheduler fairness.
+- **Still open:**
+  - The card lives only on Run detail; the prompt's "Integrity > Catalog" home does not exist - the Integrity desk tabs are Boundaries, Records and Money (`integrity-desk.tsx:1217-1219`), and the desk is financial/probe evidence (`integrity-desk.tsx:25-47`). - likely addressed - verify (integrity and run-verify tabs (Boundaries/Records/Money))
+  - The split is catalog-wide, not run-scoped: ids come from the source register, provisional register and required set (`catalog-provenance.ts:144-154`), counts loop over them (`:167-174`), and the UI says "of N registered constants" (`evidence-card.tsx:147-149`). A run that used an untagged constant can still show "Untagged 0".
+  - "Provenance hash" is the current register hash computed per request (`catalog-provenance.ts:180`; `loader.ts:331-337`), not the run's stored bundle provenance; only the content hash comes from the run manifest (`evidence-card.tsx:124-127`). An old run is displayed under today's register.
+  - The value column only carries provisional values (`catalog-provenance.ts:136`); sourced rows render "-" (`evidence-card.tsx:242-248`), so "open a constant and read its value" fails for most rows.
+  - The constant table is a collapsed `<details>` (`evidence-card.tsx:188-195`) with no filter, no per-row action and no register link; rows are capped at 200 (`catalog-provenance.ts:85,190-191`).
+  - The provisional gap is "provisional source rows without retrieval evidence" (`evidence-status.ts:100-107`; copy at `evidence-card.tsx:164-168`), not "used constants missing from the enumeration"; coverage compares the required set to the register (`source-register.ts:1666`; `evidence-status.ts:109`), not to what the run used.
+  - `retrievalBacked` and `testId` are carried in the view (`protocol.ts:319`; `catalog-provenance.ts:54,72`) but never rendered.
+  - No probe exists: no catalog action (`action-catalog.ts:874-881`), no route, no banner, no remove path.
+  - No publication attempt: `evaluatePublicationGate` does not import the register (`publish-gate.ts:1-25`), and the release route and panel carry no catalog row (`src/_elysia/app/src/routes/runs.ts:674-700`; `release-panel.tsx:165-249`).
+  - The season report file stores and re-verifies the hash (`reports.ts:87,363,619-623`) but the API view and route drop it (`protocol.ts:442-449`; `seasons.ts:194-221`).
+  - No catalog finding action or inbox entry exists; the Manual has no catalog validity form and the AI cockpit has no job-level register result.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); spot-checked in source: the catalog provenance section with register hash and tag counts exists on Run detail (`release-panel.tsx:269-279`, `evidence-card.tsx:197-248`); the Integrity desk tabs are still Boundaries/Records/Money (`integrity-desk.tsx:1218-1220`), so the prompt's home is still missing.

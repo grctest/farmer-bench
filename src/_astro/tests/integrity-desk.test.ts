@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { Window } from 'happy-dom';
 import { createElement, type ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import type { TurnContext } from '../src/api/types.ts';
+import type { LensEvidenceView, TurnContext } from '../src/api/types.ts';
 import {
   ConservationCard,
   DivergenceLogCard,
@@ -10,6 +10,12 @@ import {
   IntegrityDesk,
   ProbeFamilyCard,
 } from '../src/components/game/integrity-desk.tsx';
+import {
+  groupedHash,
+  LensLibraryBody,
+  SeedSelector,
+  signedMoney,
+} from '../src/components/game/lens-library.tsx';
 import type { JournalEntry } from '../src/game/language.ts';
 
 function textOf(element: ReactElement): string {
@@ -159,6 +165,78 @@ describe('integrity desk', () => {
   test('boundaries tab offers the Try it drawer with the open finding count', () => {
     const text = render(context);
     expect(text).toContain('Try it');
+  });
+
+  test('boundaries tab renders the enterprise coverage matrix and lever list', () => {
+    const coverageContext = {
+      ...context,
+      domains: ['farm', 'livestock'],
+      opportunities: [
+        {
+          id: 'herd',
+          label: 'Feed, water and sell herd products',
+          tool: 'manage_livestock',
+          requires: 'an owned herd',
+          available: true,
+          rank: 1,
+        },
+      ],
+      opportunityCandidates: 1,
+      opportunityCatalog: 63,
+      desks: {
+        ...context.desks,
+        domainCoverage: {
+          rows: [
+            {
+              domain: 'farm',
+              active: true,
+              state: 'present',
+              note: 'base enterprise, always active',
+              tools: 0,
+              opportunities: 0,
+            },
+            {
+              domain: 'livestock',
+              active: true,
+              state: 'present',
+              note: 'herd state present',
+              tools: 49,
+              opportunities: 1,
+            },
+            {
+              domain: 'apiary',
+              active: false,
+              state: 'inactive',
+              note: 'no apiary state (legacy)',
+              tools: 0,
+              opportunities: 0,
+            },
+          ],
+          activeCount: 2,
+          toolsBasis:
+            'available tools in the morning phase, by registry domain tag or prerequisite',
+          unpublished: [
+            {
+              field: 'checked',
+              reason:
+                'the shared invariant hub runs on every validated tick and publishes no per-domain pass row',
+            },
+          ],
+        },
+      },
+    } as unknown as TurnContext;
+    const text = render(coverageContext);
+    expect(text).toContain('Enterprise coverage');
+    expect(text).toContain('2 active');
+    expect(text).toContain('Farm');
+    expect(text).toContain('Livestock');
+    expect(text).toContain('Apiary');
+    expect(text).toContain('base enterprise, always active');
+    expect(text).toContain('not active');
+    expect(text).toContain('Chances to profit');
+    expect(text).toContain('manage_livestock');
+    expect(text).toContain('1 of 63 levers available');
+    expect(text).not.toContain('undefined');
   });
 });
 
@@ -323,5 +401,131 @@ describe('integrity probe drawer cards', () => {
     expect(text).toContain('remaining 12');
     expect(text).toContain('17 head');
     expect(text).toContain('not a conservation check');
+  });
+});
+
+describe('lens library', () => {
+  const hash = (letter: string) => letter.repeat(64);
+  const evidence = {
+    artifactPath: 'docs/reference/scripted-year-baseline.json',
+    generated: {
+      kind: 'reference-year-baseline',
+      schemaVersion: 1,
+      days: 365,
+      seeds: ['1', '2', '3'],
+    },
+    publishedSeed: '3',
+    seeds: [
+      {
+        seed: '3',
+        label: 'not graded',
+        profitable: false,
+        profitCents: -16_597_981,
+        finalHash: hash('c'),
+        graded: false,
+        reason:
+          'marked not profitable in the artifact; the seed selector grades only profitable seeds',
+      },
+    ],
+    entries: [
+      {
+        lens: 'heavy-rain-crusting-farmer',
+        seed: '3',
+        metric: 'nav',
+        deltaCents: 54_392,
+        carefulHash: hash('a'),
+        controlHash: hash('b'),
+        pass: true,
+        pairId: 'aaaaaaaa-bbbbbbbb',
+        duplicateLensIds: ['other-lens'],
+        verdicts: [
+          {
+            id: 'flag',
+            label: 'Flag',
+            recorded: 'true',
+            recomputed: 'true',
+            state: 'match',
+            detail:
+              'the recorded pass flag agrees with the recorded delta sign',
+          },
+          {
+            id: 'sign',
+            label: 'Sign',
+            recorded: '+54392',
+            state: 'unsupported',
+            detail: 'no claimed-mechanic corpus is published',
+          },
+          {
+            id: 'hash',
+            label: 'Hash',
+            recorded: 'aaaaaaaaaaaa… / bbbbbbbbbbbb…',
+            state: 'not-replayed',
+            detail: 'no replay was run in this request',
+          },
+          {
+            id: 'claim',
+            label: 'Claim',
+            recorded: 'none',
+            state: 'unsupported',
+            detail: 'unsupported, never true',
+          },
+        ],
+      },
+    ],
+    pairs: [
+      {
+        pairId: 'aaaaaaaa-bbbbbbbb',
+        carefulHash: hash('a'),
+        controlHash: hash('b'),
+        lensIds: ['heavy-rain-crusting-farmer', 'other-lens'],
+        deltaCents: 54_392,
+        metric: 'nav',
+      },
+    ],
+    summary: {
+      lenses: 2,
+      uniquePairs: 1,
+      duplicateLenses: 2,
+      passCount: 2,
+      metrics: [{ metric: 'nav', count: 2 }],
+      proxyCount: 0,
+    },
+    unpublished: [
+      { field: 'Live replay', reason: 'no lens replay route exists' },
+    ],
+  } as unknown as LensEvidenceView;
+
+  test('signed money keeps its minus sign and hashes stay grouped', () => {
+    expect(signedMoney(-1_234)).toBe('−$12.34');
+    expect(signedMoney(1_234)).toBe('+$12.34');
+    expect(groupedHash('abcdefghijklmnop')).toBe('abcdefgh ijklmnop');
+  });
+
+  test('renders the seed selector, shared-evidence finding and four verdicts', () => {
+    const text = textOf(createElement(LensLibraryBody, { evidence }));
+    expect(text).toContain('Lens library');
+    expect(text).toContain('Seed selector');
+    expect(text).toContain('loss');
+    expect(text).toContain('not graded');
+    expect(text).toContain('Shared-evidence finding');
+    expect(text).toContain('Same two terminal hashes');
+    expect(text).toContain('+$543.92');
+    expect(text).toContain('aaaaaaaa aaaaaaaa');
+    expect(text).toContain('match');
+    expect(text).toContain('unsupported');
+    expect(text).toContain('not replayed');
+    expect(text).toContain('Replay');
+    expect(text).toContain('Not published');
+    expect(text).toContain('Live replay');
+  });
+
+  test('a losing seed is disabled with the artifact reason', () => {
+    const dom = new Window();
+    dom.document.body.innerHTML = renderToStaticMarkup(
+      createElement(SeedSelector, { evidence }),
+    );
+    const button = dom.document.querySelector('button');
+    expect(button?.disabled).toBe(true);
+    expect(button?.getAttribute('title')).toContain('not profitable');
   });
 });

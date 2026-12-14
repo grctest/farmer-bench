@@ -137,3 +137,19 @@ Legend: yes = the surface does the job today; partial = some raw or adjacent sup
 - The town catalog entry is catalog data; the UX reads it.
 - Town events (festivals, food drives, relief) are not modelled today; a feed needs engine state before it can be honest.
 - No social or home-life simulation is intended.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-10-people-and-contractors.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: crew readiness + worker cards, counterparty standing, contractor shelf/peak marker, consult reply card, delegation board.
+- **Still open** (this report's own Gaps):
+  - `src/_astro/src/components/game/neighbours-desk.tsx:26-44` matches `record.kind`, which `records.ts:78-90` has already reduced to `neighbour` for every community entry; the town, the food bank, the co-op and the farms therefore share one group and one generic fallback text. - still open
+  - `src/_astro/src/game/counterparty-plan.ts:163-199` reads only `reputation`, `regulatorStanding` and `coop` from the community slice (`protocol.ts:937-942`); the town's `pricedStanding`, `donatedPoints`, `complaints` and `band` that `communityReport` publishes (`engine/community.ts:515-528`) are dropped. - still open
+  - `src/_astro/src/components/game/counterparty-panel.tsx:140-153` builds quick actions by matching the town's record kind, which is `neighbour`, against tool text; `donate` can appear, but nothing labels it as a town gift rather than a food-bank gift. - still open
+  - `src/_astro/src/game/entity-options.ts:61-103` provides pickers for fields, herds, machines, products and records by kind, but no inventory lots, so the donation lot is typed by hand and a typo only fails after submit. - still open
+  - The distance rule exists in `engine/community.ts:104` (`TOWN_DONATION_MAX_DISTANCE_KM = 5`) and is enforced at `tools/registry/community.ts:286-301`, but Milltown is 2.5 km away, so the out-of-range failure can never be met in the shipped scenario and the lesson has no example. - still open
+  - `src/_astro/src/components/game/journal-panel.tsx:281-340` renders the donation result as text plus a raw `details` expander; there is no receipt with the lot, quantity, standing gain and the "no cash" line the prompt requires. - still open
+  - `src/_astro/src/game/action-catalog.ts:1188-1264` has no town verb, so Donate, Trade and Respond appear only as tool-index entries under the specialist branch (`:1233-1252`). - still open
+  - `src/_astro/src/game/language.ts:3-30` has no text for `INVALID_COUNTERPARTY`, `INTAKE_CAPACITY_EXCEEDED` or `UNKNOWN_NEIGHBOUR`, so a refused donation reads as "Invalid counterparty." with no distance or next outlet (`outcome-banner.tsx:179-191`). - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

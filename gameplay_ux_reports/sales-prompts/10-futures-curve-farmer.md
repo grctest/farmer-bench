@@ -130,3 +130,20 @@ Legend: **yes** = the mode shows or can do it today; **partial** = reachable but
 - Expiry-aware fee bands that post to cash.
 - Whether positions store an expiry that settlement can distinguish (they do, `markets.ts:1203-1214`).
 - An atomic roll action and thin-market modelling, neither of which exists in the engine yet.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`.
+- **Delivered since the report:** market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - The board's horizons are hard-coded to 30/60/90/180 (`observation.ts:794`) while the tool defaults to 30-270 (`quotes.ts:184`); the player sees four columns and cannot ask for another.
+  - Only eight crops are projected (`MAX_FUTURES_CURVE_CROPS`, `observation.ts:795`), with no indication that others exist.
+  - `deliveryDay` is projected per point (`protocol.ts:976-984`) but never printed; the board shows "+30d" with no date, so expiry identity is lost.
+  - No chart: the curve is a table and a sentence, with no shape to read at a glance.
+  - Carry is gross; the biggest real cost (storage) is a disclaimer rather than a number, so a positive carry can be read as profit.
+  - No compare or carry calculator; no way to select a row and see "deferred net after storage: +$0.07/bu over 90 days".
+  - Expiry is invisible on positions and orders: `PositionBook` omits `expiryDay` (`market-depth.tsx:670-713`), and the order form uses a bare day number.
+  - No roll action, so the "roll before expiry" loop has no verb; the plan queue cannot show a two-leg roll.
+  - No expiry warnings, and no thin-market warning even though the prompt asks for one.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

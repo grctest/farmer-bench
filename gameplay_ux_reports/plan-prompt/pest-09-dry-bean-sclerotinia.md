@@ -125,3 +125,21 @@ Legend: yes = the mode exposes the task end to end; partial = something exists b
 - Pressure math, the harvest-time sclerotinia path and wetness thresholds.
 - Degree-day band (advisory-only today), threshold formula and resistance constants.
 - Grade-loss settlement at each outlet.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-06-crops-pests-and-perennials.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: field risk chips, crop-protection drawer, handling profile, planting preview, perennial hub fixes, weed screen, rotation timeline.
+- **Still open** (this report's own Gaps):
+  - The 60% efficacy is invisible: the triage wizard only shows an Efficacy value if a pest record carries an `efficacy` field (`pest-triage-wizard.tsx:146-149`), and profiles are not entity records, so nothing shows it. - still open
+  - The 25% maximum loss appears only as a tooltip on the profile chip (`pest-desk.tsx:551-557`); there is no honesty panel saying `about 60 of 100 pressure points controlled - residual risk remains`. - still open
+  - No canopy risk card: canopy density is not projected, and wetness/temperature are generic field hints (`observe-views.ts:3238-3250`; `field-desk.tsx:80-96`). - still open
+  - No treatment compare with `Spray ($32/ac, 60%, resistance +)`, `Rotate`, `Wait (up to 25% loss)`; the wizard's rows are filled only from fields already on a record (`pest-triage-wizard.tsx:137-183, 278-282`). - still open
+  - The spray window arrives as one Inbox sentence (`observe-alerts.ts:1304-1326`) with no window strip on the field card and no PHI countdown; past-window refusal is only an engine rejection. - still open
+  - The harvest story is missing: no "Sclerotinia at completion" card, no stem symptoms, sclerotia found or grade deduction explanation; the settled grade appears only as lot fields in attribution (`pest-desk.tsx:396-524`). - still open
+  - `Treated does not mean safe` is never said; nothing links the spray decision to the settled outcome. - still open
+  - Resistance has no sclerotinia-specific meter or mode history beyond whatever spray records happen to exist (`pest-desk.tsx:859-930`). - still open
+  - The shared dry bean / sunflower host story is not explained: one profile serves both (`pests.ts:489-510`) and the alert names `Sclerotinia (dry bean / sunflower)` with no host note. - still open
+  - The 380 degree-day band is generic GDD advisory text (`pest-desk.tsx:377-394`), not a sclerotinia forecast ghost on a gauge. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

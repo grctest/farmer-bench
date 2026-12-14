@@ -135,3 +135,20 @@ Partially supported - the People desk shows the crew roster, coverage gaps, cert
 - Payroll settlement, workers' comp premiums and claims are engine/Night truth (`labour-management.ts`).
 - PPE hazard factors and injury rolls are engine models; the UI shows their inputs and results.
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-15-scenario-personas-business.md`): desk KPI chrome; inbox receipt with state hash/NAV/entity refs.
+- **Still open:**
+  - **The compliance view is dead on the client.** `observe-views.ts:5171` publishes `labourComplianceView` from `labourComplianceObservation`, but `DeskViews` has no labour member (`protocol.ts:931-962`) and `buildDesks` forwards none of it (`sessions/observation.ts:610-652`).
+  - **The worker projection carries no employer numbers.** `observation.ts:1049-1073` maps worker id, role, skill, wage, fatigue, morale, certifications, time off and injury/illness - no wages payable, payroll due day, comp coverage or hazard factor.
+  - **Payroll is deliberately bare.** `payrollBoard` projects hourly rates only and refuses to derive a weekly cost (`crew-plan.ts:554-605`, comment `573-575`); the card says "hours and weekly cost are not projected" (`people-desk.tsx:382-390`).
+  - **No obligations list.** The three published filings (`minimum_wage_report`, `guest_worker_plan`, `pesticide_applicator_filing`, `labour-compliance.ts:20-24`) have no cards, years, countdowns or penalties in the UI.
+  - **No PPE store.** The four profiles and their hazard factors (`labour-compliance.ts:132-160`) and the aggregate hazard multiplier (`184-200`) are invisible; `buy_ppe` is a bare schema form.
+  - **No penalty ledger**, so a duplicate charge by the compliance pass and the payroll pass cannot be seen as two linked lines.
+  - **No payroll deadline.** The seven-day deadline and 2%/day compounding (`labour-management.ts:578-583,773-791`) are engine rules with no countdown.
+  - **No comp premium preview** even though `pay_payroll` posts it as a distinct insurance line (`registry/labor-payroll.ts:19-30`).
+  - **No guided suggestion** for a due filing or an unfilled PPE slot (`suggestions.ts:97-341`).
+  - **Glossary holes** for withholding, workers' comp and hazard factor.
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

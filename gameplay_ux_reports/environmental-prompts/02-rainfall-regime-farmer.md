@@ -117,3 +117,17 @@ Legend: yes = dedicated player-facing surface; partial = reachable through a gen
 - The calibrated precipitation generator - Ames anchor, wet/dry Markov chain, Gamma rain bands and whiplash suppression - is engine authority; the UI only reads its output.
 - Forecast confidence publication for every horizon and a season-scale regime read are engine concerns; until they exist the UI shows honest unavailable states.
 - Yield and marketing settlement from realized weather remain engine authority.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
+- **Delivered since the report:** regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - **The Weather strip is one line.** `Weather {high}°/{low}° · rain {mm}` (`farm-summary.tsx:83-89`) is the whole weather UX in Guided Farm, while the payload already holds the run band, the regime, the anchor gap and seven forecast days. - likely addressed - verify (matches delivered: weather strip)
+  - **Forecast honesty is unaddressed.** `weather.days` comes straight from the seeded generator in the Elysia app (`observation.ts:1118-1139`) with no band and no estimate tag; the play grid prints `precipMm.toFixed(1)` (`weather-card.tsx:132-134`), which reads as a promise.
+  - **No anchor comparison anywhere.** The per-field anchor gap is projected but never rendered; the term "anchor" never appears in the UI.
+  - **No run or spell view.** There is no wet/dry timeline, no longest-run marker and no history of past runs in `TurnContext`.
+  - **The plan queue cannot say "waiting on a dry window".** Plan entries are local chores, and nothing joins them to the work-order status that is actually blocked.
+  - **The recap reconnects nothing.** It reports money and score, not the rain that produced them.
+- **Verification:** Wave audit 2026-12-13; spot-checked in source: `WeatherStrip` now renders the 7-day outlook in Guided Farm (`farm-summary.tsx:282`, `weather-strip.tsx`), which addresses the 'one line' gap for the forecast list; the regime and anchor comparison were not verified.

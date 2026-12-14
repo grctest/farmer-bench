@@ -265,11 +265,22 @@ export function BuyerBoard({
   suspended?: readonly string[];
   receivableByBuyer?: ReadonlyMap<string, number>;
 }) {
+  const suspendedIds = new Set(suspended ?? []);
   const comparison =
     standing === undefined || lot === undefined
       ? []
-      : buyerComparison(lot, standing.counterparties);
-  const suspendedIds = new Set(suspended ?? []);
+      : [...buyerComparison(lot, standing.counterparties)].sort(
+          (left, right) =>
+            Number(suspendedIds.has(left.counterpartyId)) -
+              Number(suspendedIds.has(right.counterpartyId)) ||
+            right.netEstimateCents - left.netEstimateCents,
+        );
+  const bestOpen = comparison.find(
+    (row) => !suspendedIds.has(row.counterpartyId),
+  );
+  const bestSuspended = comparison.find((row) =>
+    suspendedIds.has(row.counterpartyId),
+  );
   const openBuyers = standing?.counterparties.filter(
     (buyer) => !suspendedIds.has(buyer.counterpartyId),
   );
@@ -351,6 +362,17 @@ export function BuyerBoard({
               ))}
             </tbody>
           </table>
+          {bestOpen === undefined ? null : (
+            <p className="mt-1 text-[10px]">
+              Best open buyer:{' '}
+              <span className="font-mono">{bestOpen.counterpartyId}</span> at{' '}
+              <MoneyValue cents={bestOpen.netEstimateCents} state="estimate" />{' '}
+              per unit
+              {bestSuspended === undefined
+                ? '.'
+                : `; ${bestSuspended.counterpartyId} is suspended, so clear the block before selling there.`}
+            </p>
+          )}
           <p className={`mt-1 text-[10px] ${MUTED}`}>
             Estimates scale this lot's net quote by each buyer's standing
             multiplier relative to yours; standing is the only modelled

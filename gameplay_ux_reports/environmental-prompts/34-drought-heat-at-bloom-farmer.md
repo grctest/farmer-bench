@@ -129,3 +129,17 @@ Legend: yes = dedicated player-facing surface; partial = reachable through a gen
 - Climate regime mutation, drought zeroing, flowering heat curves and calibrated extremes are engine-owned (`src/farmbench/engine/events.ts:531-645`; `src/farmbench/engine/crop-kill-gates.ts:90-290`).
 - Whether heat reaches apiary honey and pollination settlement is engine wiring; the UI shows the published values or an unavailable state (`src/farmbench/engine/bees.ts:1742-1750`).
 - Honey grade and settlement remain engine authority (`src/farmbench/engine/apiary-quality.ts:127-160`).
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
+- **Delivered since the report:** regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - **The heat dome is computed and published but never displayed.** `hotDayStreak` and the arming state are in the weather observation (`src/farmbench/engine/observe-views.ts:1778-1785`, `1847-1852`) and dropped by `WeatherView` (`src/_elysia/app/src/sessions/observation.ts:1114-1145`).
+  - **The regime has no banner.** The climate regime (kind, severity, end day) is projected (`src/farmbench/engine/observe-views.ts:3893-3900`) but the dashboard only has the weather line and the Water desk's inferred drought gauge (`src/_astro/src/game/water-plan.ts:819-840`).
+  - **Nectar desiccation is invisible.** The drought factor (`src/farmbench/engine/apiary-quality.ts:106-110`) is folded into one forage number with no line saying "drought cut nectar to 60%".
+  - **Bloom heat has an alert but no row.** The crop alert (`src/farmbench/engine/observe-alerts.ts:1260-1270`) is text only; the threshold, today's peak and the `blasted/at risk/safe` state are not shown with the crop.
+  - **Contracts settle on heat and weather invisibly.** `settlementRisk` and `deliveryBasis` (`src/farmbench/engine/bees.ts:1795-1835`) reach the colony projection but no player surface.
+  - **No hedging recap.** Held, moved, fed and harvested-early outcomes are never compared (`src/_astro/src/game/season-recap.ts:295-303`).
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

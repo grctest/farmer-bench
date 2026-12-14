@@ -126,3 +126,18 @@ Legend: yes = the surface exists and is named; partial = the capability exists o
 - Patronage rates, the cash/equity split, the NAV haircut and capital-call policy are engine calibration.
 - Co-op failure probability and write-down rules belong to the co-op system.
 - Tax treatment of the cash half is a finance-system rule the UI merely labels.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: in-progress.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`.
+- **Delivered since the report:** market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - The two co-op readouts disagree in shape and neither is complete: the Finance panel scrapes records for patronage/equity/call/due day, while the market slice reports cash patronage and taxable income. Neither shows the equity haircut value, the membership shares or the health of the co-op.
+  - Equity is presented as money with no illiquidity label, which is the exact misconception the prompt asks to prevent (`coop.ts:1-6` says equity is illiquid and enters NAV at a haircut).
+  - The distribution split is not shown even though the engine posts it separately (`transfers-night.ts:75-140`); the player sees one journal sentence.
+  - There is no passbook; a write-down, a call and a patronage posting cannot be told apart or reconciled.
+  - A capital call has an amount and a due day but no consequence copy, no preview of after-net-worth and no pay affordance beside it.
+  - No health badge exists before a failure, so the write-down arrives unannounced.
+  - The AI cockpit has no co-op summary at all.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

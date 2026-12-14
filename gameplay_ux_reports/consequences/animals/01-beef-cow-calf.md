@@ -129,3 +129,19 @@ Legend: yes = a dedicated surface exists today; partial = reachable through a ge
 - The disease, growth, dystocia and colostrum models are engine calibration; the UI displays them.
 - Carcass grading, cull prices and buyer gates are engine/catalog truth.
 - Settlement, disposal compounding and NAV are engine settlement; the UI reconciles but never recomputes.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-01-consequence-chains.md`.
+- **Delivered since the report** (wave run, per the area plan): work-window strip with wrap-around, alert ranking/dedupe/critical floor, HUD deadline pin, herd care-due card.
+- **Still open:**
+  - `readiness.herdCare` is published with exactly the prompt's care-due vocabulary - due chores, neglect, disease severity, bedding age, housing headroom and enabling tool - and nothing in the dashboard reads it (`observe.ts:1629-1648`, `observe.ts:3929`).
+  - `herdDetailView` keeps breeding, calving due, withdrawal and welfare but drops water reserve, lactation day, mineral band, standstill and predation risk (`observe-views.ts:3449-3474` against `observe.ts:1254-1356`).
+  - `withdrawalClocks` walks the herd object for any key matching `withdraw` instead of reading the typed sale-gate codes, so a quarantine, standstill or clinical-sickness refusal has no banner (`herd-plan.ts:281-329`, `herd-plan.ts:625-652`).
+  - The condition gauge is a single current reading: `MetricGauge` renders one `progress` element with no history, so "see the slope, not the cliff" cannot be taught (`game-ui.tsx:45-84`).
+  - Calving is passive. `reproTimeline` lists the due day, but the Guided Farm catalog has no assist-calving or colostrum action (`action-catalog.ts:207-409`); `dystociaAtCalving` and `colostrumStatus` have no player verb (`livestock-husbandry.ts:634`, `livestock-nutrition.ts:351`).
+  - Cull quotes come from generic sale records (`cullQuote` `herd-plan.ts:565-570`), while the engine's cull candidacy and deadstock deadlines sit in the Market desk's flattened `EngineSlice` dump (`market-desk.tsx:725-726`, `market-depth.tsx:614-638`).
+  - The Animals desk empty state is "No herds on the farm yet." with no cow-calf purchase path or pasture and hay-barn prerequisite (`animals-desk.tsx:934-935`), against the catalog's "pasture + hay barn" housing (`animals.json:42-58`).
+  - The journal only knows global deltas - cash, inbox, alerts, deadlines, day, phase - so a condition recovery or a disease spread is invisible unless it changed one of those (`feedback.ts:13-21`, `feedback.ts:76-114`).
+- **Verification:** 2026-12-13 wave audit (area plan wave status); spot-checked in source: `herdDetailView` now keeps standstill, mineral, ration, nutrition, eggLay, flock and milk (`observe.ts:1646-1684`, `observe-views.ts:4054-4084`), the care-due card reads `readiness.herdCare` (`animals-desk.tsx:2132,2999`) and species tabs come from `speciesModule` (`herd-plan.ts:1028-1045`); cull quotes, calving verbs and condition-gauge history were not found changed.

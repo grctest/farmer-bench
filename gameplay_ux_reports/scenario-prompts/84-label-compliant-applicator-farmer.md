@@ -138,3 +138,20 @@ Partially supported - the Pest desk shows pressure thresholds, stage/window fact
 - Drift deposition, resistance accumulation and complaint risk are engine/weather models.
 - Spray efficacy, coverage and over-application pricing are engine rules.
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): field-card primitive; workspace tabs; ~75 code sentences.
+- **Still open:**
+  - **The gate inputs are dead on the client.** `observe.ts:387-410` publishes stage, product, rate, annual applied, distance to sensitive area, buffer, harvest day, REI hours, plant-back elapsed/required, mode of action, `strict` and `reasons`; nothing forwards them.
+  - **The drift geometry is dead on the client.** `DriftGeometryReadout` (`observe-views.ts:490-500`) has exactly the buffer map's data - buffer, setback, nearest target distance, deposition, wind-toward-sensitive - and appears in `projectEnvironmentalDerived` (`observe-views.ts:532`) without a renderer.
+  - **No label card.** The label table is reachable only by calling a read tool in Manual; the guided desk shows whatever scalar fields the record happens to carry.
+  - **No gate summary.** The distinction that prevents "why did it let me do that?" - blocked vs warned vs priced vs not enforced - exists in engine code (`application-constraints.ts:116-157,557-644`) but not on screen.
+  - **No buffer map or zone picker.** Zones exist in the tool schema but not in the guided flow, so the same legal checks per zone are invisible.
+  - **No PHI/REI clock.** The facts strip is keyword-matched from record fields (`pest-desk.tsx:225-227`), not a clock with an end date.
+  - **No pollinator line** even though bloom gating is enforced (`application-constraints.ts:618`).
+  - **No resistance alternative.** The advice names rotation but not a product with a different mode of action.
+  - **No spray hint beyond a generic line.** `hints.ts:10-11` says "Check the label, wind and the harvest interval" with no link to the label.
+  - **Glossary holes** for buffer, REI and plant-back (PHI exists).
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

@@ -126,3 +126,19 @@ Legend: yes = a dedicated surface exists today; partial = reachable through a ge
 - Block growth, biennial, age and quality factors are engine calibration; the UI displays them.
 - Training-system factors, owner-hour capacity and care windows are engine truth.
 - Buyer grades, liens and structure salvage are engine truth; the UI never recomputes NAV.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-01-consequence-chains.md`.
+- **Delivered since the report** (wave run, per the area plan): work-window strip with wrap-around, alert ranking/dedupe/critical floor, HUD deadline pin, herd care-due card.
+- **Still open:**
+  - Training system is the vineyard's identity - pergola 1.15 yield / 1.18 cost against spur-pruned 0.96 / 0.92 (`perennial-blocks.ts:243-253`) - and it appears nowhere: not on the block card, not in the establish flow (Manual-only), and not in the harvest ticket, even though `get_perennial_status` reports `trainingSystemYieldFactor` and `trainingSystemCostFactor` (`perennial-blocks.ts:582-583`). The prompt's "check that it was actually applied" is currently impossible for a player.
+  - The three-year wait and horizon note are absent. `perennialBlockView` computes `yearsToBearing` and `bearsWithinHorizon` against a one-year horizon (`perennial-blocks.ts:1528-1603`), and `perennialPaybackAlerts` warns that a new block cannot repay inside the scored year (`observe-alerts.ts:1033-1064`), but the desk shows neither.
+  - The wrap-around prune window 345-60 is not drawable and can be misread: `windowAlerts` treats a `345-60` span as start 345 with due day 60 (`perennial-plan.ts:403-421`) and has no today marker or days-late. The engine prune alert already carries `expectedWindow` and `nextOpenDay` (`perennial-blocks.ts:1692-1701`).
+  - The 0.07 biennial dip, ×0.85 penalty and overload term are computed (`perennial-blocks.ts:1487-1509`) but never attributed; the vintage table cannot tell a real harvest from an advisory or skipped marker (`perennial-plan.ts:337-363`), so the "mild correction" reads as noise.
+  - Structure condition, resale and repair are missing from the block card. The `PERENNIAL-<fieldId>` structure is a plain `structure` record filtered out by the desk's kind-only match (`perennial-desk.tsx:107-109`), and `repair_structure` is Manual-only (`machinery-repair.ts:500`).
+  - The lien gate and `QUALITY_REFUSED` only appear after submit through `OutcomeBanner` (`outcome-banner.tsx:179-238`); the fruit-lot card does not show a lien chip or a likely-refusal state.
+  - Owner hours 4/2/2/3/2 are charged (`perennial-blocks.ts:31-87`) with no capacity readout, so `OWNER_HOURS_EXCEEDED` is a surprise.
+  - The desk's records come from a generic state walk with fourteen scalar fields per record and duplicate ids collapsed (`records.ts:125,149-165,199-216`); the computed block view is a nested object that `liveMetricsFor` cannot flatten (`record-context.ts:37-64`), so two grape blocks can fold together and the load target never shows.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

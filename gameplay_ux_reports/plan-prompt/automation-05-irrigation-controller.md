@@ -137,3 +137,21 @@ Legend: yes = a dedicated working surface; partial = a generic or read-only surf
 - Water rights, well capacity and pivot state come from the water and machinery systems.
 - Soil moisture and weather come from the environmental systems.
 - Work-order scheduling and operator qualification are scheduler truth.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-09-automation-infrastructure-energy.md`):
+  - automation asset cards
+  - nightly log
+- **Still open** (this report's own Gaps):
+  - The Water desk presents pivot uniformity and irrigation passes (`water-desk.tsx:377-388,834-870`) but has no controller concept: no timer, no armed chip, no work order and no link to the automation asset. - _likely addressed - verify_ (wave: "automation asset cards")
+  - `set_automation` is a specialist form; `triggerPct` and `amount` render as bare numeric fields with no unit, no hint and no default (`action-dialog.tsx:447-535`). - still open
+  - Engine-created irrigation work orders (`automation.ts:517-690`) are only inspectable through the equipment booking board when a machine is bound (`equipment-desk.tsx:1145-1191`); the auto-created `proposed` order has no machine yet, so it appears nowhere. - still open
+  - `activate_work_order` has no action-catalog entry and no UI at all, so a `needs_activation` order is a dead end for the player. - still open
+  - There is no plan-queue chip for work orders; `PlanTray` holds only the player's own queued chores (`plan-tray.tsx:14-121`). - still open
+  - The timer's moisture threshold is invisible: nothing shows the current field moisture against the 40% trigger before the night runs (`water-desk.tsx` has the moisture but no threshold line). - still open
+  - The two effects are collapsed into the generic rule line; there is no pivot-tuning sub-card and no timer sub-card (`automation-plan.ts:193-237`). - still open
+  - Water availability is not checked per run in the UI; the engine checks capacity when the work order is activated, not when it is proposed. - still open
+  - `WorkforcePanel` has no automation hours line and no work-order capacity line (`workforce-panel.tsx`). - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

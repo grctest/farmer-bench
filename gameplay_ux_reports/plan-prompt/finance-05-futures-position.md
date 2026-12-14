@@ -130,3 +130,20 @@ Legend: yes = the mode has a working surface today; partial = reachable but miss
 - Margin-call and cure-deadline notices must reach the Inbox and the deadline list.
 - The payable treatment of losses beyond margin must be readable in the obligations view.
 - Liquidation outcome and its recovery path must be exposed before the UI can promise a fair warning.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-11-finance-programs-land-and-competitors.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: certification/program matching, capacity ownership split, lien release card, typed readouts, position book, lender/tax cards.
+- **Still open** (this report's own Gaps):
+  - `FuturesPositionView` (`protocol.ts:679-692`) stops at `marginCallRisk: boolean`; the maintenance floor, cure deadline, shortfall and liquidation status are not projected even though the engine computes them (`market-system.ts:1246-1259`, `1380-1400`). - still open
+  - The call-risk strip is an unpinned sentence with position ids and no controls (`market-depth.tsx:661-667`); it can be scrolled past, and it never states the shortfall or the deadline. - still open
+  - The margin gauge compares margin assets to posted margin, not equity to the maintenance floor (`market-depth.tsx:697-711`), so a fully funded position can look safe while the call is active. - still open
+  - `deposit_futures_margin` and `close_position` have no curated entries; they appear only as humanized specialist tools in All farm tools (`action-catalog.ts:1252-1268`), while `buy-futures` and `futures-curve` do. - still open
+  - `buy_futures` accepts dry-run (`markets` is in `DRY_RUN_DOMAINS`, `registry.ts:218-230`), so the ActionDialog Review can preview the quote, but there is no scenario table or max-loss line built from it (`action-dialog.tsx:249-357`). - still open
+  - The expiry day is projected but invisible; the player cannot see the convergence clock or the delivery date on the row. - still open
+  - No hedge view: `SaleableLots` and `FuturesCurveBoard` are separate cards (`market-desk.tsx:686-735`, `market-depth.tsx:52-215`, `823-891`). - still open
+  - No futures settlement history table with daily mark, P&L and floor. - still open
+  - The liquidation receipt is a notice string (`market-system.ts:1445-1456`); there is no `What to do next` list and no payable wall entry. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

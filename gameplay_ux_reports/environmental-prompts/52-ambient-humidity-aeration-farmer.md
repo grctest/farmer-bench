@@ -129,3 +129,21 @@ Primary flow: Storage desk -> bin card reads 16.1% against target 14% -> equilib
 - Equilibrium moisture, aeration effect, drying fuel and heat damage are engine models (`drying.ts`); the UI displays them.
 - Daily humidity and temperature come from engine weather; the UI never computes its own forecast.
 - Settlement and dockage rules remain engine authority.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
+- **Delivered since the report:** regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - The bin card has no moisture dial, no target line and no equilibrium marker; it is a flat list of facts (`storage-desk.tsx:152-250`).
+  - Ambient humidity is in the weather projection (`observation.ts:1118-1135`) but is never shown next to a bin, so the player cannot judge tonight's air.
+  - The aeration equilibrium the engine computes is invisible, which is the core misconception the prompt wants to fix (`drying.ts:1192-1210`).
+  - Fan state, hours run today and fan cost are not projected, even though the engine charges them (`storage.ts:1698-1740`).
+  - There is no aeration window or week strip rating nights good, marginal or poor.
+  - The dryer is a generic schema form with no fuel, final-moisture or heat-damage preview (`action-catalog.ts:582-586`).
+  - The heating suggestion points at `store-grain` instead of aeration or inspection, teaching the wrong next step (`suggestions.ts:27,213-217`).
+  - Moisture estimates and settled values are not visually distinguished in storage; the `Estimate` vocabulary exists in previews but is not applied here.
+  - The forecast's uncertainty and the time it was made are not shown anywhere in storage.
+  - Glossary terms cover moisture and holding windows (`glossary.ts:85-90,394-407`) but not "equilibrium" or "aeration".
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

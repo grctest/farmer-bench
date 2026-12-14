@@ -135,3 +135,20 @@ Legend: yes = a dedicated surface exists today; partial = reachable through a ge
 - Loss estimation, coverage math, weather triggers and adjuster timing are engine-owned; the UX presents their results.
 - A named adjuster portrait would be provider/catalog content; the current model is a code-driven claims desk (`insurance-engine.ts:71-95`).
 - Full insurance product design (new policy types, subsidies) is core/catalog work, not a frontend change.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-10-people-and-contractors.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: crew readiness + worker cards, counterparty standing, contractor shelf/peak marker, consult reply card, delegation board.
+- **Still open** (this report's own Gaps):
+  - There is no dedicated Insurance office. Policies are one table inside the Finance desk (`finance-desk.tsx:1314-1421`), mixed with loans and contracts, with no crop/non-crop grouping and no active/lapsed card state. - still open
+  - The four published deadlines are never laid on a season timeline; only alert text reaches the journal (`observe-alerts.ts:627-651`). - still open
+  - No disaster banner or countdown ring exists, so the 72-hour notice window is invisible until a claim is already late. - still open
+  - The claim wizard opens whichever matching action is available (`insurance-claim-wizard.tsx:44-47`) and shows a generic estimate preview; it has no tracker, no decision day, no appeal step and no settlement. - still open
+  - `report_crop_loss` returns `noticeMet`, `adjusterHoldUntilDay`, `documentsComplete`, `deadlineDay` and `timelinessReason` (`insurance-engine.ts:1040-1055`), none of which is rendered as a persistent claim card. - still open
+  - The prevented-planting picker is just the standard action form; ineligible events are rejected by the engine rather than greyed with a reason. - still open
+  - The appeal outcomes are only distinguishable in raw tool data; the four cases are not named on screen, and evidence strength is not guided. - still open
+  - `language.ts` has no mapping for insurance codes, so a late notice reads as a code plus the engine message, not as a taught lesson. - still open
+  - The policy drawer shows an indemnity "estimate" (`finance-desk.tsx:444-451`) but no settled indemnity, premium and net settlement card; the premium line survives only as a ledger record. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

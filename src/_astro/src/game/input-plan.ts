@@ -266,7 +266,13 @@ export function phStatus(fields: readonly unknown[]): PhStatus {
   let lagNote: string | undefined;
   for (const raw of fields) {
     const record = asRecord(raw);
-    const values = mergedFields(record, ['soil', 'topsoil', 'phStatus']);
+    const values = mergedFields(record, [
+      'soil',
+      'topsoil',
+      'phStatus',
+      'limeAdvice',
+      'nutrientAdvice',
+    ]);
     ph ??= numberValue(
       values,
       (key) =>
@@ -510,6 +516,136 @@ export function nutrientAdviceViews(
               ...(organicMatterLbAc === undefined ? {} : { organicMatterLbAc }),
               ...(totalLbAc === undefined ? {} : { totalLbAc }),
             },
+          }),
+    });
+  });
+  return rows;
+}
+
+export interface NitrogenPlannerView {
+  readonly id: string;
+  readonly soilNitrateKgHa?: number;
+  readonly soilAmmoniumKgHa?: number;
+  readonly activeOrganicNKgHa?: number;
+  readonly residueKgHa?: number;
+  readonly mineralisationKgHa?: number;
+  readonly denitrificationKgHa?: number;
+  readonly leachingKgHa?: number;
+  readonly soilNitrogenLbAc?: number;
+  readonly uptakeFraction?: number;
+  /** The engine's own sufficiency word for nitrogen. */
+  readonly uptakeStatus?: string;
+  readonly actualUptakeKgHa?: number;
+  readonly potentialUptakeKgHa?: number;
+  readonly mrtn?: {
+    readonly previousCropId: string;
+    readonly lowLbAc: number;
+    readonly highLbAc: number;
+    readonly rateLbAc: number;
+  };
+  readonly credits?: {
+    readonly residueLbAc?: number;
+    readonly coverLbAc?: number;
+    readonly legumeLbAc?: number;
+    readonly organicMatterLbAc?: number;
+    readonly totalLbAc?: number;
+  };
+  readonly fertilizerPriceCentsPerLb?: number;
+  /** MRTN rate priced at the published fertilizer quote; an estimate. */
+  readonly mrtnCostCents?: number;
+}
+
+/**
+ * Nitrogen planner rows: the soil-N pool and daily flux the field
+ * observation publishes, the nutrient advisory's MRTN band and rotation
+ * credits, and the fertilizer quote's price per pound. Split-N staging lives
+ * in the fertilize work-order preview and projected grain protein on the
+ * barley field read, so neither is reconstructed here.
+ */
+export function nitrogenPlannerViews(
+  fields: readonly unknown[],
+  marketPrices: readonly unknown[] = [],
+): NitrogenPlannerView[] {
+  const fertilizer = marketPrices
+    .map(asRecord)
+    .find((price) => price['productId'] === 'fertilizer-n');
+  const unit =
+    typeof fertilizer?.['unit'] === 'string' ? fertilizer['unit'] : undefined;
+  const priceCents = firstNumber(fertilizer?.['priceCents']);
+  const pricePerLb =
+    priceCents !== undefined && unit !== undefined && /^lb$/i.test(unit)
+      ? priceCents
+      : undefined;
+  const adviceById = new Map(
+    nutrientAdviceViews(fields).map((row) => [row.id, row]),
+  );
+  const rows: NitrogenPlannerView[] = [];
+  fields.forEach((raw, index) => {
+    const record = asRecord(raw);
+    const idValue = record['fieldId'] ?? record['field_id'] ?? record['id'];
+    const id =
+      typeof idValue === 'string' && idValue.length > 0
+        ? idValue
+        : `field-${index + 1}`;
+    const flux = asRecord(record['nitrogenProcessFlux']);
+    const advice = adviceById.get(id);
+    const nitrogen = advice?.nitrogen;
+    const soilNitrateKgHa = finiteNumber(record['soilNitrateKgHa']);
+    const soilAmmoniumKgHa = finiteNumber(record['soilAmmoniumKgHa']);
+    const activeOrganicNKgHa = finiteNumber(record['activeOrganicNKgHa']);
+    const residueKgHa = finiteNumber(record['residueKgHa']);
+    const mineralisationKgHa = finiteNumber(flux['mineralizationKgHa']);
+    const denitrificationKgHa = finiteNumber(flux['denitrificationKgHa']);
+    const leachingKgHa =
+      finiteNumber(flux['leachingKgHa']) ??
+      finiteNumber(record['leachingKgHa']);
+    const mrtn = advice?.mrtn;
+    if (
+      soilNitrateKgHa === undefined &&
+      soilAmmoniumKgHa === undefined &&
+      activeOrganicNKgHa === undefined &&
+      residueKgHa === undefined &&
+      mineralisationKgHa === undefined &&
+      denitrificationKgHa === undefined &&
+      leachingKgHa === undefined &&
+      advice?.soilNitrogenLbAc === undefined &&
+      mrtn === undefined
+    ) {
+      return;
+    }
+    rows.push({
+      id,
+      ...(soilNitrateKgHa === undefined ? {} : { soilNitrateKgHa }),
+      ...(soilAmmoniumKgHa === undefined ? {} : { soilAmmoniumKgHa }),
+      ...(activeOrganicNKgHa === undefined ? {} : { activeOrganicNKgHa }),
+      ...(residueKgHa === undefined ? {} : { residueKgHa }),
+      ...(mineralisationKgHa === undefined ? {} : { mineralisationKgHa }),
+      ...(denitrificationKgHa === undefined ? {} : { denitrificationKgHa }),
+      ...(leachingKgHa === undefined ? {} : { leachingKgHa }),
+      ...(advice?.soilNitrogenLbAc === undefined
+        ? {}
+        : { soilNitrogenLbAc: advice.soilNitrogenLbAc }),
+      ...(nitrogen?.uptakeFraction === undefined
+        ? {}
+        : { uptakeFraction: nitrogen.uptakeFraction }),
+      ...(nitrogen?.status === undefined
+        ? {}
+        : { uptakeStatus: nitrogen.status }),
+      ...(nitrogen?.actualKgHa === undefined
+        ? {}
+        : { actualUptakeKgHa: nitrogen.actualKgHa }),
+      ...(nitrogen?.potentialKgHa === undefined
+        ? {}
+        : { potentialUptakeKgHa: nitrogen.potentialKgHa }),
+      ...(mrtn === undefined ? {} : { mrtn }),
+      ...(advice?.credits === undefined ? {} : { credits: advice.credits }),
+      ...(pricePerLb === undefined
+        ? {}
+        : {
+            fertilizerPriceCentsPerLb: pricePerLb,
+            ...(mrtn === undefined
+              ? {}
+              : { mrtnCostCents: Math.round(mrtn.rateLbAc * pricePerLb) }),
           }),
     });
   });

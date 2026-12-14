@@ -143,3 +143,25 @@ Legend: yes = the mode has a working surface today; partial = reachable but miss
 - Whether a default stays terminal is an engine/scoring policy (`scoring.ts:1817-1820`); the UI cannot promise recovery the engine forbids.
 - The annual equivalent is already published by the engine (`credit.ts:142-153`); the UI must never compute it.
 - A repay quote for interest saved needs an engine dry-run value, not a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · open (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-11-finance-programs-land-and-competitors.md`):
+  - lender/tax cards
+- **Still open** (this report's own Gaps):
+  - No purpose-built draw sheet: `Draw` opens the generic specialist form, so there is no `Cover the gap` label, no cash before → after, no first-charge date, and no due-day warning beyond the card (`finance-desk.tsx:318-330`, `action-dialog.tsx:133-152`). - still open
+  - No curated game-catalog entries for either verb: both surface as specialist actions named "Request Emergency Micro" and "Repay Term Loan" (`action-catalog.ts:1480-1496`), so the card's buttons depend on tool availability rather than a designed flow. - still open
+  - The panel is always present: a solvent farm gets the empty-state paragraph (`finance-desk.tsx:292-295`) rather than no card, while the prompt asks that a solvent farm see no card. - still open
+  - The card renders one loan (`finance-desk.tsx:244`) although the slice publishes up to four (`credit.ts:211`, `:229-245`) and the parser keeps four (`finance-plan.ts:839`, `:881-885`); any legacy stacked loan is invisible. - still open
+  - The card's "Repay by day X" is derived from today + 10 (`finance-desk.tsx:267-268`) while the real due day is set at draw time (`finance.ts:764-767`); drawing later silently moves the deadline. - still open
+  - No interest-saved preview and no `Paid` stamp: full repayment closes the loan and stamps the funds seam (`finance.ts:918-925`), but the UI never shows the stamp, and a maturity-settled loan is removed without one (`finance.ts:702-729`). - still open
+  - Closed loans have no row: the Loans table reads live records (`finance-desk.tsx:1409-1489`), a repaid loan leaves `termLoans` (`finance.ts:889-906`), and records skip the ledger (`records.ts:17-30`), so no open/closed state or ledger link exists. - still open
+  - Trust risk: the same loan shows "about 292% a year" on the card (`finance-desk.tsx:274-289`) and "0%" in the Loans Rate column (`finance-plan.ts:169-173`, `finance.ts:797`). - still open
+  - Raw distress codes are title-cased into the card (`finance-desk.tsx:302`), so a player reads "Negative Cash" or "At Credit Limit" instead of a sentence. - still open
+  - No copy for the new codes: `NOT_ELIGIBLE`, `OPEN_EMERGENCY_LOAN`, `ALREADY_CLOSED`, `UNKNOWN_LOAN`, `MICRO_LOAN_CROSS_YEAR` and `EMERGENCY_LOAN_DUE` all fall through to the humanized-code fallback (`language.ts:174-184`); only `PRECONDITION_FAILED` has related text (`language.ts:36-37`). - still open
+  - No glossary entries for `principal`, `accrued`, `solvency` or `annual equivalent` (`glossary.ts` has none), although the card uses all four words. - still open
+  - No set-reminder control; reminders are fixed engine notices (`compliance-night.ts:182-206`). - still open
+  - The default receipt is read-only in practice: a recorded default is terminal (`scoring.ts:1817-1820`, `facade.ts:340-342`) and the card says "repay on the due day, not after it" (`finance-desk.tsx:501-506`); only repaying before the due-day Night pass avoids it, while partial repayment of an open loan is supported (`finance.ts:872-886`, test `:120-132`). - still open
+  - The AI cockpit cannot replay a draw, charge or repayment by loan id; the slice is published but never rendered (`observe.ts:3975`, `AIScreen.tsx:806-830`). - still open
+- **Verification:** 2026-12-13 wave audit; spot-checked in source: the finance desk has lender and lien sections (`finance-desk.tsx:238-322,1174-1180`), but the emergency card was not seen to gain the draw sheet, closed-loan rows, glossary entries or an AI replay; the 292% vs 0% rate inconsistency remains open.

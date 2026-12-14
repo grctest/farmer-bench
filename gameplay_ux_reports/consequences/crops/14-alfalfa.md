@@ -133,3 +133,21 @@ Legend: yes = the surface covers it; partial = some data or step exists but the 
 - Stand-age, establishment and forage-quality models are engine calibration (`src/farmbench/engine/crop-quality.ts:571-620`); the UI displays them.
 - Bale moisture and heating risk are engine rules (`src/farmbench/engine/forage.ts:157-159`, `:798`).
 - Buyer grades and contract terms are catalog truth; settlement is engine settlement.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-01-consequence-chains.md`.
+- **Delivered since the report** (wave run, per the area plan): work-window strip with wrap-around, alert ranking/dedupe/critical floor, HUD deadline pin, herd care-due card.
+- **Still open:**
+  - The stand is engine-only: `standAgeYears`, `standAgeFactor`, `expectedCutsPerYear`, `standLifeYears`, `cutIndex` and `forageStage` (`observe.ts:1013-1026`) have no client consumer, so the multi-year test the prompt calls central is invisible.
+  - The catalog card says "Annual" for a perennial: `CropCard` prints `Annual` when `standLifeYears` is missing (`crop-desk.tsx:244-247`), and alfalfa's catalog JSON has no such field - a direct contradiction of the perennial stand.
+  - No cut planner or windrow card: the cut window (months 5, 6, 8, 9 in the catalog), rain damage (`crop-quality.ts:598-620`) and cutter availability are not surfaced.
+  - Bale moisture has no decision point: the 22% severe gate (`forage.ts:157-159`) is not shown at baling, and `manage_forage` is absent from the Guided catalog (`action-catalog.ts:44-947`), so a wet bale cannot be re-conditioned or diverted from the Guided Farm.
+  - The hay store lacks days stored and the combustion percentage: `ForageLotView` has heating and combustion risk but no days (`protocol.ts:1138-1153`).
+  - The follower credit is not previewed: the +2% factor (`crop-quality.ts:665-669`) never appears, and the existing "legume N credit possible" note (`crop-plan.ts:238-246`) names a different credit.
+  - No per-buyer forage grade comparison, and no buyer refusal state that keeps the lot selected.
+  - Alfalfa is not part of the Perennial desk: its block patterns include `perennial|stand` (`perennial-plan.ts:53-54`) but the desk's rows come only from `context.fields`' `perennialBlock` or crop ids matched by `BLOCKISH` (`perennial-desk.tsx:77-105`, `:20-22`), which does not include alfalfa.
+  - No stand-age, winterkill, bale-heating or forage terms in the glossary (`glossary.ts:18-422`).
+  - `TurnContext.fields` is `readonly unknown[]` (`protocol.ts:1199`), so the desk guesses keys (`crop-desk.tsx:78-98`).
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

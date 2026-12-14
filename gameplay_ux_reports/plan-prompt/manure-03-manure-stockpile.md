@@ -126,3 +126,19 @@ Legend: `yes` = shipped and legible in that mode; `partial` = data or a control 
 - Setback, winter-spread and nutrient rules are engine; the UI displays them.
 - MMP fee and penalty rules are server-side compliance.
 - Storm runoff is a weather-driven engine effect; the UI can warn but not compute it.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-12-processing-manure-and-logistics.md`):
+  - Manure hub
+- **Still open** (this report's own Gaps):
+  - **The pile is invisible in the desk.** Facility records arrive as kind `facility` (`src/_elysia/app/src/sessions/records.ts:77-92`), while `manure-desk.tsx:16-18` looks for `stockpile|pit|lagoon|...`; the Structures list and its gauge therefore never show the pile. - still open
+  - **The economic identity is never shown.** The stockpile is 0.4 cents per kg of capacity against the pit's 1.2 and the lagoon's 0.8, and its overflow fine is $80 against $120 and $180 (`manure-storage.ts:89-94`, `317-325`). No surface states any of it, so "cheapest but exposed" cannot be learned. - still open
+  - **No weather exposure.** The prompt's runoff chip has no engine counterpart: storage overflow is headroom-based (`manure-storage.ts:558-700`) and there is no storm-driven runoff path. The UI can only warn honestly if the engine reports an exposure state. - still open
+  - **No upgrade comparison or nudge.** Nothing compares the three kinds, and no event offers the pit after a second overflow or a winter with no spreading. - still open
+  - **The 80% warning is not a card.** `manureAlerts` emits a near-capacity alert (`manure-storage.ts:1186-1196`), but the player sees it, if at all, in a raw alerts list (`journal-panel.tsx:119-124`). - still open
+  - **The freeboard band is drawn nowhere.** `manureStorageSafe` and the 10% freeboard constant (`manure-storage.ts:1160`) only surface as a generic alert string. - still open
+  - **No starter framing.** The tutorial has no manure step at all (`tutorial.ts:70-107`), so a new player is never told a stockpile is the cheap first storage. - still open
+  - **Compliance linkage is opaque.** Storage capacity feeds MMP animal units (`manure-management.ts:38-60`) but the desk shows no AU contribution from storage. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

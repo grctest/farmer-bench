@@ -134,3 +134,20 @@ Legend: yes = reachable and complete for the requirement; partial = reachable bu
 - Certification exams, allowlists and task gates are engine rules.
 - Bin-entry oxygen and safety physics, workers' comp and payroll settlement are engine and Night truth.
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): workspace tabs; ~75 code sentences.
+- **Still open:**
+  - No Safety desk at all: `office-dialog.tsx:53-188` has People, Animals, Equipment and Certification tabs but no safety surface, so PPE, heat, bin gates and filings are scattered or invisible.
+  - PPE is purchasable only through a generic tool form (`compliance.ts:955-985`); no store lists item, stock, unit cost, hazard covered or the crew short of it, and the hazard factor is never shown.
+  - Heat has no UI: `get_worker_exposure` (`labor.ts:2098-2148`) publishes the heat factor and strain but the People desk shows only a static fatigue number (`people-desk.tsx:225-230`).
+  - Bin entry is a raw form: the gate readings (`infrastructure.ts:486-556`) and the denial record (`operations.ts:633-670`) never appear as a checklist with pass, fail or unmeasured.
+  - Certification is a ledger of strings (`crew-plan.ts:607-644`); no card names the exam cost, the skill gate or the exact work a certificate unlocks.
+  - There is no incident log: injuries appear as badges (`people-desk.tsx:205-230`), and the comp exposure is only reachable through a tool.
+  - No compliance calendar: filing requirements and late penalties are returned by `get_labour_compliance_status` (`compliance.ts:986-1050`) but are not scheduled or surfaced with deadlines (`journal-panel.tsx` renders engine deadlines only).
+  - The People-desk suggestion for a fatigued worker (`suggestions.ts:276-289`) has no `actionId`, so it cannot take the player to a rest action.
+  - No season record reconciles spend against injuries, lost labour, claims, cash and NAV.
+  - The code-to-text map (`language.ts:3-46`) has no PPE, heat, bin-entry or filing refusal codes, so refusals read mechanically.
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

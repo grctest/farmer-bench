@@ -18,6 +18,7 @@ import {
   failManagedRun,
   findTool,
   finishManagedRun,
+  isBankrupt,
   isStance,
   type LoadedCatalogBundle,
   type OpenedRun,
@@ -159,6 +160,26 @@ function dayOutcomeToFarmOutcome(outcome: DayOutcome): FarmOutcome {
       return 'agent_failure';
     case 'interrupted':
       return 'interrupted';
+  }
+}
+
+/**
+ * Terminal session status for a farm outcome. Only a finished season - at the
+ * horizon or by bankruptcy - is `completed`; a failed or interrupted run must
+ * stay distinguishable so the client never shows the season recap for it.
+ */
+export function sessionStatusForOutcome(
+  outcome: FarmOutcome,
+): SessionView['status'] {
+  switch (outcome) {
+    case 'completed':
+    case 'bankrupt':
+      return 'completed';
+    case 'interrupted':
+      return 'stopped';
+    case 'provider_failure':
+    case 'agent_failure':
+      return 'failed';
   }
 }
 
@@ -482,11 +503,14 @@ export class HumanSession {
   private toolSession: ToolSession | undefined;
   private opened: OpenedRun | undefined;
   private openingState: FarmState | undefined;
+  /** First absolute day outside the season; the horizon in day-number terms. */
+  private horizonEndAbsoluteDay: number | undefined;
   private abortController = new AbortController();
   private drivePromise: Promise<void> | undefined;
   private latestContext: TurnContext | undefined;
   private restored: RestoredView | undefined;
-  private farmOutcome: FarmOutcome = 'completed';
+  /** Undefined until the drive resolves it; finalize treats it as a failure. */
+  private farmOutcome: FarmOutcome | undefined;
   private seed: string | undefined;
   private pendingTurnOutcome: PendingTurnOutcome | undefined;
   private readonly inbox: InboxEntryView[] = [];
@@ -547,16 +571,22 @@ export class HumanSession {
     this.opened = input.opened;
     this.openingState = input.openingState;
     this.seed = input.run.seed;
+    // The horizon is absolute, but the attempt length (`this.days`) is only the
+    // span left from the opening state. A branch opens mid-season, so the view
+    // must report the absolute end, not the span, or the day clock reads zero
+    // days left on day 201.
+    const horizonEndAbsoluteDay =
+      absoluteRunDay(
+        input.openingState.clock.yearIndex,
+        input.openingState.clock.day,
+      ) + this.days;
+    this.horizonEndAbsoluteDay = horizonEndAbsoluteDay;
     this.toolSession = createSession(
       input.run,
       undefined,
       { runId: this.identity.runId, store: input.opened.store },
       {
-        horizonEndAbsoluteDay:
-          absoluteRunDay(
-            input.openingState.clock.yearIndex,
-            input.openingState.clock.day,
-          ) + this.days,
+        horizonEndAbsoluteDay,
         ...(this.observability === undefined || this.observability === 'missing'
           ? {}
           : { observability: this.observability }),
@@ -576,6 +606,15 @@ export class HumanSession {
     this.abortController.abort();
     this.queue.cancel('Session stopped');
     if (this.drivePromise === undefined) {
+      // A finished season keeps its outcome: DELETE on a completed or failed
+      // session is a no-op, not a relabel to stopped.
+      if (
+        this.status === 'completed' ||
+        this.status === 'failed' ||
+        this.status === 'stopped'
+      ) {
+        return;
+      }
       this.status = 'stopped';
       this.resumable = false;
       this.touch();
@@ -611,7 +650,10 @@ export class HumanSession {
       ...(visibleSeed === undefined ? {} : { seed: visibleSeed }),
       day: clock?.day ?? 0,
       yearIndex: clock?.yearIndex ?? 0,
-      horizonDays: this.days,
+      horizonDays:
+        this.toolSession?.horizonEndAbsoluteDay ??
+        this.horizonEndAbsoluteDay ??
+        this.days,
       phase,
       roundsLeft: Math.max(0, max - used),
       cashCents: state?.finance.cashCents ?? this.restored?.cashCents ?? 0,
@@ -846,7 +888,11 @@ export class HumanSession {
             toolSession.run.state.clock.day,
           ) >= horizon
         ) {
-          this.farmOutcome = 'completed';
+          // The horizon closes the season, but a bankrupt farm is still a
+          // bankruptcy: keep the terminal outcome the score will persist.
+          this.farmOutcome = isBankrupt(toolSession.run.state)
+            ? 'bankrupt'
+            : 'completed';
           break;
         }
         const before = absoluteRunDay(
@@ -871,7 +917,12 @@ export class HumanSession {
           sessionId: this.sessionId,
           day: toolSession.run.state.clock.day,
         });
-        if (after <= before) break;
+        if (after <= before) {
+          // A provider day that reports success without moving the clock is
+          // not a finished season; never let the default outcome stand.
+          this.farmOutcome = 'interrupted';
+          break;
+        }
       }
       await this.finalize();
     } catch (error) {
@@ -1009,7 +1060,7 @@ export class HumanSession {
     const current = this.view();
     pending.resolve({
       turnId: pending.turnId,
-      ok: results.every((result) => result.ok),
+      ok: results.length > 0 && results.every((result) => result.ok),
       code:
         results.length === 0
           ? 'NO_RESULTS'
@@ -1040,7 +1091,7 @@ export class HumanSession {
     const current = this.view();
     pending.resolve({
       turnId: pending.turnId,
-      ok: results.every((result) => result.ok),
+      ok: results.length > 0 && results.every((result) => result.ok),
       code:
         results.length === 0
           ? 'NO_RESULTS'
@@ -1103,7 +1154,8 @@ export class HumanSession {
     this.completePendingTurnOutcome();
     this.opened = undefined;
     this.toolSession = undefined;
-    const outcome = this.farmOutcome;
+    // Fail closed: an unset outcome is never a finished season.
+    const outcome = this.farmOutcome ?? 'agent_failure';
     let failureReason: unknown;
     try {
       opened.store.writeSnapshot(this.identity.runId, toolSession.run.state);
@@ -1156,25 +1208,24 @@ export class HumanSession {
     } finally {
       await opened.close().catch(() => undefined);
       this.status =
-        failureReason !== undefined
-          ? 'failed'
-          : outcome === 'interrupted'
-            ? 'stopped'
-            : 'completed';
+        failureReason !== undefined ? 'failed' : sessionStatusForOutcome(outcome);
       this.resumable = false;
       this.touch();
-      if (failureReason !== undefined) {
-        this.emit({
-          kind: 'session_failed',
-          sessionId: this.sessionId,
-          message: errorMessage(failureReason),
-        });
-      } else {
+      if (this.status === 'completed') {
         this.emit({
           kind: 'session_completed',
           sessionId: this.sessionId,
           runRef: this.runRef,
           outcome,
+        });
+      } else {
+        this.emit({
+          kind: 'session_failed',
+          sessionId: this.sessionId,
+          message:
+            failureReason === undefined
+              ? `session ended with outcome ${outcome}`
+              : errorMessage(failureReason),
         });
       }
       this.emit({ kind: 'stream_closed', sessionId: this.sessionId });

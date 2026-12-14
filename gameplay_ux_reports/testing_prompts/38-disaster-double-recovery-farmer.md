@@ -4,117 +4,126 @@
 
 ## Verdict
 
-Not supported - the dashboard has no Disaster desk, damage receipt, recovery ledger, aid-ceiling view or response recap; a player can only reach the generic program and insurance forms, which never show that a storm's loss is shared across recovery sources.
+Partially supported - the Disaster desk now projects the shared ceiling, posted aid and insurance sources, aid pools and an advisory response recap, but the damage receipt, the pre-commit room preview, a duplicate-source proof and a real response grade are still absent.
 
 ## What the prompt asks for
 
-- Hail, frost and heat damage applied once to yield and quality, not once per claim.
-- The sum of indemnity and aid kept within the documented loss bound, with the remaining room shown.
-- Disaster aid has its own notice, documents and acre cap.
-- Event loss is bounded by the campaign parameters.
-- The response score stays advisory: no cash and no erasing of an unmitigated loss.
-- Each recovery attempt is recorded as held or not-held.
-- Guided surfaces: Disaster desk, damage receipt, recovery ledger, aid application, insurance claim, response recap.
-- Before commit: remaining room under the ceiling, what aid would add, what the response score does not do; after commit: each recovery line posts once and the ledger shows the total.
-- Warnings for a nearly recovered bound and for aid needing its own notice; never hide a ceiling reduction, an aid refusal or a response score that appears to mint cash.
-- Progression from one event and one source to stacking and response scoring.
-- Damage as a percent plus a bar, the ceiling as text plus a line, the grade as a letter plus words, reduced motion, and "indemnity" explained.
+- Hail, frost and heat damage applied once to yield and quality, not once per claim, shown as one shared receipt.
+- Indemnity plus aid kept inside the documented loss bound, with the remaining room visible before and after commitment.
+- Disaster aid with its own notice clock, document checklist and acre cap, separate from the insurance claim.
+- Event loss bounded by the campaign parameters.
+- A response score that stays advisory: a grade, no cash, no erasing of an unmitigated loss.
+- Every recovery attempt recorded as held or not-held, and a compounding recovery flagged as a finding.
+- Guided surfaces: Disaster desk, event card, damage receipt, recovery ledger, aid application, insurance claim, response recap.
+- Before commit: what aid would add and what the response score does not do; after commit: each source posts once against the ceiling.
+- Warnings for a nearly recovered bound and for aid needing its own notice; never hide a ceiling reduction, an aid refusal or a score that appears to mint cash.
+- Progression from one event and one source to stacking insurance and aid, then response scoring and multi-incident events.
+- Accessibility: damage as percent plus bar, ceiling as text plus line, grade as letter plus words, reduced motion, and "indemnity" explained.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Event card with type, days active, magnitude, affected systems | partial | partial | partial | `observe-views.ts:4578-4593` day events; `observation.ts:655-690` projects market events only; `records.ts:12-24` skips `events` |
-| Damage receipt, one line per factor, stamped applied once | no | no | no | No component consumes `activity.events`; one-per-event posting exists at `events.ts:931-957` |
-| Recovery ledger with stacked sources, ceiling and remaining room | no | no | no | `disasterAidStatus` computes cap and prior recovery (`disaster-aid.ts:234-302`); `DeskViews` (`protocol.ts:931-962`) has no disaster view |
-| Aid application with its own notice, documents and acre cap | partial | partial | partial | `program-application-wizard.tsx:51-135`; `programPlan` (`program-plan.ts:112-198`); prerequisites `tools/registry/disaster-aid.ts:41-47` |
-| Response recap, advisory grade, no cash line | no | partial | no | Incidents exist (`emergency-response.ts:298-360,440-520`); no grade view; containment rate `emergency-response.ts:763` |
-| Ceiling / combined-recovery warning before commit | no | no | no | No client reader of `recoveryCapCents` or `priorRecoveryCents` |
-| Aid refusal explained with the cap | partial | partial | partial | `CLAIM_DENIED` data carries `recoveryCapCents` and `priorRecoveryCents` (`tools/registry/disaster-aid.ts:171-183`); raw envelope in `InboxEntryView` (`protocol.ts:1179-1189`) |
-| Second recovery flagged as a finding | no | no | no | No duplicate or compounding flag in the dashboard |
-| Empty state "No open disasters" | no | no | no | No disaster surface to hold it |
+| Event card with type, days active, severity, affected systems | partial | partial | partial | `disaster-recovery-view.ts:145-237` builds it; `disaster-desk.tsx:67-89` renders it, wired as `desks.disaster` (`observe-views.ts:2129`; `office-dialog.tsx:223-227,260`). Hail is filtered out unless it carries a campaign id (`disaster-recovery-view.ts:147-150`; `disaster-aid.ts:12-19`) |
+| Damage receipt, one line per factor, stamped applied once | no | no | no | `EventState` carries no damage field (`record-state.ts:127-139`); per-factor damage is a live stand percentage (`agronomy.ts:1928-1933`; `observe.ts:1254-1255`); the desk lists it under Not published (`disaster-recovery-view.ts:286-290`) |
+| Recovery ledger with stacked sources, ceiling and remaining room | partial | partial | partial | `disaster-desk.tsx:20-64` shows ceiling, posted, remaining and one `progress` bar; sources are text rows, not segments, and there is no credit source (`disaster-recovery-view.ts:34-47,190-206`) |
+| Aid application with its own notice, documents and acre cap | partial | partial | partial | Desk shows acre meter and read-only document checkboxes (`disaster-desk.tsx:110-136`) and a notice countdown only after filing (`98-107`); filing itself is a generic tool form (`logistics.ts:2156-2241`), with no disaster wizard (`programs-desk.tsx:540`, `certification-desk.tsx:900`) |
+| Insurance claim reachable from the disaster flow | no | partial | partial | The ledger names `file_insurance_claim` (`disaster-recovery-view.ts:203`), a tool that does not exist; the real entry is `report_crop_loss` (`tools/registry/insurance.ts:419`) and the wizard lives in the Finance desk (`finance-desk.tsx:1020`) |
+| Response recap, advisory grade, no cash line | partial | partial | no | `disaster-desk.tsx:157-223`; grade Not published (`disaster-recovery-view.ts:296-300`); the shown score is action completion, not the engine's event score (`disaster-recovery-view.ts:260-262` vs `tools/registry/emergency-response.ts:89-108`) |
+| Ceiling / combined-recovery warning before commit | no | no | no | The ledger only exists once a filing exists (`disaster-recovery-view.ts:174-207`); no screen previews what aid would add |
+| Aid refusal explained with the cap | partial | partial | partial | `CLAIM_DENIED` carries cap and prior recovery (`tools/registry/disaster-aid.ts:205-218`), but only the raw inbox envelope shows it |
+| Second recovery flagged as a finding | no | no | no | Dedupe and scoped keys exist (`tools/registry/disaster-aid.ts:72-78,250-263`; `disaster-aid.ts:161-168`), but no duplicate line or held row is rendered |
+| Event loss bounded by campaign parameters | partial | partial | partial | The ceiling is acres x max aid rate (`disaster-aid.ts:219-221`), not the event's loss; the loss bound is Not published (`disaster-recovery-view.ts:291-295`) |
+| Empty state | yes | partial | partial | `disaster-desk.tsx:244-248` renders the prompt's copy; the tool reports no events without it (`quotes.ts:915-930`) |
 
 Legend: yes = the surface supports the requirement today; partial = a piece exists but a key part is missing; no = nothing in the dashboard serves it.
 
 ## Gaps
 
-- `office-dialog.tsx:191-214` registers 23 desks (fields, land, animals, money, programs, integrity...) and none is a Disaster desk; there is no home for the event card, receipt, ledger or recap.
-- `observation.ts:655-690,1211` sends only market-moving events to the client. Disaster events sit in the raw observation (`activity.events`, `observe-views.ts:4578-4593,5146`) but no component reads them.
-- `records.ts:178-232` walks state records while skipping `events`, `notices`, `ledger` and `scheduled` (`records.ts:12-24`), so event, notice and posting detail never reaches the desks as records.
-- The recovery ceiling is computed but not projected: `disaster-aid.ts:219-221` (cap = acres x max rate), `284-302` (prior recovery, cap, days to notice) and `486-497` (remaining room). `DeskViews` has no field for it.
-- The aid wizard is generic: `program-application-wizard.tsx:52-72` lists every program record, and `programPlan` (`program-plan.ts:143-180`) shows fee/deadline lines and stacking warnings but no notice window, document checklist or acre cap for a disaster filing.
-- `program-plan.ts:167-180` warns when another program covers the same field, which is the only double-recovery guard a player sees - and it is a text warning, not a ceiling.
-- No damage receipt exists: the insurance wizard (`insurance-claim-wizard.tsx:73-111`) and program wizard never show the shared loss, so a second claim looks like a second loss.
-- No response recap exists. Incidents are engine records (`emergency-response.ts:306-324`) with real costs, and no screen renders their actions, containment or a grade.
-- No probe ledger of held/not-held attempts exists anywhere in the dashboard.
+- Hail, the prompt's headline hazard, never reaches the desk: `FORAGE_DISASTER_EVENTS` lists drought, flood, winter storm, forage failure, heat and cold (`disaster-aid.ts:12-19`), and the view keeps only those or campaign events (`disaster-recovery-view.ts:147-150`).
+- No damage receipt can exist yet: events persist no factor record (`record-state.ts:127-139`), `records.ts:18-31` skips `events`, and the only per-factor numbers are stand percentages (`agronomy.ts:1928-1933`) that no desk reads.
+- The ledger can understate posted recovery: it reads only the farm-scoped aid key (`disaster-recovery-view.ts:123-133`) while a claim may post to a field-scoped key (`disaster-aid.ts:161-168`; `tools/registry/disaster-aid.ts:293-299`), so `remainingCents` (`disaster-recovery-view.ts:193`) can read more room than exists. The Not published entry admits the scope split (`312-315`) but the number still looks settled.
+- The insurance source row points at a non-existent tool (`disaster-recovery-view.ts:203`); the test hard-codes the same name (`game-desks.test.ts:1550-1553`) so it passes.
+- The Disaster tab's action filter (`office-dialog.tsx:225-226`) matches aid and incident tools but not `report_crop_loss` or `enroll_insurance`, so the ledger's insurance line has no action where it is shown.
+- Aid filing has no desk-side form: the only program wizard is mounted on Programs and Certification (`programs-desk.tsx:540`; `certification-desk.tsx:900`), and the Disaster rail exposes raw schema forms (`office-dialog.tsx:609-616,975-1000`).
+- No pre-commit ceiling preview: the ledger appears only after a filing (`disaster-recovery-view.ts:174-207`), and nothing shows "aid +$X -> total $Y of $Z, $R room".
+- The notice countdown keeps running after filing (`disaster-aid.ts:302-305`; `disaster-desk.tsx:98-107`), although the notice clock is loss-to-filed (`disaster-aid.ts:394`; `non-crop-insurance.ts:103-117`), so a satisfied notice reads as an outstanding deadline.
+- The response "score" is taken/total actions (`disaster-recovery-view.ts:260-262`), while the engine also computes a severity/stage score (`tools/registry/emergency-response.ts:89-108`); the recap never says which one it shows.
+- With no incidents the recap prints containment 100% (`emergency-response.ts:766-772`; `disaster-desk.tsx:170-181`), which reads as a perfect response to an empty season.
+- Guided Farm copy leaks tool names and raw ids: `next read: get_disaster_aid_status` (`disaster-desk.tsx:239`), `via claim_disaster_aid` (`58`), `via file_disaster_aid_documents` (`279`), and `feed_inventory` rendered in mono (`120,132`).
+- No duplicate-source proof: feed and grazing claims on different scoped keys, or a field-scoped aid claim beside a farm-scoped insurance settlement, can each clear the same nominal ceiling without a held row.
 
 ## Proposed UX
 
-- **Disaster desk:** one card per open event at the top, and below it three tabs - Damage, Recovery, Response - with the recovery ledger always visible beside the event card.
-- **Event card:** event name and icon, days active, magnitude, affected fields and herds, and one chip per recovery source that is open or closed.
-- **Damage receipt:** one row per factor (hail, frost, heat) with the yield and quality effect, a shared stamp `applied once on day N`, and a footer `Every claim for this event reads this receipt`. No per-claim copy.
-- **Recovery ledger:** a horizontal stacked bar (insurance, aid, credit), a labelled ceiling line, and `remaining $X` in text. Each source row shows `requested`, `posted`, `reduced` or `refused` and a link to its form.
-- **Aid application:** its own panel - notice day and days left, a document checklist, an acre cap meter (`filed 120 / cap 150 ac`) and the pool remaining. It never inherits the insurance claim's fields.
-- **Response recap:** actions taken and skipped, a letter grade with words (`B - contained before the deadline`), and the fixed line `Advisory - no payment and no loss removed`, plus the crew cost shown separately.
-- **Before commit:** a small `What this adds` block - `Aid +$4,200 -> total $18,900 of $21,000 ceiling, $2,100 room left`, with the ceiling delta called out when a policy or cap changes.
-- **Flow:** event card -> damage receipt -> open insurance claim or aid application -> the ledger updates once per source -> response recap -> next step is mitigate, document, or accept the bound.
-- **Empty state:** "No open disasters. The event board shows what is active."
-- Keep the receipt and ledger above the fold; aid paperwork and response actions are one layer down.
+- **Event strip:** every active hazard, hail included, as a card with days active, days remaining, severity, compound factor, affected fields and herds, and one chip per open recovery source.
+- **Damage receipt:** one row per factor (hail, frost, heat, flood) with `yield -18%`, `quality -6%`, a bar, and one stamp `applied once on day N`; a footer reads `Every claim for this event reads this receipt` and no per-claim copy exists.
+- **Recovery ledger:** a true stacked bar with an insurance segment, an aid segment and a ceiling line; text `ceiling $21,000 · posted $18,900 · remaining $2,100`; one row per source with `requested`, `posted`, `reduced` or `refused` and a direct action link.
+- **Aid panel:** notice day and days left before filing, an interactive document checklist, an acre meter (`filed 120 / cap 150 ac`), pool remaining, and a `What this aid would add` line computed by the engine.
+- **Insurance panel:** the same event id carried into the claim, with `Indemnity - the insurance payment for a covered loss` and the ceiling delta shown before commit.
+- **Response recap:** actions taken and skipped with their labels, the engine score as `67/100`, a letter grade only if the engine publishes one, and the fixed line `Advisory - no payment and no loss removed`, with crew cost on its own row.
+- **Duplicate finding:** if a second source would post against the same event under another scope, hold the line with a text banner `Held - this event already recovered $X of $Y` until acknowledged.
+- **Ceiling change:** when a policy or cap changes the ceiling, show `ceiling reduced $21,000 -> $18,000` in the ledger header, never silently.
+- **Flow:** event card -> damage receipt -> choose insurance, aid or incident -> preview -> ledger posts once -> response recap -> next step mitigate, document or accept the bound.
+- **Empty state:** keep `No open disasters. The event board shows what is active.` and add the two ways to open one (report a loss, arm a campaign).
+- Keep the receipt and ledger above the fold; aid paperwork and response actions one layer down.
 
 ## Data and server needs
 
-- Add a `DisasterDeskView` to `DeskViews` (`protocol.ts:931-962`): `events[] {eventId, name, startDay, daysActive, magnitude, affectedFieldIds, affectedHerdIds}`, `damage {factors[{kind, yieldPct, qualityPct, appliedOnce}], stampedDay}`.
-- Add `recovery {ceilingCents, postedCents, remainingCents, sources[{source, requestedCents, postedCents, status, enablingTool}], duplicateSource?}` projected from `disaster-aid.ts:219-221,234-302,486-497` and the insurance event authority (`insurance-engine.ts:109-157`).
-- Add `aid {noticeDay, daysLeft, documentsRequired[], documentsFiled[], acres, acreCap, poolRemainingCents}` from `disasterAidStatus` (`disaster-aid.ts:234-302`).
-- Add `response {grade, actions[{id, label, taken, costCents}], advisory: true, unmitigatedLossCents}` from incident state (`emergency-response.ts:298-360`).
-- Publish the event id into the insurance and aid preview payloads so both forms file against the same key.
-- Keep `redactSeeds` applied; disaster and recovery amounts are player-visible.
+- Persist or project a per-event damage record: `{eventId, factor, yieldPct, qualityPct, appliedTick, appliedOnce}` so one receipt can serve every claim.
+- Extend `DisasterRecoverySourceView` (`disaster-recovery-view.ts:34-38`) with `requestedCents`, `status: posted|reduced|refused|held`, `scope` and a real `enablingTool`; fix the insurance id to `report_crop_loss`.
+- Sum every scoped recovery key for an event (farm and field) or publish a scope breakdown, so `remainingCents` is never optimistic; keep the engine as the only subtractor (`disaster-recovery-view.ts:44-46`).
+- Publish the event loss amount and campaign bound, and derive the ceiling from the documented bound as well as acres x rate (`disaster-aid.ts:219-221`).
+- Add a read-only aid decision preview (requested, min of pool, remaining and rate) for the pre-commit panel, reusing `evaluateDisasterAid` (`disaster-aid.ts:363-531`).
+- Include hail in the disaster event set, or add a crop-disaster list beside `FORAGE_DISASTER_EVENTS` (`disaster-aid.ts:12-19`).
+- Publish a letter grade or stop calling the score a grade; expose the engine score and its basis (`tools/registry/emergency-response.ts:89-108`).
+- Carry `eventId` through the insurance claim payload so a policy settlement attributes to the event the player sees, not only to a loss day overlap (`disaster-aid.ts:186-193`).
 
 ## Accessibility
 
-- Damage reads as a percent plus a bar plus the unit (`yield -18%`, `quality -6%`), never a bar alone.
-- The ceiling is text plus a line (`ceiling $21,000`), and the remaining room is a signed number, never colour alone.
-- The response grade is a letter plus words, and `advisory` is a text chip.
-- Reduced motion: the stacked bar settles without sliding; the stamp appears.
-- All aid documents are a checklist with checkbox semantics and a keyboard path.
-- Money carries currency, acres carry `ac`, and "indemnity" is explained as "the insurance payment for a covered loss".
-- The ledger is a table with a caption and a total row, readable with a screen reader.
+- The ledger bar is a `progress` with an aria-label (`disaster-desk.tsx:47-52`), but the ratio has no text summary beyond the numbers; add `posted 90% of ceiling` and a table caption.
+- Ceiling state is text plus badge plus bar (`disaster-desk.tsx:29-34`), never colour alone; keep that when the stacked bar is added.
+- The document checklist is a list of read-only checkboxes with `tabIndex={-1}` (`disaster-desk.tsx:119-134`); if they become interactive, give each a label and a keyboard path.
+- Notice and acre warnings rely on `text-destructive` (`disaster-desk.tsx:100-106`), but the number is always present, so meaning survives without colour.
+- Raw ids (`feed_inventory`, `sandbag`) and tool names are the hardest copy to read; replace with labelled text and keep the id in a title.
+- Money uses `money()` with currency and tabular figures (`disaster-desk.tsx:11-13`); keep units on acres (`ac`) and percent.
+- The desk has no motion, so reduced motion passes trivially; any future stamp or bar settle must end on the engine value and be skippable.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** insurance and aid are different programs, and a response is what you do during the event.
-- **Likely misconception:** every source pays the full loss, and a good response score pays more. The ledger ceiling and the advisory recap correct both.
-- **First success:** seeing the damage applied once and the ledger's remaining room shrink.
+- **Prerequisites:** insurance and aid are different programs, a response is what you do during the event, and aid needs its own filing.
+- **Likely misconception:** every source pays the full loss, and a good response score pays more; the ceiling, the advisory line and the no-cash recap correct both.
+- **First success:** seeing one damage receipt shared by two claims and the ledger's room shrink once per source.
 - **Teaching order:** damage receipt -> insurance -> aid -> ceiling -> response.
-- **Safe practice:** Practice mode; a simulated storm can be replayed.
+- **Safe practice:** Practice mode with a replayed storm; the desk's empty state names how to open one.
 
 ## Usability risks
 
-- **The damage looks applied per claim** - prevention: the receipt is stamped `applied once` and shared by every claim; recovery: the event card shows the single loss.
-- **The ceiling is invisible** - prevention: the ledger always shows the ceiling line; recovery: the aid decision explains the reduction.
-- **The response score is read as cash** - prevention: `advisory - no payment` on the recap; recovery: there is no cash line to confuse.
-- **A second recovery posts** - prevention: the ledger is the single source; recovery: a duplicate line is held as a finding.
+- **The damage looks applied per claim** - prevention: one stamped receipt shared by every claim; recovery: the event card shows the single loss.
+- **The ceiling looks authoritative but is undercounted** - prevention: sum all scopes or label the room as farm-scoped; recovery: a held duplicate row explains the difference.
+- **The insurance line names a dead tool** - prevention: use the real claim entry; recovery: the action is available in the same desk.
+- **The response score is read as cash** - prevention: `Advisory - no payment and no loss removed` beside the score; recovery: no cash line exists to confuse.
+- **A second recovery posts under another scope** - prevention: the ledger is the single source and shows scope; recovery: a duplicate line is held as a finding.
 
 ## Emotional experience and pacing
 
-- **Before:** urgency and opportunism.
-- **During:** the scramble, then the arithmetic of the ceiling.
+- **Before:** urgency and opportunism as the storm lands.
+- **During:** the scramble, then the arithmetic of the ceiling and the notice clock.
 - **After:** acceptance and a clearer sense of what insurance is for.
 - **Peak and ending:** the peak is the ledger meeting the ceiling exactly once; the ending is a response grade that stands on its own. Remove the feeling of profiting from disaster.
 
 ## Juice and feedback moments
 
-- **Damage applied once** (level 2): one receipt line per factor settles and a single stamp appears; reduced motion: static stamp; sound: none.
-- **Ceiling reached** (level 2): the ledger bar meets the line and remaining room reads zero; reduced motion: final numbers; sound: one low note, opt-in.
-- **Compounding recovery detected** (level 2, a finding): the extra line is held with a text banner until acknowledged - a warning, not a reward; reduced motion: static held row; sound: none.
+- **Damage applied once** (level 2): one receipt row per factor settles and a single stamp appears; reduced motion: static stamp; sound: none.
+- **Ceiling reached** (level 2): the ledger segment meets the line and remaining reads zero; reduced motion: final numbers; sound: one low note, opt-in.
+- **Compounding recovery** (level 2, a finding): the extra line is held with a text banner until acknowledged; reduced motion: static held row; sound: none - never a reward.
 - **Whole-event recovery settled** (level 3, milestone once): every source line closes and the ledger reads `settled once`; reduced motion: final ledger; sound: one resolved chord, opt-in.
 
 ## Open questions
 
-- How much of the aid paperwork should a student see?
+- How much aid paperwork should a student see before the ceiling math becomes noise?
 - Should the response grade ever affect anything beyond the recap?
 - Is a compound event best taught as one event or two?
-- Should the ceiling be per event, per field, or both, and which one does the player see first?
+- Should the ceiling be per event, per field or both, and which does the player see first?
 
 ## Acceptance criteria
 
@@ -127,11 +136,32 @@ Legend: yes = the surface supports the requirement today; partial = a piece exis
 - [ ] Event loss is bounded by the campaign parameters.
 - [ ] A response score mints no cash and erases no loss.
 - [ ] A compounding recovery is flagged as a finding.
+- [ ] Hail, frost and heat each appear on the receipt and on the event card.
 
 ## Core dependencies (out of scope)
 
 - Loss factors and event loss bounds are engine authority (`events.ts`, campaign parameters); the UI displays them.
-- Aid eligibility and insurance readiness are separate engine gates (`tools/registry/disaster-aid.ts:41-47`; `insurance-engine.ts:1159-1199`); the UI shows each checklist.
-- Response scoring is engine authority and advisory (`emergency-response.ts:763`); the UI never converts it to cash.
+- Aid eligibility and insurance readiness are separate engine gates (`tools/registry/disaster-aid.ts:41-69`; `insurance-engine.ts:1160-1185`); the UI shows each checklist.
+- Response scoring is engine authority and advisory (`tools/registry/emergency-response.ts:89-108`); the UI never converts it to cash.
 - Ledger posting is settlement; the UI never computes the recovery.
 - If the engine does not publish a remaining-room figure, the ledger shows "Unavailable" rather than an estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-16-testing-probes.md`.
+- **Delivered since the report:** proof receipt; envelope witness; call-id replay/conflict ledger; integrity "Try it" drawer with findings; provenance seal; honesty formatters. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - Hail, the prompt's headline hazard, never reaches the desk: `FORAGE_DISASTER_EVENTS` lists drought, flood, winter storm, forage failure, heat and cold (`disaster-aid.ts:12-19`), and the view keeps only those or campaign events (`disaster-recovery-view.ts:147-150`).
+  - No damage receipt can exist yet: events persist no factor record (`record-state.ts:127-139`), `records.ts:18-31` skips `events`, and the only per-factor numbers are stand percentages (`agronomy.ts:1928-1933`) that no desk reads.
+  - The ledger can understate posted recovery: it reads only the farm-scoped aid key (`disaster-recovery-view.ts:123-133`) while a claim may post to a field-scoped key (`disaster-aid.ts:161-168`; `tools/registry/disaster-aid.ts:293-299`), so `remainingCents` (`disaster-recovery-view.ts:193`) can read more room than exists. The Not published entry admits the scope split (`312-315`) but the number still looks settled.
+  - The insurance source row points at a non-existent tool (`disaster-recovery-view.ts:203`); the test hard-codes the same name (`game-desks.test.ts:1550-1553`) so it passes.
+  - The Disaster tab's action filter (`office-dialog.tsx:225-226`) matches aid and incident tools but not `report_crop_loss` or `enroll_insurance`, so the ledger's insurance line has no action where it is shown.
+  - Aid filing has no desk-side form: the only program wizard is mounted on Programs and Certification (`programs-desk.tsx:540`; `certification-desk.tsx:900`), and the Disaster rail exposes raw schema forms (`office-dialog.tsx:609-616,975-1000`).
+  - No pre-commit ceiling preview: the ledger appears only after a filing (`disaster-recovery-view.ts:174-207`), and nothing shows "aid +$X -> total $Y of $Z, $R room".
+  - The notice countdown keeps running after filing (`disaster-aid.ts:302-305`; `disaster-desk.tsx:98-107`), although the notice clock is loss-to-filed (`disaster-aid.ts:394`; `non-crop-insurance.ts:103-117`), so a satisfied notice reads as an outstanding deadline.
+  - The response "score" is taken/total actions (`disaster-recovery-view.ts:260-262`), while the engine also computes a severity/stage score (`tools/registry/emergency-response.ts:89-108`); the recap never says which one it shows.
+  - With no incidents the recap prints containment 100% (`emergency-response.ts:766-772`; `disaster-desk.tsx:170-181`), which reads as a perfect response to an empty season.
+  - Guided Farm copy leaks tool names and raw ids: `next read: get_disaster_aid_status` (`disaster-desk.tsx:239`), `via claim_disaster_aid` (`58`), `via file_disaster_aid_documents` (`279`), and `feed_inventory` rendered in mono (`120,132`).
+  - No duplicate-source proof: feed and grazing claims on different scoped keys, or a field-scoped aid claim beside a farm-scoped insurance settlement, can each clear the same nominal ceiling without a held row.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

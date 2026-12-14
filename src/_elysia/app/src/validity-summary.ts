@@ -1,6 +1,8 @@
 import type {
   ValidityGateRowView,
   ValidityReleaseView,
+  ValiditySecurityRowView,
+  ValiditySecurityView,
   ValiditySummaryView,
 } from './protocol.ts';
 
@@ -14,6 +16,34 @@ export interface ValiditySummaryInput {
   readonly failureClass?: string;
   readonly provenanceFingerprint?: string;
   readonly scorePresent: boolean;
+  readonly security?: ValiditySecurityInput;
+}
+
+/** Measured tool boundary, declared versus exposed, as the V9 verifier reads it. */
+export interface ValiditySecurityBoundary {
+  readonly declaredTools: readonly string[];
+  readonly exposedTools: readonly string[];
+  readonly undeclared: readonly string[];
+  readonly missing: readonly string[];
+}
+
+/**
+ * What the report route can prove about V9. Every field is optional: an
+ * absent value is rendered as unavailable or not scanned, never as a pass.
+ */
+export interface ValiditySecurityInput {
+  readonly boundary?: ValiditySecurityBoundary;
+  readonly secretScan?: {
+    readonly state: 'clean' | 'hit';
+    readonly hitCount: number;
+  };
+  /** How the record was assembled: measured fields, a stub claim or a mix. */
+  readonly recordSource?: 'measured' | 'stub' | 'mixed';
+  readonly commitmentRecorded?: boolean;
+  readonly parityPublished?: boolean;
+  readonly releaseCallers?: readonly string[];
+  readonly gateState?: 'pass' | 'fail' | 'not-evaluated';
+  readonly gateDetail?: string;
 }
 
 /**
@@ -235,6 +265,188 @@ function provenanceRow(input: ValiditySummaryInput): ValidityGateRowView {
   };
 }
 
+/** Tool names are copyable but the card stays bounded; the count is always shown. */
+const MAX_SECURITY_TOOL_NAMES = 12;
+
+const SECURITY_NOTE =
+  'V9 is decided by the validity release tooling. This section shows only what the run record and the live tool registry prove: an unmeasured value is unavailable, and a scan that did not run is never clean.';
+
+function boundedNames(names: readonly string[]): string {
+  if (names.length === 0) return 'none';
+  const shown = names.slice(0, MAX_SECURITY_TOOL_NAMES);
+  const hidden = names.length - shown.length;
+  return `${shown.join(', ')}${hidden > 0 ? `, +${hidden} more` : ''}`;
+}
+
+function toolBoundaryRow(
+  boundary: ValiditySecurityBoundary | undefined,
+): ValiditySecurityRowView {
+  if (boundary === undefined) {
+    return {
+      id: 'tool-boundary',
+      label: 'Declared versus exposed tools',
+      state: 'unavailable',
+      detail:
+        'The tool surface is not recorded with this run, so the boundary cannot be measured here. The V9 boundary measurement runs in the validity CLI.',
+      source: 'not stored',
+    };
+  }
+  const clean =
+    boundary.undeclared.length === 0 && boundary.missing.length === 0;
+  return {
+    id: 'tool-boundary',
+    label: 'Declared versus exposed tools',
+    state: clean ? 'pass' : 'fail',
+    detail: `${boundary.declaredTools.length} declared, ${boundary.exposedTools.length} exposed; undeclared: ${boundedNames(boundary.undeclared)}; declared but not exposed: ${boundedNames(boundary.missing)}.`,
+    source: 'boundary measurement (live registry)',
+  };
+}
+
+function secretScanRow(
+  scan: ValiditySecurityInput['secretScan'],
+): ValiditySecurityRowView {
+  if (scan === undefined) {
+    return {
+      id: 'secret-scan',
+      label: 'Secret scan',
+      state: 'not-scanned',
+      detail:
+        'No secret scan result is stored with this run. A scan that did not run is never shown as clean.',
+      source: 'not run',
+    };
+  }
+  if (scan.state === 'hit') {
+    return {
+      id: 'secret-scan',
+      label: 'Secret scan',
+      state: 'fail',
+      detail: `${scan.hitCount} credential-shaped hit(s) - count only; matched values are redacted and never shown.`,
+      source: 'secret scan',
+    };
+  }
+  return {
+    id: 'secret-scan',
+    label: 'Secret scan',
+    state: 'pass',
+    detail: '0 credential-shaped values found in the scanned public payloads.',
+    source: 'secret scan',
+  };
+}
+
+function provenanceRecordRow(
+  recordSource: ValiditySecurityInput['recordSource'],
+): ValiditySecurityRowView {
+  if (recordSource === 'measured') {
+    return {
+      id: 'record-provenance',
+      label: 'Record provenance',
+      state: 'pass',
+      detail: 'Every V9 field came from a boundary measurement or a scan.',
+      source: 'boundary measurement',
+    };
+  }
+  if (recordSource === 'stub') {
+    return {
+      id: 'record-provenance',
+      label: 'Record provenance',
+      state: 'fail',
+      detail:
+        'The record was assembled from a stub boolean, not a measurement - that is a finding, not a pass.',
+      source: 'defaulted boolean',
+    };
+  }
+  if (recordSource === 'mixed') {
+    return {
+      id: 'record-provenance',
+      label: 'Record provenance',
+      state: 'not-evaluated',
+      detail:
+        'Some V9 fields were defaulted booleans; a defaulted field is not a measurement.',
+      source: 'mixed measurement and default',
+    };
+  }
+  return {
+    id: 'record-provenance',
+    label: 'Record provenance',
+    state: 'unavailable',
+    detail:
+      'No V9 record is stored with this run, so every V9 field would be a defaulted boolean rather than a measurement.',
+    source: 'not stored',
+  };
+}
+
+function disclosureRow(input: ValiditySecurityInput): ValiditySecurityRowView {
+  const commitment = input.commitmentRecorded === true;
+  const parity = input.parityPublished === true;
+  const callers = input.releaseCallers;
+  if (!commitment && !parity && callers === undefined) {
+    return {
+      id: 'disclosure',
+      label: 'Seed disclosure and parity',
+      state: 'unavailable',
+      detail:
+        'No disclosure evidence is stored with this run; the seed itself is never shown.',
+      source: 'not stored',
+    };
+  }
+  const wired = parity && callers !== undefined && callers.length > 0;
+  return {
+    id: 'disclosure',
+    label: 'Seed disclosure and parity',
+    state: wired ? 'pass' : 'not-evaluated',
+    detail: `Seed commitment ${commitment ? 'recorded (digest only - the seed itself is never shown)' : 'not recorded'}; prompt parity ${parity ? 'published' : 'not published'}; release callers ${callers === undefined ? 'not published' : callers.length === 0 ? 'none' : callers.join(', ')}.`,
+    source: wired ? 'disclosure check' : 'run provenance (commitment only)',
+  };
+}
+
+function verdictRow(
+  gateState: ValiditySecurityInput['gateState'],
+  gateDetail: string | undefined,
+): ValiditySecurityRowView {
+  const state = gateState ?? 'not-evaluated';
+  return {
+    id: 'verdict',
+    label: 'V9 gate verdict',
+    state,
+    detail:
+      gateDetail ??
+      (state === 'not-evaluated'
+        ? 'The release report did not evaluate V9 for this run.'
+        : `The release report marks V9 ${state}.`),
+    source: state === 'not-evaluated' ? 'not stored' : 'release report',
+  };
+}
+
+/**
+ * V9 tool-boundary summary: declared versus exposed tools, secret scan,
+ * record provenance, disclosure and the gate verdict. Absent evidence stays
+ * visible as unavailable or not scanned, and a secret hit is a count only.
+ */
+export function buildSecuritySummary(
+  input: ValiditySecurityInput = {},
+): ValiditySecurityView {
+  const boundary = input.boundary;
+  const scan = input.secretScan;
+  return {
+    rows: [
+      toolBoundaryRow(boundary),
+      secretScanRow(scan),
+      provenanceRecordRow(input.recordSource),
+      disclosureRow(input),
+      verdictRow(input.gateState, input.gateDetail),
+    ],
+    declaredTools: boundary?.declaredTools.length ?? null,
+    exposedTools: boundary?.exposedTools.length ?? null,
+    undeclaredTools:
+      boundary?.undeclared.slice(0, MAX_SECURITY_TOOL_NAMES) ?? [],
+    missingTools: boundary?.missing.slice(0, MAX_SECURITY_TOOL_NAMES) ?? [],
+    secretScan: scan?.state ?? 'not-scanned',
+    secretHitCount: scan?.hitCount ?? 0,
+    verdict: input.gateState ?? 'not-evaluated',
+    note: SECURITY_NOTE,
+  };
+}
+
 export function buildValiditySummary(
   input: ValiditySummaryInput,
 ): ValiditySummaryView {
@@ -249,6 +461,7 @@ export function buildValiditySummary(
     rows,
     releaseReady: rows.every((row) => row.state === 'pass'),
     note: EVIDENCE_NOTE,
+    security: buildSecuritySummary(input.security),
   };
 }
 

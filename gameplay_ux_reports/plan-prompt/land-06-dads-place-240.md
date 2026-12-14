@@ -127,3 +127,19 @@ Legend: yes = supported end to end; partial = reachable but unshaped; no = not r
 - Mortgage terms, LTV limits, auction competitor bids, commodity cycles and rent multipliers are engine rules (`land-auctions.ts:1-120`, `lease-engine.ts`).
 - Soil-quality NAV adjustment and bounded capital gain are server-side scoring.
 - Neighbour bidders and parcel-level profit are engine behaviour; the UI reports them, it does not invent them.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-11-finance-programs-land-and-competitors.md`):
+  - lender/tax cards
+- **Still open** (this report's own Gaps):
+  - Dad's place is invisible until bought: no listing card, no "largest parcel on the market" ribbon, no price tag on the map. The catalog entry (240 ac, B+, $7,900/ac) never reaches a Guided surface. - still open
+  - There is no deal sheet. The down-payment math lives inside `buy_land` (`leases.ts:860-940`) and only leaks out as unlabeled detail rows after the player has already filled a raw form. - still open
+  - No rent-vs-own table, no five-year cash/equity comparison, no break-even crop margin, no verdict sentence. - still open
+  - The auction is a table, not a contest: no auction sheet, no rival feed, no "You'd win at $X", no walk-away button, and no max bid. Reserve is displayed (`land-desk.tsx:588-616`) but a below-reserve refusal returns a code and suggested bid (`land-auctions.ts:430-455`). - still open
+  - No cash-cushion warning before the purchase; the confirm dialog does not show the all-in cash in large type or the first payment date. - still open
+  - No Land section in Holdings and no portfolio review; a mortgage appears only as a generic finance record. - still open
+  - Parcel and lender pickers are missing for unheld parcels: `entity-options.ts:73-90` only seeds kinds that already exist in `context.records`. - _likely addressed - verify_ (wave: "lender/tax cards")
+  - The four improvement actions (drainage, lime, lease out, refinance) are scattered across Field, Crop and Land desks with no parcel-scoped home. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

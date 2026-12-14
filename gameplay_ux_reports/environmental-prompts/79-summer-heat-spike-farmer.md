@@ -125,3 +125,18 @@ Legend: yes = fully supported for that mode; partial = some support with a named
 - Whether the spike reaches temperature, yield, livestock health and worker safety is engine behaviour; the UI reports settled effects.
 - Counterfactual comparison runs are engine or benchmark tooling; the UI can only report one that actually ran.
 - Forecast temperatures come from the weather engine; the UI always shows a band, never a false precise number.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
+- **Delivered since the report:** regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - `spikeProbabilityBand` is already in `desks.infrastructure.derived` (`observe-views.ts:830-836`) but nothing in `components/game/` reads it.
+  - No heat-spike chip or three-front panel exists; heat information is scattered across alerts, the farm board and the herd flags.
+  - The spike's contribution is never attributed: the weather line shows final temperatures only (`farm-summary.tsx:83-89`), so the player cannot tell a spike day from a hot day.
+  - Mitigations are generic forms with no estimated relief, residual risk or front linkage (`action-catalog.ts:125-131`).
+  - There is no crew heat surface at all: the heat-injury factor and `rest_worker` are engine/tool facts with no Guided representation (`safety-system.ts:69-77`, `labor.ts:830`).
+  - The day recap has no per-front loss lines (`feedback.ts:76-120`), and the season recap has no counterfactual section.
+  - The probability copy must be careful: the engine draws 5% per day in June-August (`weather.ts:219,1340-1351`), so "about 1 in 4 summers" would be dishonest - the chip has to say what the number means.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

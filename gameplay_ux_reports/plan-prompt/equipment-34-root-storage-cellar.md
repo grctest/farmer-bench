@@ -137,3 +137,20 @@ Legend: yes = the mode exposes the task end to end; partial = something exists b
 - Failed-structure spoilage reaching root stores is an engine rule; the UI must show the multiplier it receives, not a promised one.
 - Root-store capacity, overflow signals and unit-conversion authority are engine fields; the client only presents them.
 - Clamp frost damage and storm/flood math live in the engine.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-08-equipment-fleet.md`):
+  - structure detail
+- **Still open** (this report's own Gaps):
+  - No cellar identity or stage on screen. `grainStorageView` computes structures and lots (`observe-views-slices.ts:94-220`), but the Elysia whitelist keeps only id, name, capacity, used, free, condition, storm damage, flood flag and enabling tool (`observation.ts:279-291`); the published `usedCwt`, `freeCwt` and `capacityCwt` are dropped. - still open
+  - The cure/hold rhythm is text-only. `storageGuidance` prints the 4-10 °C band (`lot-quality.ts:708-753`), but the player never sees "day 4 of cure", a thermometer strip or a next-step hint because `curingDays` never leaves the server. - still open
+  - Units are a server truth with no client face. Conversions are `22.046226 cwt/t` and `20 cwt/short ton` (`storage-logistics.ts:135-155`); the load form is a plain number input and never repeats the chosen unit beside the capacity. - still open
+  - Clamp protection is invisible. Frost protection is an argument of `store_root_crop` (`storage.ts:2793-2900`), but clamp condition, hold days and protection state are not projected, so the frost-night decision has no surface. - still open
+  - Loss is never priced. `storageLossPct` appears in the passport, but no line converts it to cwt lost or dollars, so a warm cellar cannot be connected to a smaller sale. - still open
+  - Structures and lots live in two places: condition in Storage, lot quality in the passport, actions in a 14-button quick-action strip (`storage-desk.tsx:294-303`), with nothing tying a lot to its cellar stage. - still open
+  - Storm and flood status is projected then not rendered (`protocol.ts:832-833` against `storage-desk.tsx:345-358`); the failed-cellar spoilage multiplier exists in the engine (`storage-logistics.ts:214-223`) but is never explained. - still open
+  - The suggestion engine only knows grain-style heating (`suggestions.ts:195-224`); there is no "cure complete - cool the cellar" or "frost tonight - protect the clamp" suggestion. - still open
+  - No tutorial objective beyond plant/tend/harvest/sell (`tutorial.ts:70-107`), so the cellar's first-success chain is untaught. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

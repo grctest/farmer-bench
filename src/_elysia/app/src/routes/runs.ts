@@ -12,6 +12,7 @@ import {
   inspectRun,
   isRankable,
   loadRunResultRecords,
+  measureLiveToolBoundary,
   type RunResultRecord,
   terminalNavCents,
   verifyRunArchiveManifest,
@@ -30,6 +31,7 @@ import {
   readJsonFile,
   resolveRunDirectory,
 } from '../paths.ts';
+import { promptBudgetView } from '../prompt-budget.ts';
 import type {
   CompareRunHeader,
   CompareSeriesPoint,
@@ -175,6 +177,13 @@ async function validitySummaryFor(
             : { provenanceFingerprint: record.provenanceFingerprint }),
         }),
     scorePresent: storedScore !== null || record !== undefined,
+    security: {
+      boundary: measureLiveToolBoundary(),
+      commitmentRecorded: record?.provenance?.seasonCommitment !== undefined,
+      gateState: 'not-evaluated',
+      gateDetail:
+        'The release report that evaluates V9 is not stored with this run, so no gate verdict exists here.',
+    },
   });
 }
 
@@ -791,6 +800,7 @@ export function createRunRoutes(context: ServerContext) {
         );
         try {
           const all = store.listTranscriptEntries(identity.runId);
+          const providerTurns = store.listProviderTurns(identity.runId);
           const entries: TranscriptEntryView[] = all
             .slice(offset, offset + limit)
             .map((entry) => ({
@@ -801,10 +811,12 @@ export function createRunRoutes(context: ServerContext) {
               toolCalls: [...entry.toolCalls],
               errorCode: entry.errorCode,
             }));
+          const promptBudget = promptBudgetView(providerTurns);
           const transcript: TranscriptView = {
             entries,
             total: all.length,
-            providerTurnCount: store.listProviderTurns(identity.runId).length,
+            providerTurnCount: providerTurns.length,
+            ...(promptBudget === undefined ? {} : { promptBudget }),
           };
           return ok(request, transcript);
         } finally {

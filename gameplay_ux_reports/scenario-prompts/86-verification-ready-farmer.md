@@ -131,3 +131,22 @@ Legend: yes = the surface exists and is specific to the requirement; partial = a
 - Verification check evaluation, finding pricing and clean-audit credit are engine rules.
 - Operations-log retention and provenance, task grading and rankability are engine authority.
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-15-scenario-personas-business.md`): desk KPI chrome; inbox receipt with state hash/NAV/entity refs.
+- **Still open:**
+  - There is no Audit desk. `office-dialog.tsx:170-174` routes an `integrity` tab to `IntegrityDesk`, and `office-dialog.tsx:176-186` routes `certification`/`programs`, but none of them is a duty calendar or check launcher.
+  - `IntegrityDesk` is an evidence-browser, not an audit desk: five chain cards, NAV residual, duplicate ids, collateral, insurance and futures tables (`integrity-desk.tsx:244-674`). It never shows a duty, a check, a finding or a packet.
+  - The chain status it shows is heuristic. `CHAINS` (`integrity-desk.tsx:29-55`) is a component-local regex list, so "Missing: ..." can disagree with the engine's `allDuties()` registry and `chainAuditReport` (`engine/chain-audit.ts:41-89`).
+  - `get_chain_audit` (`foundation.ts:197-201`) and `compile_audit_packet` (`labor.ts:1879`) are not in `action-catalog.ts`; the only chain action is `record_chain_audit` (`action-catalog.ts:741-745`).
+  - No duty calendar row names its enabling tool, window, operator minutes or assigned worker, even though the engine's crew readiness carries `standingDuties` with `dueDay`, `enablingTool` and `overdueDutyIds` (`observe.ts:1522-1541`).
+  - No check launcher: the eight kinds are discoverable only inside the `verify_field` schema enum (`scheduler.ts:614-636`), and nothing pre-checks the prior order, machine, operator or calibration prerequisites before the form.
+  - No finding card: the priced finding (`scheduler.ts:707-716`) is journal text, so "priced" and "posted" cannot be visually distinguished.
+  - No provenance chip: `EntityRecordView` (`protocol.ts:636-644`) has no source, so player-filed, machine-filed and work-order-derived evidence look identical; the operations log already distinguishes them (`engine/operations-log.ts`).
+  - No conduct card: review discipline and verification outcomes are separate producers in the engine but read as one vague "integrity" idea.
+  - No packet preview: the counts returned by `compile_audit_packet` (`labor.ts:1916-1935`) are never laid out as an inspector's view.
+  - `reviewBacklog` never reaches the inbox, a badge or a suggestion, so a critical task can fail closed overnight with no warning outside the journal. - likely addressed - verify
+  - Deadlines are a flat list in the office dialog (`office-dialog.tsx:629-655`); there is no per-duty window ordering, overdue-first sort or "enabling tool" link.
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

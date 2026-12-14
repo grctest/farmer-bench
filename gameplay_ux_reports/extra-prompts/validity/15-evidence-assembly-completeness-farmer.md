@@ -132,3 +132,20 @@ Legend: yes = fully served; partial = some published data or a generic surface e
 - The validity evidence shape, assembly, automated collection and completeness helpers are validity authority (`src/farmbench/validity/evidence.ts`).
 - Gate evaluation treats an absent section as missing; the UI displays that result rather than inferring it (`gates.ts:438-553`).
 - The release workflow consumes completeness (`scripts/release.ts`, `publish-gate.ts`); the UI shows whether it does and what it decided.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Not supported** · status `triage` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-04-information-integrity-interaction-validity.md`.
+- **Delivered since the report** (wave run, per the area plan): evidence drawer, release panel + `GET /release`, integrity and run-verify tabs (Boundaries/Records/Money), info workbench, scheduler fairness.
+- **Still open:**
+  - No Evidence bundle card. The Integrity desk is a chain-link audit with NAV residual, duplicate ids, collateral/liens, insurance, futures and quick actions (`integrity-desk.tsx:244-676`); `integrity-plan.ts` has no section model.
+  - The only validity surface is the run report's five-row summary, which says it reports only what the run record proves (`validity-summary.ts:15-16`, rows `:18-136`). The V1-V13 gate set never reaches the client.
+  - "Nine sections" is stale copy. `MANDATORY_GATE_IDS` lists ten ids - V1-V9 plus V13 (`gates.ts:287-298`) - and the strict profile lists thirteen (`gates.ts:301-315`). A UI must show the real list, not repeat "nine".
+  - No source provenance is persisted. `ValidityEvidenceInput` knows what was supplied (`evidence.ts:78-105`), but the assembled evidence drops that distinction, so "supplied masks missing" cannot be displayed honestly without a validity-authority addition.
+  - No wiring state. The release path does consult completeness through `publish` (`publish-gate.ts:68-79`), but a player cannot see that, and the dashboard never shows the decision.
+  - No probe, no denial banner, no restore. Conditional gates are a display trap: V10-V12 are omitted from results when their evidence is absent (`gates.ts:534-551`), so a naive checklist would hide them instead of marking them "not evaluated".
+  - `DeskViews` has no validity slice (`protocol.ts:931-...`), and Elysia has no validity route - only the run report builds a summary (`runs.ts:551-630`).
+  - Manual mode has nothing: `action-catalog.ts` contains no validity action and no evidence form.
+  - The AI cockpit shows logs and tool calls (`AIScreen.tsx`, `RunDetail.tsx` transcript), not which sections a job collected or skipped.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

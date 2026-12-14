@@ -130,3 +130,20 @@ Legend: yes = the mode supports it today; partial = a raw readout or one leg exi
 - How bids are formed, market report timing and price volatility are engine and market-system behavior (`market-rhythm.ts`, `markets.ts`).
 - Friction rates and fee schedules are calibrated finance values.
 - Which buyers accept which units is catalog truth (`market-sale-redirect.ts:22-55` documents the routing, not the policy).
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: in-progress.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`.
+- **Delivered since the report:** market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - The form contradicts the lesson: `sell_spot`'s schema includes the ignored price keys (`input-schema-fallbacks.ts:771` from `IGNORED_SALE_PRICE_ARGS`, `markets.ts:221-231`), and `ActionDialog` renders every schema property as an input (`action-catalog.ts:1180-1234`, `action-dialog.tsx:151-215`), so a student can type a price and be refused. The absence of the field is the intended lesson; here the field exists and fails.
+  - The refusal does not teach: the engine returns `INVALID_SALE` with `rejectionCode: CALLER_PRICING_IGNORED` and `reason: 'spot price is engine-controlled'` (`markets-tool-sell-spot.ts:249-259`), but `language.ts` has no `INVALID_SALE` text, so `OutcomeBanner` shows "Invalid sale." (`outcome-banner.tsx:179-191`). The ignored field is only listed in the journal receipt (`journal-panel.tsx:177-184`).
+  - No day stamp on the board: the price row shows price and change (`market-desk.tsx:611-617`), while market closes carry day and yearIndex (`market-teach.ts:4-8`) and are only summarized as "N points" (`market-desk.tsx:314-320`). Staleness is therefore invisible.
+  - No refresh verb: there is no "Refresh quote" control, and the quote is simply re-read on the next turn context (`observation.ts:1067-1080`).
+  - The preview omits friction: `estimateSale` lists quantity, base, haircut, net quote and gross estimate (`sale-estimate.ts:19-37`), while the engine charges `friction.totalCents` and reports `netRevenueCents = revenue - queueCost - friction` (`markets-tool-sell-spot.ts:938-944`). The player sees a gross estimate and a later, smaller cash change.
+  - No receipt or ledger view for a spot sale: the wizard ends by opening the action form (`grain-sale-wizard.tsx:41-53`), the post-confirm surface is a toast plus journal text (`GameScreen.tsx:475-505`), and the cash/inventory reconciliation exists only for elevator settlement records (`settlement-desk.tsx:518-568`).
+  - The bid is not attributed: the spot board has no buyer column and no "engine-priced" seal, so "nobody can talk cash out of thin air" is asserted by trust, not shown.
+  - Unit mismatch is engine-only: `cropSaleRedirectFor` suggests valid channels (`market-sale-redirect.ts:43-55`) and `bushelOnlyLotBlock` refuses non-bushel lots (`markets-tool-sell-spot.ts:141-155`), but no UI row offers the redirect.
+  - The AI cockpit shows no quote, fee or posted-cash comparison; the transcript lists tool names only (`protocol.ts:270-277`).
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

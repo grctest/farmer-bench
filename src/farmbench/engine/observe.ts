@@ -106,6 +106,10 @@ import {
   isGradedLotId,
 } from './value-added-processing.ts';
 import {
+  pollutionRiderFor,
+  pollutionRiderPremiumCents,
+} from './waste-system.ts';
+import {
   assertForecastNotSettlementInput,
   dailyWeather,
   FORECAST_ADVISORY_BASIS,
@@ -1276,6 +1280,24 @@ export interface FieldObservation {
   };
   readonly ph?: number;
   readonly limeStale?: boolean;
+  /**
+   * Lime advisory from the engine's recommendation curve and lime response:
+   * target band, verdict, tons per acre and the expected pH step at that rate.
+   * Advisory only; `apply_lime` remains the booking and settlement authority.
+   */
+  readonly limeAdvice?: {
+    readonly ph: number;
+    readonly targetPh: number;
+    readonly optimalBand: { readonly min: number; readonly max: number };
+    readonly status: 'acidic' | 'in-band' | 'at-ceiling';
+    readonly tonsPerAcre: number;
+    readonly totalTons: number;
+    readonly expectedPh: number;
+    readonly expectedPhDelta: number;
+    readonly basis: 'advisory-projection';
+    readonly settlementInput: false;
+    readonly enablingTool: string;
+  };
   /** Active beneficial releases with the settlement suppression factor. */
   readonly beneficialReleases?: readonly {
     readonly id: string;
@@ -1575,6 +1597,35 @@ export type HerdObservation = Pick<HerdState, 'id' | 'speciesId' | 'head'> &
       readonly moltRecoveryRemaining: number;
       readonly enablingTool: string;
     };
+    /**
+     * Milk components from the last dairy test; present only once tested.
+     * Each member copies the persisted herd field, never a derived grade.
+     */
+    readonly milk?: {
+      readonly fatPct?: number;
+      readonly proteinPct?: number;
+      readonly testedYearIndex?: number;
+      readonly testedDay?: number;
+    };
+    /**
+     * Dairy milk hold dated at the current tick, present for every dairy herd
+     * so a clear hold is a published false rather than a missing field.
+     */
+    readonly milkHold?: {
+      readonly active: boolean;
+      readonly untilTick: number | null;
+      readonly remainingTicks: number;
+      readonly daysRemaining: number;
+    };
+    /**
+     * Wool clip grade and fleece age, present only for sheep. The grade is the
+     * clip grader's own band; the age is days since the recorded shearing.
+     */
+    readonly wool?: {
+      readonly grade: 'A' | 'B' | 'C';
+      readonly daysSinceShear: number | null;
+      readonly clipTakenThisYear: boolean;
+    };
     /** Present only when herdDecisionProjection contributed advisory fields. */
     readonly advisoryProjection?: AdvisoryProjectionLabel;
     /**
@@ -1615,6 +1666,9 @@ export type HerdDetailView = Pick<
   | 'nutrition'
   | 'eggLay'
   | 'flock'
+  | 'milk'
+  | 'milkHold'
+  | 'wool'
 >;
 /** Compact colony-condition view for apiary-only decision making. */
 export interface ApiaryObservation {
@@ -1866,6 +1920,9 @@ export interface StorageObservation {
     readonly mycotoxinRiskIndex?: number;
     readonly sampleGradeSuspected?: boolean;
     readonly siloHeatingRisk?: boolean;
+    readonly fieldId?: string;
+    readonly zoneId?: string;
+    readonly cutNumber?: number;
     readonly enablingTool?: string;
   }[];
   readonly alerts?: readonly {
@@ -3194,6 +3251,13 @@ export interface Observation {
       readonly standing?: number;
       readonly lastInteractionDay?: number | undefined;
       readonly donations?: number;
+      readonly donationHistory?: readonly {
+        readonly day: number;
+        readonly yearIndex: number;
+        readonly standingGain: number;
+        readonly productId?: string;
+        readonly amountCents?: number;
+      }[];
     }[];
     readonly incidents: readonly {
       readonly id: string;
@@ -3591,6 +3655,12 @@ export interface ManureReadinessObservation {
     readonly thresholdAu: number;
     readonly enablingTool?: string;
   };
+  /** Pollution-liability rider cover persisted on the farm. */
+  readonly pollutionRider: {
+    readonly active: boolean;
+    readonly capCents: number;
+    readonly premiumCents: number;
+  };
   readonly storageKinds: readonly {
     readonly kind: string;
     readonly label: string;
@@ -3803,6 +3873,14 @@ function manureReadinessObservation(
       thresholdAu: MMP_ANIMAL_UNIT_THRESHOLD,
       ...(mmpTool.ok ? { enablingTool: mmpTool.tool } : {}),
     },
+    pollutionRider: (() => {
+      const rider = pollutionRiderFor(state);
+      return {
+        active: rider.riderActive,
+        capCents: rider.riderCapCents,
+        premiumCents: pollutionRiderPremiumCents(rider.riderCapCents),
+      };
+    })(),
     storageKinds: Object.entries(MANURE_STORAGE_KINDS).map(
       ([kind, entry]) => ({
         kind,

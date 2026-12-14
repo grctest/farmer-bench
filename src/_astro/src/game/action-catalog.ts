@@ -1,4 +1,14 @@
 import type { BatchCall, ToolView, TurnContext } from '@/api/types.ts';
+import {
+  argFamily,
+  entityKindFor,
+  extraFieldsFor,
+  fieldHintFor,
+  looksIntegerKey,
+  looksNumericKey,
+  PRODUCT_CATEGORIES_BY_TOOL,
+} from './action-fields.ts';
+import { money } from '@/lib/format';
 import { buildEntityOptions } from './entity-options.ts';
 import type {
   GameActionDefinition,
@@ -37,6 +47,60 @@ function humanize(key: string): string {
     .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
     .toLowerCase();
   return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/** Human label without the trailing "id" noise: product_id -> Product. */
+function friendlyLabel(key: string): string {
+  return key
+    .split('.')
+    .map((part) => humanize(part).replace(/\s+ids?$/i, ''))
+    .filter((part) => part.length > 0)
+    .join(' · ');
+}
+
+/** Last segment of a dotted nested key: stopRule.windKphMax -> windKphMax. */
+function leafKey(key: string): string {
+  return key.includes('.') ? key.slice(key.lastIndexOf('.') + 1) : key;
+}
+
+/** Lower is friendlier: a bare name beats an Id suffix beats a plural. */
+function familyRank(key: string): number {
+  if (/Ids$|_ids$/.test(key)) return 4;
+  if (/_id$/.test(key)) return 3;
+  if (/Id$/.test(key)) return 2;
+  return 1;
+}
+
+function preferredFamilyKey(keys: readonly string[]): string | undefined {
+  return [...keys].sort(
+    (left, right) =>
+      familyRank(left) - familyRank(right) ||
+      left.length - right.length ||
+      left.localeCompare(right),
+  )[0];
+}
+
+const UNIT_PATTERNS: readonly (readonly [RegExp, string])[] = [
+  [/_l_ac$|LPerAc$/, 'L/ac'],
+  [/_lb_ac$|LbPerAc$/, 'lb/ac'],
+  [/_t_ac$|TonsPerAcre$/, 't/ac'],
+  [/_mm$|^mm$/, 'mm'],
+  [/_cm$|^cm$/, 'cm'],
+  [/Kg$|_kg$/, 'kg'],
+  [/Bushels$|_bu$/, 'bu'],
+  [/Litres$|_litres$/, 'L'],
+  [/Acres$|_acres$/, 'acres'],
+  [/Days$|_days$/, 'days'],
+  [/Hours$|_hours$/, 'hours'],
+  [/Pct$|_pct$/, '%'],
+  [/Cents$/, 'cents'],
+];
+
+function unitFor(key: string): string | undefined {
+  for (const [pattern, unit] of UNIT_PATTERNS) {
+    if (pattern.test(key)) return unit;
+  }
+  return undefined;
 }
 
 /**
@@ -93,16 +157,7 @@ const DEFINITIONS: readonly GameActionDefinition[] = [
     toolName: 'plant_field',
     targetArg: 'field_id',
     targetEntity: 'field',
-    extraInputs: [
-      'machine_id',
-      'operator',
-      'crop_id',
-      'seed_units',
-      'variety',
-      'seedLotId',
-      'populationFactor',
-      'planterDepthIn',
-    ],
+    extraInputs: ['machine_id', 'operator'],
   },
   {
     id: 'till',
@@ -168,14 +223,7 @@ const DEFINITIONS: readonly GameActionDefinition[] = [
     toolName: 'fertilise_field',
     targetArg: 'field_id',
     targetEntity: 'field',
-    // Product, rate and stage are the whole decision; the split-pass lesson
-    // needs the stage, and the rate needs a unit on the control.
-    extraInputs: [
-      'product_id',
-      'rate_lb_ac',
-      'growthStageAtApplication',
-      'incorporation_planned',
-    ],
+    extraInputs: ['product_id', 'rate_lb_ac'],
   },
   {
     id: 'spray',
@@ -185,14 +233,7 @@ const DEFINITIONS: readonly GameActionDefinition[] = [
     toolName: 'spray_field',
     targetArg: 'field_id',
     targetEntity: 'field',
-    extraInputs: [
-      'machine_id',
-      'operator',
-      'product_id',
-      'rate_l_ac',
-      'waterVolumeLPerAc',
-      'nozzleId',
-    ],
+    extraInputs: ['machine_id', 'operator', 'product_id', 'rate_l_ac'],
   },
   {
     id: 'scout',
@@ -242,7 +283,7 @@ const DEFINITIONS: readonly GameActionDefinition[] = [
     targetArg: 'field_id',
     targetEntity: 'field',
     fixedArgs: { operation: 'mow_forage' },
-    extraInputs: ['machine_id', 'operator', 'cropId', 'acres'],
+    extraInputs: ['machine_id', 'operator'],
   },
   {
     id: 'rake-forage',
@@ -295,7 +336,7 @@ const DEFINITIONS: readonly GameActionDefinition[] = [
     targetEntity: 'field',
     // The rate and spreader are the whole decision; without them the form
     // only accepts a bare field and the real inputs hide in the JSON editor.
-    extraInputs: ['tonsPerAcre', 'spreaderId'],
+    extraInputs: ['tonsPerAcre'],
   },
   {
     id: 'amend',
@@ -318,12 +359,21 @@ const DEFINITIONS: readonly GameActionDefinition[] = [
   },
   {
     id: 'pasture',
-    verb: 'crops',
+    verb: 'animals',
     label: 'Manage pasture',
     description: 'Assign or release pasture ground.',
     toolName: 'manage_pasture',
     targetArg: 'field_id',
     targetEntity: 'field',
+  },
+  {
+    id: 'lease-pasture',
+    verb: 'animals',
+    label: 'Lease pasture',
+    description:
+      'Rent grazing acres by acre or by AUM; the rent basis, conversion and annual cost are on the animals desk lease sheet.',
+    toolName: 'lease_pasture',
+    extraInputs: [],
   },
   {
     id: 'buy-livestock',
@@ -462,6 +512,7 @@ const DEFINITIONS: readonly GameActionDefinition[] = [
     targetArg: 'herd_id',
     targetEntity: 'herd',
     fixedArgs: { action: 'sell' },
+    extraInputs: ['head'],
   },
   {
     id: 'herd-diagnostic',
@@ -658,7 +709,6 @@ const DEFINITIONS: readonly GameActionDefinition[] = [
     label: 'Sell grain at spot',
     description: 'Sell a stored lot at the elevator spot quote.',
     toolName: 'sell_spot',
-    extraInputs: ['signalRef'],
   },
   {
     id: 'schedule-delivery',
@@ -703,7 +753,7 @@ const DEFINITIONS: readonly GameActionDefinition[] = [
     toolName: 'hire_contractor',
     targetArg: 'field_id',
     targetEntity: 'field',
-    extraInputs: ['service', 'startDay', 'bookOnly'],
+    extraInputs: ['service'],
   },
   {
     id: 'repair-machine',
@@ -733,7 +783,6 @@ const DEFINITIONS: readonly GameActionDefinition[] = [
     label: 'Market reports and bids',
     description: 'Enable or read reported market bids.',
     toolName: 'manage_markets',
-    extraInputs: ['enabled'],
   },
   {
     id: 'sign-contract',
@@ -749,7 +798,7 @@ const DEFINITIONS: readonly GameActionDefinition[] = [
     label: 'Run a processing batch',
     description: 'Turn a lot into a finished good.',
     toolName: 'process_value_added_batch',
-    extraInputs: ['recipe_id', 'lot_id'],
+    extraInputs: ['lineId', 'lotId'],
   },
   {
     id: 'build-processing-line',
@@ -781,7 +830,7 @@ const DEFINITIONS: readonly GameActionDefinition[] = [
     label: 'Dry stored grain',
     description: 'Bring a lot down to a safe moisture.',
     toolName: 'manage_storage',
-    extraInputs: ['lot_id', 'target_moisture'],
+    fixedArgs: { action: 'dry_batch' },
   },
   {
     id: 'forecast',
@@ -869,6 +918,8 @@ const DEFINITIONS: readonly GameActionDefinition[] = [
     label: 'Test milk',
     description: 'Read components and somatic cell count.',
     toolName: 'milk_test',
+    targetArg: 'herd_id',
+    targetEntity: 'herd',
   },
   {
     id: 'poultry-register',
@@ -964,7 +1015,7 @@ const DEFINITIONS: readonly GameActionDefinition[] = [
     toolName: 'release_beneficials',
     targetArg: 'field_id',
     targetEntity: 'field',
-    extraInputs: ['beneficialId', 'beneficial_id', 'lotId', 'lot_id'],
+    extraInputs: ['beneficialId'],
   },
   {
     id: 'species-chore',
@@ -1146,6 +1197,8 @@ const DEFINITIONS: readonly GameActionDefinition[] = [
     toolName: 'manage_livestock',
     targetArg: 'herd_id',
     targetEntity: 'herd',
+    fixedArgs: { action: 'auction' },
+    extraInputs: ['headCount'],
   },
   {
     id: 'negotiate',
@@ -1231,11 +1284,30 @@ const DEFINITIONS: readonly GameActionDefinition[] = [
     toolName: 'settle_ecosystem_credits',
   },
   {
+    id: 'quote-job',
+    verb: 'market',
+    label: 'Quote a custom job',
+    description:
+      'See each neighbour custom-work offer with its rate, units, deadline and licence terms before accepting.',
+    toolName: 'quote_custom_job',
+    extraInputs: ['offerId'],
+  },
+  {
     id: 'accept-job',
     verb: 'market',
     label: 'Accept a custom job',
     description: 'Take a paid custom-work job.',
     toolName: 'accept_custom_job',
+    extraInputs: ['offerId'],
+  },
+  {
+    id: 'record-side-income',
+    verb: 'market',
+    label: 'Record side income',
+    description:
+      'Take an off-farm wage shift or settle a posted custom-work offer. The published owner-hour budget, phase cap and season cap apply.',
+    toolName: 'record_ancillary_income',
+    extraInputs: ['offFarmHours', 'wageCentsPerHour'],
   },
   {
     id: 'sell-forage',
@@ -1361,6 +1433,15 @@ const DEFINITIONS: readonly GameActionDefinition[] = [
     toolName: 'terminate_lease',
   },
   {
+    id: 'lease-renegotiate',
+    verb: 'market',
+    label: 'Renegotiate rent',
+    description:
+      'Ask the landlord for a new lease rent and wait for the decision deadline.',
+    toolName: 'request_rent_renegotiation',
+    extraInputs: ['leaseId', 'managerId', 'proposedRentCents'],
+  },
+  {
     id: 'lease-settle',
     verb: 'market',
     label: 'Settle a lease negotiation',
@@ -1380,6 +1461,22 @@ const DEFINITIONS: readonly GameActionDefinition[] = [
     label: 'Make an offer',
     description: 'Counter an offer inside a negotiation.',
     toolName: 'make_negotiation_offer',
+  },
+  {
+    id: 'negotiation-status',
+    verb: 'market',
+    label: 'Read a negotiation',
+    description:
+      'Show the rounds, offers, engine mark band and agreed price; the walk-away price stays hidden.',
+    toolName: 'get_negotiation_status',
+  },
+  {
+    id: 'negotiation-withdraw',
+    verb: 'market',
+    label: 'Walk away from a negotiation',
+    description:
+      'End a negotiation without settling; the buyer stays available to reopen.',
+    toolName: 'withdraw_negotiation',
   },
   {
     id: 'negotiation-reopen',
@@ -1425,6 +1522,47 @@ const DEFINITIONS: readonly GameActionDefinition[] = [
     toolName: 'refuel',
   },
   {
+    id: 'respond-incident',
+    verb: 'specialist',
+    label: 'Respond to an incident',
+    description:
+      'Perform one playbook action on an open incident, at the engine’s cost.',
+    toolName: 'respond_to_incident',
+    targetArg: 'incidentId',
+    targetEntity: 'incident',
+    extraInputs: ['action'],
+  },
+  {
+    id: 'protect-flood-assets',
+    verb: 'specialist',
+    label: 'Protect assets from a flood',
+    description:
+      'Move a machine to high ground or sandbag a structure for the flood window.',
+    toolName: 'protect_flood_assets',
+    extraInputs: ['assetId', 'payForSandbags'],
+  },
+  {
+    id: 'raise-transplants',
+    verb: 'crops',
+    label: 'Raise transplants',
+    description: 'Raise a batch of seedlings in a nursery or greenhouse.',
+    toolName: 'raise_transplants',
+    targetArg: 'fieldId',
+    targetEntity: 'field',
+    extraInputs: ['cropId', 'cells'],
+  },
+  {
+    id: 'plant-transplants',
+    verb: 'crops',
+    label: 'Plant transplants',
+    description:
+      'Plant a ready nursery batch, banking its establishment bonus through the planting settlement.',
+    toolName: 'plant_transplants',
+    targetArg: 'fieldId',
+    targetEntity: 'field',
+    extraInputs: ['batchId', 'frostOverride'],
+  },
+  {
     id: 'advance-phase',
     verb: 'advance',
     label: 'Finish this phase',
@@ -1447,12 +1585,32 @@ function fieldTargets(context: TurnContext): GameTarget[] {
       pickString(record, ['fieldId', 'field_id', 'id']) ?? `field-${index + 1}`;
     const crop = pickString(record, ['cropId', 'crop', 'cropName']);
     const stage = pickString(record, ['stage', 'growthStage', 'status']);
+    const acres =
+      typeof record['acres'] === 'number' ? record['acres'] : undefined;
+    const ph =
+      typeof record['ph'] === 'number'
+        ? record['ph']
+        : typeof record['soilPh'] === 'number'
+          ? record['soilPh']
+          : undefined;
     return {
       id,
       label: id,
-      ...(crop === undefined && stage === undefined
+      ...(acres === undefined &&
+      crop === undefined &&
+      stage === undefined &&
+      ph === undefined
         ? {}
-        : { detail: [crop ?? 'fallow', stage].filter(Boolean).join(' · ') }),
+        : {
+            detail: [
+              acres === undefined ? undefined : `${acres} ac`,
+              crop ?? 'fallow',
+              stage,
+              ph === undefined ? undefined : `pH ${ph}`,
+            ]
+              .filter((entry): entry is string => entry !== undefined)
+              .join(' · '),
+          }),
     };
   });
 }
@@ -1481,19 +1639,223 @@ function herdTargets(context: TurnContext): GameTarget[] {
   });
 }
 
+function incidentTargets(context: TurnContext): GameTarget[] {
+  return (context.desks?.incidents ?? []).map((incident) => ({
+    id: incident.id,
+    label: `${incident.kind} · ${incident.id}`,
+    detail: [
+      incident.status,
+      incident.severity === undefined
+        ? undefined
+        : `severity ${incident.severity}`,
+      `deadline day ${incident.deadlineDay}`,
+      incident.remainingActions.length === 0
+        ? 'playbook complete'
+        : `next: ${incident.remainingActions.join(', ')}`,
+    ]
+      .filter((entry): entry is string => entry !== undefined)
+      .join(' · '),
+  }));
+}
+
 function targetsFor(
   entity: GameActionDefinition['targetEntity'],
   context: TurnContext,
 ): GameTarget[] {
   if (entity === 'field') return fieldTargets(context);
   if (entity === 'herd') return herdTargets(context);
+  if (entity === 'incident') return incidentTargets(context);
   return [];
 }
 
 const entityOptionsCache = new WeakMap<
   TurnContext,
-  Record<string, readonly { readonly value: string; readonly label: string }[]>
+  ReturnType<typeof buildEntityOptions>
 >();
+
+const entityFamiliesCache = new WeakMap<TurnContext, ReadonlySet<string>>();
+
+function entityFamilies(context: TurnContext): ReadonlySet<string> {
+  let families = entityFamiliesCache.get(context);
+  if (families === undefined) {
+    families = new Set(Object.keys(buildEntityOptions(context)).map(argFamily));
+    entityFamiliesCache.set(context, families);
+  }
+  return families;
+}
+
+const productIndexCache = new WeakMap<
+  TurnContext,
+  ReadonlyMap<string, Record<string, unknown>>
+>();
+
+function productIndex(
+  context: TurnContext,
+): ReadonlyMap<string, Record<string, unknown>> {
+  let index = productIndexCache.get(context);
+  if (index === undefined) {
+    const built = new Map<string, Record<string, unknown>>();
+    for (const raw of context.products) {
+      const record = asRecord(raw);
+      const id = pickString(record, ['productId', 'product_id', 'id']);
+      if (id !== undefined) built.set(id, record);
+    }
+    index = built;
+    productIndexCache.set(context, index);
+  }
+  return index;
+}
+
+function productCategory(
+  context: TurnContext,
+  productId: string,
+): string | undefined {
+  const record = productIndex(context).get(productId);
+  return record === undefined ? undefined : pickString(record, ['category']);
+}
+
+function productDetail(
+  context: TurnContext,
+  productId: string,
+): string | undefined {
+  const record = productIndex(context).get(productId);
+  if (record === undefined) return undefined;
+  const price =
+    typeof record['basePriceCents'] === 'number'
+      ? record['basePriceCents']
+      : undefined;
+  const unit = typeof record['unit'] === 'string' ? record['unit'] : undefined;
+  const stock =
+    typeof record['stockQuantity'] === 'number'
+      ? record['stockQuantity']
+      : undefined;
+  const parts = [
+    price === undefined
+      ? undefined
+      : `${money(price)}${unit === undefined ? '' : `/${unit}`}`,
+    stock === undefined
+      ? undefined
+      : `on farm ${stock}${unit === undefined ? '' : ` ${unit}`}`,
+  ].filter((entry): entry is string => entry !== undefined);
+  return parts.length === 0 ? undefined : parts.join(' · ');
+}
+
+function entityDetail(
+  context: TurnContext,
+  family: string,
+  value: string,
+): string | undefined {
+  if (family === 'machine') {
+    const machine = context.machines.find(
+      (entry) => entry.machineId === value,
+    );
+    if (machine === undefined) return undefined;
+    return [
+      `${machine.condition}% condition`,
+      machine.fuelPct === undefined ? undefined : `${machine.fuelPct}% fuel`,
+      machine.outOfService === true ? 'out of service' : undefined,
+    ]
+      .filter((entry): entry is string => entry !== undefined)
+      .join(' · ');
+  }
+  if (family === 'herd') {
+    const herd = context.herds.find((entry) => entry.id === value);
+    if (herd === undefined) return undefined;
+    return [
+      `${herd.head} head`,
+      herd.speciesId,
+      herd.healthPct === undefined ? undefined : `${herd.healthPct}% health`,
+    ]
+      .filter((entry): entry is string => entry !== undefined)
+      .join(' · ');
+  }
+  if (family === 'field') {
+    const field = context.fields.map(asRecord).find(
+      (entry) =>
+        pickString(entry, ['fieldId', 'field_id', 'id']) === value,
+    );
+    if (field === undefined) return undefined;
+    return [
+      typeof field['acres'] === 'number' ? `${field['acres']} ac` : undefined,
+      pickString(field, ['cropId', 'crop', 'cropName']) ?? 'fallow',
+      pickString(field, ['stage', 'growthStage', 'status']),
+    ]
+      .filter((entry): entry is string => entry !== undefined)
+      .join(' · ');
+  }
+  if (family === 'worker') {
+    const worker = context.workers.map(asRecord).find(
+      (entry) => pickString(entry, ['workerId', 'worker_id', 'id']) === value,
+    );
+    if (worker === undefined) return undefined;
+    return [
+      pickString(worker, ['role']),
+      typeof worker['skill'] === 'number' ? `skill ${worker['skill']}` : undefined,
+    ]
+      .filter((entry): entry is string => entry !== undefined)
+      .join(' · ');
+  }
+  if (family === 'housing') {
+    const housing = context.housings.map(asRecord).find(
+      (entry) => pickString(entry, ['housingId', 'housing_id', 'id']) === value,
+    );
+    if (housing === undefined) return undefined;
+    return [
+      typeof housing['capacityHead'] === 'number'
+        ? `${housing['capacityHead']} head`
+        : undefined,
+      pickString(housing, ['kind']),
+    ]
+      .filter((entry): entry is string => entry !== undefined)
+      .join(' · ');
+  }
+  if (family === 'species') {
+    const species = (context.livestock ?? []).find(
+      (entry) => entry.speciesId === value,
+    );
+    if (species === undefined) return undefined;
+    return [
+      species.purchasePriceCentsPerHead === undefined
+        ? undefined
+        : `${money(species.purchasePriceCentsPerHead)}/head`,
+      species.housing,
+    ]
+      .filter((entry): entry is string => entry !== undefined)
+      .join(' · ');
+  }
+  if (family === 'equipment') {
+    const machine = (context.desks?.equipment?.dealerMachines ?? []).find(
+      (entry) => entry.id === value,
+    );
+    if (machine === undefined) return undefined;
+    return [
+      money(machine.purchasePriceCents),
+      machine.usedPriceCents === undefined
+        ? undefined
+        : `${money(machine.usedPriceCents)} used`,
+      machine.leadTimeDays === 0 ? 'in stock' : `${machine.leadTimeDays}d lead`,
+    ]
+      .filter((entry): entry is string => entry !== undefined)
+      .join(' · ');
+  }
+  if (family === 'lot') {
+    const lot = context.inventory.map(asRecord).find(
+      (entry) =>
+        pickString(entry, ['lotId', 'lot_id', 'inventoryLotId', 'id']) ===
+        value,
+    );
+    if (lot === undefined) return undefined;
+    return [
+      pickString(lot, ['productId', 'product_id']),
+      typeof lot['quantity'] === 'number'
+        ? `${lot['quantity']}${typeof lot['unit'] === 'string' ? ` ${lot['unit']}` : ''}`
+        : undefined,
+    ]
+      .filter((entry): entry is string => entry !== undefined)
+      .join(' · ');
+  }
+  return undefined;
+}
 
 function entityOptions(
   context: TurnContext,
@@ -1504,12 +1866,38 @@ function entityOptions(
     all = buildEntityOptions(context);
     entityOptionsCache.set(context, all);
   }
-  const options = all[key] ?? all[`${key}Id`] ?? all[`${key}_id`];
+  const leaf = leafKey(key);
+  const family = argFamily(leaf);
+  const kind = entityKindFor(leaf);
+  const options =
+    all[leaf] ??
+    all[`${leaf}Id`] ??
+    all[`${leaf}_id`] ??
+    Object.entries(all).find(([entry]) => argFamily(entry) === family)?.[1] ??
+    (kind === undefined
+      ? undefined
+      : (all[kind] ?? all[`${kind}Id`] ?? all[`${kind}_id`] ?? all[`${kind}s`]));
   if (options === undefined || options.length === 0) return undefined;
-  return options.map((option) => ({
-    value: option.value,
-    label: option.label,
-  }));
+  const isProduct = family === 'product';
+  return options.map((option) => {
+    const detail =
+      option.detail ??
+      (isProduct
+        ? productDetail(context, option.value)
+        : entityDetail(context, kind ?? family, option.value));
+    const category = isProduct
+      ? productCategory(context, option.value)
+      : undefined;
+    const group =
+      option.group ?? (category === undefined ? undefined : humanize(category));
+    return {
+      value: option.value,
+      label: option.label,
+      ...(detail === undefined ? {} : { detail }),
+      ...(group === undefined ? {} : { group }),
+      ...(option.disabled === true ? { disabled: true } : {}),
+    };
+  });
 }
 
 function resolveTargetArg(tool: ToolView, preferred: string): string {
@@ -1553,37 +1941,205 @@ function missingRequiredKeys(
   return [...missing];
 }
 
+function dynamicOptions(
+  toolName: string | undefined,
+  key: string,
+  context: TurnContext,
+): GameOption[] | undefined {
+  const family = argFamily(leafKey(key));
+  if (toolName === 'build_processing_line' && family === 'kind') {
+    const catalog = context.desks?.valueAdded?.lineCatalog ?? [];
+    return catalog.length === 0
+      ? undefined
+      : catalog.map((line) => ({ value: line.kind, label: line.label }));
+  }
+  if (toolName === 'hire_contractor' && family === 'service') {
+    const quotes = context.desks?.contractor?.quotes;
+    const entries =
+      quotes === undefined
+        ? []
+        : Object.entries(quotes).filter(([, quote]) => quote !== undefined);
+    return entries.length === 0
+      ? undefined
+      : entries.map(([value]) => ({ value, label: humanize(value) }));
+  }
+  if (toolName === 'submit_forecast' && family === 'subjectid') {
+    return context.crops.length === 0
+      ? undefined
+      : context.crops.map((raw) => {
+          const record = asRecord(raw);
+          const id = pickString(record, ['cropId', 'crop_id', 'id']) ?? 'crop';
+          return {
+            value: id,
+            label: pickString(record, ['name', 'label']) ?? id,
+          };
+        });
+  }
+  if (toolName === 'open_negotiation' && family === 'subjectid') {
+    const options: GameOption[] = [];
+    for (const raw of context.crops) {
+      const record = asRecord(raw);
+      const id = pickString(record, ['cropId', 'crop_id', 'id']);
+      if (id === undefined) continue;
+      options.push({
+        value: id,
+        label: `Crop ${pickString(record, ['name', 'label']) ?? id}`,
+      });
+    }
+    for (const raw of context.inventory) {
+      const record = asRecord(raw);
+      const id = pickString(record, ['lotId', 'lot_id', 'id']);
+      if (id === undefined) continue;
+      options.push({
+        value: id,
+        label: `Lot ${id}`,
+        ...(typeof record['quantity'] === 'number'
+          ? {
+              detail: `${record['quantity']}${
+                typeof record['unit'] === 'string' ? ` ${record['unit']}` : ''
+              } of ${pickString(record, ['productId', 'product_id']) ?? 'product'}`,
+            }
+          : {}),
+      });
+    }
+    for (const raw of context.records) {
+      const record = asRecord(raw);
+      const kind = String(record['kind'] ?? '').toLowerCase();
+      if (!/lease|contract/.test(kind)) continue;
+      const id = typeof record['id'] === 'string' ? record['id'] : undefined;
+      if (id === undefined) continue;
+      options.push({ value: id, label: `${record['kind']} ${id}` });
+    }
+    return options.length === 0 ? undefined : options;
+  }
+  if (toolName === 'assign_task' && family === 'targetid') {
+    const options: GameOption[] = [];
+    for (const raw of context.fields) {
+      const record = asRecord(raw);
+      const id = pickString(record, ['fieldId', 'field_id', 'id']);
+      if (id === undefined) continue;
+      options.push({
+        value: id,
+        label: `Field ${id}`,
+        ...(typeof record['acres'] === 'number'
+          ? { detail: `${record['acres']} ac` }
+          : {}),
+      });
+    }
+    for (const herd of context.herds) {
+      options.push({
+        value: herd.id,
+        label: `Herd ${herd.id}`,
+        detail: `${herd.head} head`,
+      });
+    }
+    for (const machine of context.machines) {
+      options.push({
+        value: machine.machineId,
+        label: `Machine ${machine.name}`,
+        detail: machine.machineId,
+      });
+    }
+    for (const raw of context.workers) {
+      const record = asRecord(raw);
+      const id = pickString(record, ['workerId', 'worker_id', 'id']);
+      if (id === undefined) continue;
+      options.push({
+        value: id,
+        label: `Worker ${pickString(record, ['name']) ?? id}`,
+      });
+    }
+    return options.length === 0 ? undefined : options;
+  }
+  return undefined;
+}
+
+function optionalKeyScore(
+  key: string,
+  property: Record<string, unknown>,
+  families: ReadonlySet<string>,
+  description: string,
+): number {
+  let score = 0;
+  if (families.has(argFamily(key))) score += 4;
+  if (description.toLowerCase().includes(argFamily(key))) score += 2;
+  if (property['type'] !== undefined) score += 1;
+  if (key === 'dry_run') score -= 5;
+  return score;
+}
+
 function inputForArg(
   context: TurnContext,
   key: string,
   property: Record<string, unknown>,
-): GameInput {
-  const hint =
+  toolName?: string,
+): GameInput | undefined {
+  const curated =
+    toolName === undefined ? undefined : fieldHintFor(toolName, key);
+  const described =
     typeof property['description'] === 'string'
       ? property['description']
       : undefined;
+  const hint = curated?.hint ?? described;
   const title =
-    typeof property['title'] === 'string' ? property['title'] : humanize(key);
-  const options = entityOptions(context, key);
+    typeof property['title'] === 'string'
+      ? property['title']
+      : (curated?.label ?? friendlyLabel(key));
+  const rawOptions =
+    dynamicOptions(toolName, key, context) ?? entityOptions(context, key);
+  const allowedCategories =
+    toolName === undefined
+      ? undefined
+      : PRODUCT_CATEGORIES_BY_TOOL[toolName];
+  const options =
+    rawOptions === undefined ||
+    allowedCategories === undefined ||
+    argFamily(leafKey(key)) !== 'product'
+      ? rawOptions
+      : (() => {
+          const filtered = rawOptions.filter((option) => {
+            const category = productCategory(context, option.value);
+            return (
+              category !== undefined && allowedCategories.includes(category)
+            );
+          });
+          return filtered.length > 0 ? filtered : rawOptions;
+        })();
   const enumValues = Array.isArray(property['enum'])
     ? property['enum']
     : undefined;
   const enumNames = Array.isArray(property['enumNames'])
     ? property['enumNames']
     : undefined;
+  const allowEmpty =
+    curated?.allowEmpty ?? (key === 'machine_id' || key === 'operator');
+  const base = {
+    key,
+    label: title,
+    ...(hint === undefined ? {} : { hint }),
+    ...(curated?.placeholder === undefined
+      ? {}
+      : { placeholder: curated.placeholder }),
+    ...(allowEmpty ? { allowEmpty: true } : {}),
+  };
   if (options !== undefined && options.length > 0) {
+    if (curated?.allowCustom === true) {
+      return { ...base, kind: 'text', options, allowCustom: true };
+    }
     return {
-      key,
-      label: title,
+      ...base,
       kind: 'select',
       options,
-      ...(hint === undefined ? {} : { hint }),
+      ...(typeof property['default'] === 'string'
+        ? { defaultValue: property['default'] }
+        : curated?.defaultValue === undefined
+          ? {}
+          : { defaultValue: curated.defaultValue }),
     };
   }
   if (enumValues !== undefined) {
     return {
-      key,
-      label: title,
+      ...base,
       kind: 'select',
       options: enumValues.map((value, index) => ({
         value: String(value),
@@ -1595,55 +2151,129 @@ function inputForArg(
       ...(property['default'] === undefined
         ? {}
         : { defaultValue: property['default'] as string }),
-      ...(hint === undefined ? {} : { hint }),
     };
   }
-  if (property['type'] === 'boolean') {
+  if (curated?.options !== undefined) {
     return {
-      key,
-      label: title,
-      kind: 'boolean',
-      defaultValue: property['default'] === true,
-      ...(hint === undefined ? {} : { hint }),
-    };
-  }
-  if (property['type'] === 'number' || property['type'] === 'integer') {
-    return {
-      key,
-      label: title,
-      kind: 'number',
-      ...(typeof property['minimum'] === 'number'
-        ? { min: property['minimum'] }
-        : {}),
-      ...(typeof property['maximum'] === 'number'
-        ? { max: property['maximum'] }
-        : {}),
-      step: property['type'] === 'integer' ? 1 : 0.01,
-      ...(typeof property['default'] === 'number'
-        ? { defaultValue: property['default'] }
-        : {}),
-      ...(hint === undefined ? {} : { hint }),
-    };
-  }
-  const allowEmpty = key === 'machine_id' || key === 'operator';
-  return {
-    key,
-    label: title,
-    kind: 'text',
-    ...(allowEmpty ? { allowEmpty: true } : {}),
-    ...(allowEmpty
-      ? {
-          hint:
-            hint ??
-            'Leave blank to let the farm bind a free capable machine and operator.',
-        }
-      : hint === undefined
+      ...base,
+      kind: 'select',
+      options: curated.options,
+      ...(curated.defaultValue === undefined
         ? {}
-        : { hint }),
+        : { defaultValue: curated.defaultValue }),
+    };
+  }
+  if (property['type'] === 'boolean' || curated?.kind === 'boolean') {
+    const booleanDefault =
+      typeof curated?.defaultValue === 'boolean'
+        ? curated.defaultValue
+        : typeof property['default'] === 'boolean'
+          ? property['default']
+          : undefined;
+    return {
+      ...base,
+      kind: 'boolean',
+      ...(booleanDefault === undefined
+        ? {}
+        : { defaultValue: booleanDefault }),
+    };
+  }
+  const numericFallback =
+    property['type'] === undefined &&
+    curated?.kind === undefined &&
+    looksNumericKey(key);
+  if (
+    property['type'] === 'number' ||
+    property['type'] === 'integer' ||
+    curated?.kind === 'number' ||
+    numericFallback
+  ) {
+    const integer =
+      curated?.integer === true ||
+      curated?.step === 1 ||
+      property['type'] === 'integer' ||
+      (numericFallback && looksIntegerKey(key));
+    const declaredMin =
+      curated?.min ??
+      (typeof property['minimum'] === 'number'
+        ? property['minimum']
+        : undefined);
+    const min =
+      declaredMin ?? (numericFallback && !/temp/i.test(key) ? 0 : undefined);
+    const max =
+      curated?.max ??
+      (typeof property['maximum'] === 'number'
+        ? property['maximum']
+        : undefined);
+    const unit = curated?.unit ?? unitFor(key);
+    const fallbackDefault =
+      typeof property['default'] === 'number'
+        ? property['default']
+        : undefined;
+    const defaultValue = curated?.defaultValue ?? fallbackDefault;
+    return {
+      ...base,
+      kind: 'number',
+      ...(min === undefined ? {} : { min }),
+      ...(max === undefined ? {} : { max }),
+      ...(unit === undefined ? {} : { unit }),
+      ...(curated?.quickValues === undefined
+        ? {}
+        : { quickValues: curated.quickValues }),
+      step: curated?.step ?? (integer ? 1 : 0.01),
+      ...(integer ? { integer: true } : {}),
+      ...(typeof defaultValue === 'number' ? { defaultValue } : {}),
+    };
+  }
+  if (property['type'] === 'array' || curated?.kind === 'multiselect') {
+    if (curated?.options !== undefined) {
+      return { ...base, kind: 'multiselect', options: curated.options };
+    }
+    const items = asRecord(property['items']);
+    const itemEnum = Array.isArray(items['enum']) ? items['enum'] : undefined;
+    const itemOptions = entityOptions(context, key);
+    if (itemEnum !== undefined) {
+      return {
+        ...base,
+        kind: 'multiselect',
+        options: itemEnum.map((value) => ({
+          value: String(value),
+          label: String(value),
+        })),
+      };
+    }
+    if (itemOptions !== undefined && itemOptions.length > 0) {
+      return { ...base, kind: 'multiselect', options: itemOptions };
+    }
+    if (items['type'] === 'string' || items['type'] === undefined) {
+      return {
+        ...base,
+        kind: 'list',
+        placeholder: 'Comma-separated values',
+      };
+    }
+    return undefined;
+  }
+  if (property['type'] === 'object' && curated?.kind === undefined) {
+    return undefined;
+  }
+  return {
+    ...base,
+    kind: 'text',
+    ...(allowEmpty && hint === undefined
+      ? {
+          hint: 'Leave blank to let the farm bind a free capable machine and operator.',
+        }
+      : {}),
     ...(typeof property['default'] === 'string'
       ? { defaultValue: property['default'] }
       : {}),
   };
+}
+
+interface ClaimedArg {
+  readonly key: string;
+  readonly property: Record<string, unknown>;
 }
 
 function deriveInputs(
@@ -1652,29 +2282,175 @@ function deriveInputs(
   context: TurnContext,
   extraInputs: readonly string[] = [],
   includeOptional = false,
+  optionalExtras: readonly string[] = [],
 ): GameInput[] {
   const properties = asRecord(tool.inputSchema['properties']);
-  const missing = missingRequiredKeys(tool.inputSchema, provided);
-  const extras = extraInputs.filter(
-    (key) =>
-      properties[key] !== undefined &&
-      !provided.has(key) &&
-      !missing.includes(key),
+  const familyIndex = new Map<string, string[]>();
+  for (const propertyKey of Object.keys(properties)) {
+    const family = argFamily(propertyKey);
+    const list = familyIndex.get(family);
+    if (list === undefined) familyIndex.set(family, [propertyKey]);
+    else list.push(propertyKey);
+  }
+  const seen = new Set<string>([...provided].map(argFamily));
+  const claim = (
+    key: string,
+    mode: {
+      readonly preferRequested?: boolean;
+      readonly allowSynthetic?: boolean;
+    } = {},
+  ): ClaimedArg | undefined => {
+    const family = argFamily(key);
+    if (seen.has(family)) return undefined;
+    const candidates = familyIndex.get(family) ?? [];
+    const propertyKey =
+      properties[key] === undefined
+        ? preferredFamilyKey(candidates)
+        : key;
+    if (propertyKey === undefined) {
+      if (mode.allowSynthetic !== true) return undefined;
+      if (fieldHintFor(tool.name, key) === undefined) return undefined;
+      seen.add(family);
+      return { key, property: {} };
+    }
+    seen.add(family);
+    const property = asRecord(properties[propertyKey]);
+    if (
+      property['readOnly'] === true &&
+      fieldHintFor(tool.name, key) === undefined
+    ) {
+      return undefined;
+    }
+    return {
+      key: mode.preferRequested === true ? key : propertyKey,
+      property,
+    };
+  };
+  const claimed: ClaimedArg[] = [];
+  for (const key of missingRequiredKeys(tool.inputSchema, provided)) {
+    const entry = claim(key, { preferRequested: true });
+    if (entry !== undefined) claimed.push(entry);
+  }
+  for (const key of extraInputs) {
+    const entry = claim(key, { preferRequested: true, allowSynthetic: true });
+    if (entry !== undefined) claimed.push(entry);
+  }
+  const optionalCount = claimed.length;
+  const broadValidation =
+    tool.inputSchemaGenerated === true && tool.readOnly !== true;
+  for (const key of optionalExtras) {
+    const entry = claim(key, {
+      preferRequested: true,
+      allowSynthetic: broadValidation,
+    });
+    if (entry !== undefined) claimed.push(entry);
+  }
+  if (includeOptional) {
+    const families = entityFamilies(context);
+    const ordered = Object.keys(properties)
+      .map((key) => ({
+        key,
+        score: optionalKeyScore(
+          key,
+          asRecord(properties[key]),
+          families,
+          tool.description,
+        ),
+      }))
+      .sort(
+        (left, right) =>
+          right.score - left.score || left.key.localeCompare(right.key),
+      );
+    for (const entry of ordered) {
+      if (entry.key === 'dry_run') continue;
+      const claimedEntry = claim(entry.key);
+      if (claimedEntry !== undefined) claimed.push(claimedEntry);
+    }
+  }
+  return claimed.slice(0, 1000).flatMap((entry, index) =>
+    inputsForArg(context, entry.key, entry.property, tool.name).map(
+      (input) => ({
+        ...input,
+        ...(index >= optionalCount ? { optional: true } : {}),
+      }),
+    ),
   );
-  const optional = includeOptional
-    ? Object.keys(properties).filter(
-        (key) =>
-          key !== 'dry_run' &&
-          !provided.has(key) &&
-          !missing.includes(key) &&
-          !extras.includes(key),
-      )
-    : [];
-  const optionalSet = new Set(optional);
-  return [...missing, ...extras, ...optional].slice(0, 24).map((key) => ({
-    ...inputForArg(context, key, asRecord(properties[key])),
-    ...(optionalSet.has(key) ? { optional: true } : {}),
-  }));
+}
+
+/**
+ * One schema argument as one or more dialog fields. A nested object with
+ * declared properties is deconstructed into child fields whose keys carry
+ * their path (stopRule.windKphMax), so no JSON editor is ever needed.
+ */
+function inputsForArg(
+  context: TurnContext,
+  key: string,
+  property: Record<string, unknown>,
+  toolName: string | undefined,
+  depth = 0,
+): GameInput[] {
+  if (property['type'] === 'object') {
+    const nested = asRecord(property['properties']);
+    if (depth >= 2 || Object.keys(nested).length === 0) return [];
+    return Object.entries(nested).flatMap(([child, raw]) =>
+      inputsForArg(
+        context,
+        `${key}.${child}`,
+        asRecord(raw),
+        toolName,
+        depth + 1,
+      ),
+    );
+  }
+  const single = inputForArg(context, key, property, toolName);
+  return single === undefined ? [] : [single];
+}
+
+/** What is wrong with one input value, or undefined when it can be sent. */
+export function inputValueError(
+  input: GameInput,
+  value: unknown,
+): string | undefined {
+  if (value === undefined || value === null || value === '') {
+    return input.optional === true || input.allowEmpty === true
+      ? undefined
+      : 'This field is required.';
+  }
+  if (input.kind === 'number') {
+    const number = typeof value === 'number' ? value : Number(value);
+    if (!Number.isFinite(number)) return 'Enter a number.';
+    if (input.min !== undefined && number < input.min) {
+      return `Must be at least ${input.min}.`;
+    }
+    if (input.max !== undefined && number > input.max) {
+      return `Must be at most ${input.max}.`;
+    }
+    if (input.integer === true && !Number.isInteger(number)) {
+      return 'Enter a whole number.';
+    }
+    return undefined;
+  }
+  if (input.kind === 'select' && input.options !== undefined) {
+    const known = input.options.some(
+      (option) => option.value === String(value),
+    );
+    if (!known) return 'Choose one of the listed options.';
+  }
+  if (
+    input.kind === 'multiselect' &&
+    !Array.isArray(value) &&
+    typeof value !== 'string'
+  ) {
+    return 'Choose at least one option.';
+  }
+  if (
+    input.kind === 'list' &&
+    !Array.isArray(value) &&
+    typeof value !== 'string'
+  ) {
+    return 'Enter a comma-separated list.';
+  }
+  return undefined;
 }
 
 export function buildGameActions(
@@ -1708,11 +2484,14 @@ export function buildGameActions(
       ...(targetArg === undefined ? [] : [targetArg]),
     ]);
     const suggestedValues = definition.suggested?.(context) ?? {};
+    const curated = extraFieldsFor(definition.id);
     const inputs = deriveInputs(
       tool,
       provided,
       context,
-      definition.extraInputs ?? [],
+      [...(definition.extraInputs ?? []), ...(curated.required ?? [])],
+      false,
+      curated.optional ?? [],
     );
     const needsTarget =
       definition.targetEntity !== undefined && targets.length === 0;
@@ -1737,26 +2516,77 @@ export function buildGameActions(
       targets,
       inputs,
       acceptsDryRun: tool.acceptsDryRun,
+      readOnly: tool.readOnly,
     };
   });
   const covered = new Set(DEFINITIONS.map((definition) => definition.toolName));
   const specialist: GameActionView[] = context.tools
     .filter((tool) => tool.available && !covered.has(tool.name))
-    .map((tool) => ({
-      id: `tool:${tool.name}`,
-      verb: 'specialist',
-      label: humanize(tool.name),
-      description: tool.description,
-      toolName: tool.name,
-      domain: tool.domain,
-      propertyKeys: Object.keys(asRecord(tool.inputSchema['properties'])),
-      available: true,
-      suggestedValues: {},
-      targets: [],
-      inputs: deriveInputs(tool, new Set<string>(), context, [], true),
-      acceptsDryRun: tool.acceptsDryRun,
-    }));
+    .map((tool) => {
+      const derived = deriveInputs(
+        tool,
+        new Set<string>(),
+        context,
+        [],
+        true,
+      );
+      const required = derived.filter((input) => input.optional !== true);
+      const optional = derived.filter((input) => input.optional === true);
+      return {
+        id: `tool:${tool.name}`,
+        verb: 'specialist' as const,
+        label: humanize(tool.name),
+        description: tool.description,
+        toolName: tool.name,
+        domain: tool.domain,
+        propertyKeys: Object.keys(asRecord(tool.inputSchema['properties'])),
+        available: true,
+        suggestedValues: {},
+        targets: [],
+        inputs: [...required, ...optional.slice(0, 6)],
+        ...(optional.length <= 6
+          ? {}
+          : { moreInputs: optional.slice(6) }),
+        acceptsDryRun: tool.acceptsDryRun,
+        readOnly: tool.readOnly,
+      };
+    });
   return [...mapped, ...specialist];
+}
+
+/** Reads a prefilled target id that belongs to the action's target argument. */
+export function targetFromValues(
+  action: GameActionView,
+  values: Readonly<Record<string, unknown>>,
+): string | undefined {
+  if (action.targetArg === undefined) return undefined;
+  const family = argFamily(action.targetArg);
+  for (const [key, value] of Object.entries(values)) {
+    if (
+      argFamily(key) === family &&
+      typeof value === 'string' &&
+      value.length > 0
+    ) {
+      return value;
+    }
+  }
+  return undefined;
+}
+
+/** Moves prefill values onto the keys the dialog actually renders. */
+export function remapToInputs(
+  action: GameActionView,
+  values: Readonly<Record<string, unknown>>,
+): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(values)) {
+    const family = argFamily(key);
+    const input = action.inputs.find(
+      (entry) => argFamily(entry.key) === family,
+    );
+    out[input?.key ?? key] = value;
+  }
+  return out;
 }
 
 export function defaultChoice(action: GameActionView): GameChoice {
@@ -1764,12 +2594,14 @@ export function defaultChoice(action: GameActionView): GameChoice {
   for (const input of action.inputs) {
     if (input.defaultValue !== undefined) {
       values[input.key] = input.defaultValue;
+    } else if (input.optional === true) {
+      // Optional fields stay blank until the player chooses them.
+    } else if (input.allowEmpty === true) {
+      values[input.key] = '';
     } else if (input.kind === 'select' && input.options?.[0] !== undefined) {
       values[input.key] = input.options[0].value;
     } else if (input.kind === 'boolean') {
       values[input.key] = false;
-    } else if (input.allowEmpty === true) {
-      values[input.key] = '';
     }
   }
   for (const [key, entry] of Object.entries(action.suggestedValues)) {
@@ -1782,27 +2614,79 @@ export function defaultChoice(action: GameActionView): GameChoice {
   };
 }
 
+/** Short human readout of a chosen action, for the plan tray. */
+export function describeChoice(
+  action: GameActionView,
+  choice: GameChoice,
+): string {
+  const parts: string[] = [];
+  const target = action.targets.find((entry) => entry.id === choice.targetId);
+  if (target !== undefined) {
+    parts.push(
+      target.detail === undefined
+        ? target.label
+        : `${target.label} · ${target.detail}`,
+    );
+  }
+  for (const input of action.inputs) {
+    const value = choice.values[input.key];
+    if (
+      value === undefined ||
+      value === '' ||
+      (Array.isArray(value) && value.length === 0)
+    ) {
+      continue;
+    }
+    const option = input.options?.find(
+      (entry) => entry.value === String(value),
+    );
+    parts.push(`${input.label}: ${option?.label ?? String(value)}`);
+  }
+  return parts.join(' · ');
+}
+
+/** Writes one value, expanding dotted keys into nested objects. */
+function assignArg(
+  args: Record<string, unknown>,
+  key: string,
+  value: unknown,
+): void {
+  const path = key.split('.');
+  const last = path[path.length - 1];
+  if (last === undefined) return;
+  if (path.length === 1) {
+    args[key] = value;
+    return;
+  }
+  let cursor = args;
+  for (const part of path.slice(0, -1)) {
+    const existing = cursor[part];
+    if (
+      typeof existing !== 'object' ||
+      existing === null ||
+      Array.isArray(existing)
+    ) {
+      cursor[part] = {};
+    }
+    cursor = cursor[part] as Record<string, unknown>;
+  }
+  cursor[last] = value;
+}
+
 export function planGameAction(
   action: GameActionView,
   choice: GameChoice,
 ): GameActionPlan {
-  const raw = choice.values['__raw'];
-  const rawArgs =
-    typeof raw === 'object' && raw !== null && !Array.isArray(raw)
-      ? (raw as Record<string, unknown>)
-      : {};
-  const values = { ...choice.values };
-  delete values['__raw'];
-  const args: Record<string, unknown> = {
-    ...rawArgs,
+  const args: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries({
     ...action.fixedArgs,
-    ...values,
-  };
-  for (const [key, value] of Object.entries(args)) {
-    if (value === '') delete args[key];
+    ...choice.values,
+  })) {
+    if (value === '') continue;
+    assignArg(args, key, value);
   }
   if (action.targetArg !== undefined && choice.targetId !== undefined) {
-    args[action.targetArg] = choice.targetId;
+    assignArg(args, action.targetArg, choice.targetId);
   }
   const calls: BatchCall[] = [{ name: action.toolName, args }];
   return { action, calls, args };
@@ -1814,9 +2698,43 @@ export function suggestedInputValue(input: {
   readonly context: TurnContext | undefined;
   readonly key: string;
 }): number | undefined {
-  if (input.key !== 'seed_units' || input.context === undefined) {
-    return undefined;
+  if (input.context === undefined) return undefined;
+  const family = argFamily(input.key);
+  if (family === 'quantity') {
+    if (input.action.id === 'sell') {
+      const product = String(input.choice.values['product'] ?? '');
+      if (product.length === 0) return undefined;
+      const onHand = input.context.inventory
+        .map(asRecord)
+        .filter(
+          (record) =>
+            pickString(record, ['productId', 'product_id']) === product,
+        )
+        .reduce(
+          (total, record) =>
+            total +
+            (typeof record['quantity'] === 'number' ? record['quantity'] : 0),
+          0,
+        );
+      return onHand > 0 ? Math.round(onHand * 100) / 100 : undefined;
+    }
+    const lotIdValue = Object.entries(input.choice.values).find(
+      ([key]) => argFamily(key) === 'lot',
+    )?.[1];
+    if (typeof lotIdValue !== 'string' || lotIdValue.length === 0) {
+      return undefined;
+    }
+    const lot = input.context.inventory.map(asRecord).find(
+      (record) =>
+        pickString(record, ['lotId', 'lot_id', 'inventoryLotId', 'id']) ===
+        lotIdValue,
+    );
+    const quantity = lot === undefined ? undefined : lot['quantity'];
+    return typeof quantity === 'number' && quantity > 0
+      ? Math.round(quantity * 100) / 100
+      : undefined;
   }
+  if (family !== 'seedunits') return undefined;
   const field = input.context.fields.find((entry) => {
     const record = asRecord(entry);
     return (

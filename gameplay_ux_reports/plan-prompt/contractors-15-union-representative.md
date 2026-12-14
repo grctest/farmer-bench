@@ -129,3 +129,20 @@ Primary flow: labour decision -> inspect crew and payroll -> consult -> wait one
 - The full labour system, retention model and how advice affects decisions are engine-owned (`consultation.ts:1176`); the UX surfaces the numbers that exist.
 - Whether a union relationship should carry standing or bargaining consequences is a core design question; the UI does not invent them.
 - Worker home life and off-duty stories are explicitly out of scope.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-10-people-and-contractors.md`):
+  - consult reply card
+- **Still open** (this report's own Gaps):
+  - `workforce-panel.tsx` and `people-desk.tsx` have no "Representation" section, no `Ask the union rep` button and no standing or standing-neutral note. - still open
+  - `consult_union_rep` (`registry/consultation.ts:324`) is not in the chore catalog, so it appears only as a generic specialist entry (`action-catalog.ts:1250`); the brief is a raw textarea with no role, current wage or condition context. - _likely addressed - verify_ (wave: "consult reply card")
+  - The one-night lag has no visible countdown ("Replies tonight"), no pending chip and no reply card; the advice is a generic record field in `InfoDesk`. - still open
+  - The reply has no trade-off line. The engine returns a suggestion and confidence (`consultation.ts:1176`), but the UI never says "higher wage costs $X/day, may improve retention". - _likely addressed - verify_ (wave: "consult reply card")
+  - No labour plan: wage bands per role, condition toggles with cost, and a before/after payroll estimate do not exist as a surface, even though the payroll board shows hourly rates (`people-desk.tsx:371`). - still open
+  - The payroll gate is invisible until it fails: `pay_payroll` returns `ADVICE_EXPIRED` or `BELOW_ACTION_THRESHOLD` with a reason and consult id (`unionRepLabourBlock`, `consultation.ts:1222`), but nothing warns before the player tries to pay, and `language.ts:32` does not explain the codes. - _likely addressed - verify_ (wave: "consult reply card")
+  - Stale advice expires after 90 days (`consultation.ts:105`); a labour decision can silently inherit an old reply with no "expired" marker. - _likely addressed - verify_ (wave: "consult reply card")
+  - Cancelling refunds the $50 (union rep is in the refundable pair, `consultation.ts:1424`), but the cancel form does not state the refund or the standing outcome. - _likely addressed - verify_ (wave: "consult reply card")
+  - `AIScreen`: no decision line "advice only, no term changed"; the trace lists `consult_union_rep` and `manage_workforce` as tool names. - _likely addressed - verify_ (wave: "consult reply card")
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

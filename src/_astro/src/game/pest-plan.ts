@@ -412,6 +412,183 @@ export function resistanceAdvice(entry: ResistanceHistoryEntry): string {
   return `Low resistance risk on ${entry.target}: keep rotating modes and scout after each treatment.`;
 }
 
+/** One field's persisted same-mode resistance and the spray that set it. */
+export interface ResistanceProgram {
+  readonly fieldId: string;
+  /** Persisted same-mode factor 0..1; the engine's spray gate is not published. */
+  readonly resistance: number;
+  readonly lastSprayMode?: string;
+  readonly lastSprayProductId?: string;
+  readonly lastSprayDay?: number;
+  readonly lastSprayYearIndex?: number;
+}
+
+/**
+ * Persisted field resistance programs from the field observation's
+ * `sprayResistance` block. Only fields that carry a finite factor are
+ * returned; no factor is reconstructed from spray records.
+ */
+export function resistancePrograms(
+  fields: readonly unknown[],
+): ResistanceProgram[] {
+  const programs: ResistanceProgram[] = [];
+  fields.forEach((raw, index) => {
+    const field = asRecord(raw);
+    const idValue = field['fieldId'] ?? field['field_id'] ?? field['id'];
+    const fieldId =
+      typeof idValue === 'string' && idValue.length > 0
+        ? idValue
+        : `field-${index + 1}`;
+    const resistance = asRecord(field['sprayResistance']);
+    const factor = resistance['sameModeResistance'];
+    if (typeof factor !== 'number' || !Number.isFinite(factor)) return;
+    const lastSpray = asRecord(resistance['lastSpray']);
+    const mode = lastSpray['modeOfAction'];
+    const productId = lastSpray['productId'];
+    const day = lastSpray['day'];
+    const yearIndex = lastSpray['yearIndex'];
+    programs.push({
+      fieldId,
+      resistance: factor,
+      ...(typeof mode === 'string' && mode.length > 0
+        ? { lastSprayMode: mode }
+        : {}),
+      ...(typeof productId === 'string' && productId.length > 0
+        ? { lastSprayProductId: productId }
+        : {}),
+      ...(typeof day === 'number' && Number.isFinite(day)
+        ? { lastSprayDay: day }
+        : {}),
+      ...(typeof yearIndex === 'number' && Number.isFinite(yearIndex)
+        ? { lastSprayYearIndex: yearIndex }
+        : {}),
+    });
+  });
+  return programs.sort(
+    (left, right) =>
+      right.resistance - left.resistance ||
+      left.fieldId.localeCompare(right.fieldId),
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Crop protection label catalog                                      */
+/* ------------------------------------------------------------------ */
+
+/** One crop-protection product label exactly as the engine publishes it. */
+export interface ProtectionLabelRow {
+  readonly productId: string;
+  readonly maxRateLPerAcre: number;
+  readonly annualMaxRateLPerAcre?: number;
+  readonly maxWindMs: number;
+  readonly maxWindMph: number;
+  readonly phiDays: number;
+  readonly reiHours: number;
+  readonly rainfastHours: number;
+  readonly bufferM: number;
+  readonly plantBackDays?: number;
+  readonly stageCutoffStage?: string;
+  readonly stageWindow?: readonly string[];
+  readonly restrictedUse?: boolean;
+  readonly bloomRestricted: boolean;
+  readonly crops?: readonly string[];
+  readonly minTemperatureF?: number;
+  readonly maxTemperatureF?: number;
+}
+
+export interface ProtectionLabelCatalog {
+  readonly labels: readonly ProtectionLabelRow[];
+  readonly stageLadder: readonly string[];
+  readonly reiModes: readonly string[];
+  readonly basis?: string;
+}
+
+function finiteNumber(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value)
+    ? value
+    : undefined;
+}
+
+function textList(value: unknown): string[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const out = value.filter(
+    (entry): entry is string => typeof entry === 'string' && entry.length > 0,
+  );
+  return out.length === 0 ? undefined : out;
+}
+
+/**
+ * Reads the engine crop-protection label table from the pest desk view. A row
+ * is kept only when every mandatory label magnitude is a finite number, so a
+ * missing field is never shown as zero.
+ */
+export function protectionLabelCatalog(
+  source: unknown,
+): ProtectionLabelCatalog {
+  const pest = asRecord(source);
+  const labels: ProtectionLabelRow[] = [];
+  for (const raw of Array.isArray(pest['labels']) ? pest['labels'] : []) {
+    const row = asRecord(raw);
+    const productId = row['productId'];
+    if (typeof productId !== 'string' || productId.length === 0) continue;
+    const maxRateLPerAcre = finiteNumber(row['maxRateLPerAcre']);
+    const maxWindMs = finiteNumber(row['maxWindMs']);
+    const maxWindMph = finiteNumber(row['maxWindMph']);
+    const phiDays = finiteNumber(row['phiDays']);
+    const reiHours = finiteNumber(row['reiHours']);
+    const rainfastHours = finiteNumber(row['rainfastHours']);
+    const bufferM = finiteNumber(row['bufferM']);
+    if (
+      maxRateLPerAcre === undefined ||
+      maxWindMs === undefined ||
+      maxWindMph === undefined ||
+      phiDays === undefined ||
+      reiHours === undefined ||
+      rainfastHours === undefined ||
+      bufferM === undefined
+    ) {
+      continue;
+    }
+    const annualMax = finiteNumber(row['annualMaxRateLPerAcre']);
+    const plantBackDays = finiteNumber(row['plantBackDays']);
+    const minTemperatureF = finiteNumber(row['minTemperatureF']);
+    const maxTemperatureF = finiteNumber(row['maxTemperatureF']);
+    const stageWindow = textList(row['stageWindow']);
+    const crops = textList(row['crops']);
+    labels.push({
+      productId,
+      maxRateLPerAcre,
+      ...(annualMax === undefined ? {} : { annualMaxRateLPerAcre: annualMax }),
+      maxWindMs,
+      maxWindMph,
+      phiDays,
+      reiHours,
+      rainfastHours,
+      bufferM,
+      ...(plantBackDays === undefined ? {} : { plantBackDays }),
+      ...(typeof row['stageCutoffStage'] === 'string'
+        ? { stageCutoffStage: row['stageCutoffStage'] }
+        : {}),
+      ...(stageWindow === undefined ? {} : { stageWindow }),
+      ...(typeof row['restrictedUse'] === 'boolean'
+        ? { restrictedUse: row['restrictedUse'] }
+        : {}),
+      bloomRestricted: row['bloomRestricted'] === true,
+      ...(crops === undefined ? {} : { crops }),
+      ...(minTemperatureF === undefined ? {} : { minTemperatureF }),
+      ...(maxTemperatureF === undefined ? {} : { maxTemperatureF }),
+    });
+  }
+  return {
+    labels,
+    stageLadder: textList(pest['stageLadder']) ?? [],
+    reiModes: textList(pest['reiModes']) ?? [],
+    ...(typeof pest['labelBasis'] === 'string'
+      ? { basis: pest['labelBasis'] }
+      : {}),
+  };
+}
+
 export interface BeneficialReleaseCard {
   readonly id: string;
   readonly targets: readonly string[];

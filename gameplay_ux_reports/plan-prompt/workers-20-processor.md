@@ -135,3 +135,21 @@ Legend: yes = the surface does the job today; partial = some raw or adjacent sup
 - Payout pricing, welfare standing effects, spoilage timers, pickup scheduling and clawbacks are engine rules (`reputation.ts:315-380`); the UX presents them.
 - The processor is a reputation key; a named staff identity would require catalog work.
 - No home life is simulated for the processor.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-10-people-and-contractors.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: crew readiness + worker cards, counterparty standing, contractor shelf/peak marker, consult reply card, delegation board.
+- **Still open** (this report's own Gaps):
+  - `src/_astro/src/components/game/processing-batch-wizard.tsx:33-40` picks the first available process action, `:62-72` just prefills and closes into the generic form, and `:82` says the engine settles yield, grade and value later - so the player never sees a payout, pickup day or finished-goods outcome before commitment. - still open
+  - `src/_astro/src/game/processing-plan.ts:143-147` prints "unknown until processed" for expected output and only shows shelf life when the lot record happens to carry a `shelf|expiry` field (`:148-153`); there is no finished-goods estimate or expiry date. - still open
+  - `src/_astro/src/components/game/storage-desk.tsx:363-447` covers grain risk (wet, hot, hold window, sample grade) but has no finished-goods section, expiry countdown or blocked-for-sale state; the flower guidance branch (`lot-quality.ts:798-830`) is the only shelf-life copy. - still open
+  - `src/_elysia/app/src/protocol.ts:950` types postharvest as `unknown`, so `gradedLots` with `shelfLifeDays`, `spoiled` and `enablingTool` (`observe-views.ts:5069-5097`) never reach a component; the Storage desk only reads `desks.storage` (`desk-views.ts:26-32`). - still open
+  - `src/_astro/src/components/game/counterparty-panel.tsx:167-198` shows one standing number and band for any counterparty, `:213-225` warns only about generic due/payment fields, and nothing states what the band changes for processor terms, welfare grade or intake. - still open
+  - `src/_astro/src/game/counterparty-plan.ts:318-323` consumes only identity/standing keys, so processor contract fields such as intake windows or clawback amounts are silently dropped even when the record carries them. - still open
+  - `src/_astro/src/game/action-catalog.ts:574-580` maps the visible "dispose" verb to `collect_waste`, not to `dispose_expired_finished_good` (`value-added-processing.ts:299`), so the only recoverable spoiled-goods verb is hidden in the tool browser. - still open
+  - `src/_astro/src/game/suggestions.ts:195-221` builds a card only for storage heating and holding-window risk; a spoilage or processor-standing alert produces no suggestion and no action. - still open
+  - No receivable tracker exists: `context.records` may hold receivable-shaped records, and `settlement-plan.ts:155-159` is the only place that names them, inside a forced-settlement view. - still open
+  - The processor's standing history is not projected: reputation records expose score/band only (`observe.ts:2425-2429`), with no per-event cause list. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

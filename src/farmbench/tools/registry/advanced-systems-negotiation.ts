@@ -1,6 +1,10 @@
 /** Redaction of hidden negotiation reservation prices before tool responses. */
 
-import { negotiationAgreedPriceCents } from '../../engine/negotiation.ts';
+import {
+  negotiatedSaleBand,
+  negotiationAgreedPriceCents,
+  type PersistedNegotiationSession,
+} from '../../engine/negotiation.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 
 // @lat: [[tool-domains#Negotiation session redaction#Public negotiation sessions]]
@@ -17,6 +21,10 @@ export function publicNegotiationSessions(
           offer.by === 'counterparty' ? Math.max(latest, offer.round) : latest,
         -1,
       );
+      const persisted = session as PersistedNegotiationSession;
+      const markCents = persisted.fairPriceCents;
+      const band =
+        markCents === undefined ? null : negotiatedSaleBand(markCents);
       return {
         id: session.id,
         counterpartyId: session.counterpartyId,
@@ -30,9 +38,10 @@ export function publicNegotiationSessions(
         expiresDay: session.expiresDay,
         maxRounds: session.maxRounds,
         relationshipScore: session.relationshipScore,
-        relationshipFactor: (
-          session as { readonly relationshipFactor?: number }
-        ).relationshipFactor,
+        relationshipFactor: persisted.relationshipFactor,
+        ...(markCents === undefined || band === null
+          ? {}
+          : { markCents, acceptedBand: band }),
         offers: session.offers.filter(
           (offer) =>
             offer.by === 'farmer' || offer.round === latestCounterpartyRound,

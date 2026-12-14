@@ -126,3 +126,19 @@ Primary flow: 1) grain is ready and a truck is idle → 2) the haul card's `Dest
 - Freight rates, drying charges and settlement math are server-side.
 - The canonical destination key that stops bookings splitting across aliases is engine plumbing; the UI only needs one honest row per real receiver.
 - Cancelling a delivery has no engine path today; the UI cannot offer a release it cannot perform.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-12-processing-manure-and-logistics.md`):
+  - typed manure/value-added/postharvest slices
+  - destination board
+- **Still open** (this report's own Gaps):
+  - **No destination board.** The richest receiver data lives in the `get_elevator_matrix` payload (`logistics.ts:904-940`): per-buyer `netRevenueCents`, `transportCostCents`, `queueWaitHours`, `remainingCapacityBu`, `acceptedTodayBu` and `deferredBu`. The frontend renders the tool only as a generic form plus an inbox receipt (`action-catalog.ts:763-768`), so none of it becomes a row the player can compare. - _likely addressed - verify_ (wave: "destination board")
+  - **The feed mill is anonymous.** `CANONICAL_DELIVERY_DEST` and `HAUL_DISTANCE_KM` give it its own 24 km leg and 6,000 bu/day band (`logistics.ts:120-126`, `logistics.ts:198-206`), but the buyer board identifies buyers only by `counterpartyId` with a standing band (`market-depth.tsx:272-282`) and slots show `slot.elevatorId` (`market-depth.tsx:349-354`). - still open
+  - **The estimate ignores the destination.** `haulEstimate` multiplies the lot's own quote by quantity (`haul-plan.ts:41-46`); choosing a different buyer in the matrix does not change the ticket in the wizard. - still open
+  - **Booking identity is muddled.** `deliveryBookings` matches anything whose kind contains `elevator|slot|scheduled|delivery` (`integrity-plan.ts:293-327`), so shared competitor slots can appear as the player's bookings, while the actual delivery lives in `state.scheduled` and is not listed. A slot with no status maps to `unknown`, and the wizard then falls through to the settle action (`haul-settle-wizard.tsx:54-59`). - still open
+  - **No queue story.** `ElevatorView` carries `queueDays`, `bookedUnits`, `capacityUnits` and slots with `availableUnits` (`src/_elysia/app/src/protocol.ts:729-746`), but the wizard shows one aggregate line and the desk shows no truck, no position, no ETA, no reason for the wait. - still open
+  - **The ticket is split across surfaces.** Pre-book estimate (wizard), itemized settlement (action dialog), and ticket-versus-posted reconciliation (`settlement-desk.tsx:518-569`) are three different receipts with different vocabularies. The "posted to cash" badge exists only as the reconciliation badge, not on the ticket. - still open
+  - **No inbox card for a near-full receiver.** Manure and market alerts exist, but no alert fires on receiving capacity; the only market suggestion is a price event (`suggestions.ts:260-274`). - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

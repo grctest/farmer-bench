@@ -137,3 +137,19 @@ Primary flow: map -> Nursery -> Tray -> ready batch -> Plant out -> batch and fi
 - Work-order resource binding and scheduling are engine systems (`createPlantingWorkOrder` via `crop-animal-expansion.ts:912-931`).
 - Crop and plug prices are catalog truth.
 - Batch health is not an engine field today; if it stays absent, the UI shows "not tracked" instead of a gauge.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): flower stand/lot detail; unified sale-gate banner across livestock/milk/flower/grain; herd-work slice; field-card primitive; workspace tabs; ~75 code sentences.
+- **Still open:**
+  - `protocol.ts:1191-1219` `TurnContext` has no nursery slice and `DeskViews` (`protocol.ts:931-962`) has no transplants desk, although the engine observation already carries `transplants` (`observe.ts:2864-2867`, spread at `observe.ts:3962`).
+  - `action-catalog.ts` defines no `raise_transplants`, `plant_transplants` or `get_replant_advice` action, so all three flatten into the specialist group with humanized tool names (`action-catalog.ts:1250-1264`) beside hundreds of registry tools.
+  - Batch ids are not offered as a picker: `entity-options.ts:111` only maps `batchId` to processing batches, so the plant-out form falls back to a free-text field (`action-catalog.ts:1136-1154`).
+  - `field-stand-card.tsx` is mounted only inside the Crop desk (`crop-desk.tsx:33`), not on the field selection card, and its replant action is not batch-aware.
+  - No tray list, no expiry countdown, no growing/ready/expiring/expired chip vocabulary and no discard action for an expired batch.
+  - No establishment-bonus line in the guided preview: `establishmentFactorPct` and `establishmentBonusPct` appear only in the tool result details (`crop-animal-expansion.ts:1026-1028`), which the journal can expand as key/value (`journal-panel.tsx:199-220`).
+  - `suggestions.ts` (`:111-330`) never suggests planting a ready batch or warns of expiry; `tutorial.ts:70-107` has no transplant objective; `hints.ts:3-32` has no transplant hint.
+  - `glossary.ts` defines "Stand" and "Seedbed" but not plug, cell, tray, establishment bonus or transplant.
+  - No two-cycle economics view; the only enterprise margin view is the flower budget in the Finance desk (`finance-desk.tsx:728-761`).
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

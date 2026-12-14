@@ -133,3 +133,18 @@ Primary flow: map -> Pollination seam -> block row -> bloom window -> contract -
 - Fruit grades, prices and orchard care rules are catalog/engine truth.
 - The contract reservation, spray-breach effects and NAV attribution are engine rules (`apiary-gates.ts`); the UI surfaces the settled outcome.
 - If the engine does not produce a grade effect for a breach, the UI says so rather than inventing a penalty.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): herd-work slice; ~75 code sentences.
+- **Still open:**
+  - There is no Apiary desk. `DeskViews.apiary` is `unknown` (`protocol.ts:936`) and `office-dialog.tsx:191-215` has no apiary entry; the only consumer is the Neighbours desk "Apiary channel" (`neighbours-desk.tsx:630-679`), which says "Preview only; accept contracts through the action desk" (`:676-678`) even though no action desk exists.
+  - `manage_bees` is not in `action-catalog.ts`, so contracts, placement, feeding and treatment are specialist rows (`action-catalog.ts:1250-1264`) with raw inputs.
+  - The apiary observation already publishes `healthPct`, `population`, `queenStatus`, `inBloom`, `nectarWindow`, `bloomCalendar`, `forageIndex`, `miteDynamics`, `bloomOverlapDays`, `deliveryBasis` and `settlementRisk` (`observe-views.ts:3738-3852`); almost none is rendered.
+  - No block-credited hive count, no pollination factor per block and no reserved/free hive list. The block card shows bearing, bloom and lots (`perennial-desk.tsx:502-549`) but never which hives serve it.
+  - No grade panel: the fruit lot badge (`perennial-desk.tsx:475-476`) does not show pollination, weather, spray or variety inputs, so a lower grade has no explanation.
+  - The bloom-spray warning is a generic sentence in the pest triage wizard (`pest-triage-wizard.tsx:185-200`); it does not name the hives, the standing hit or the fee effect, and the spray action itself (`action-catalog.ts:106-114`) shows no apiary consequence. - likely addressed - verify
+  - No settlement ticket pairing fruit lines and the single apiary fee; no once-only marker and no NAV attribution for the two enterprises.
+  - `glossary.ts` has no bloom overlap, bearing age, pollination factor or spray breach terms; `suggestions.ts` and `tutorial.ts` have no orchard-bloom objective or hint.
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

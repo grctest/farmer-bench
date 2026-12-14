@@ -137,3 +137,20 @@ Legend: yes = the mode has a working surface for this; partial = raw data or a g
 - Which zones exist only in Realism is engine simulation.
 - If Standard changes when the Realism module is present, that is an engine isolation fix, not a UI toggle.
 - Per-zone stress, health and withdrawal truth stay engine state; the UI only displays what the observation publishes.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-03-observability-operations-spatial.md`.
+- **Delivered since the report** (wave run, per the area plan): notices/domains/capacity/cash-flow/spatial projections, Farm Desk shell, Zone Board with quality, Work Orders desk with coverage receipt, Grid telemetry drawer, Day Clock/sleep dialog, Night desk, spatial evidence card.
+- **Still open:**
+  - `src/_astro/src/components/game/farm-board.tsx:118-330` has no zone layer, so a zone alert cannot point at a place on the map even though `ZoneAlert` carries `zoneId` and `fieldId` (`zone-observability.ts:473-495`).
+  - `src/farmbench/engine/realism/zone-observation.ts:38-60` discards `zoneId`, `fieldId` and the structured `causeChain`, keeping only a joined message - the briefing flattens exactly what the prompt says must survive.
+  - `src/_astro/src/components/game/journal-panel.tsx:346-360` is the only Guided zone surface: ten flat strings, no severity, no day, no tool, no detail.
+  - `src/_astro/src/components/play/evidence-lists.tsx:92-115` guesses a category from the message text instead of reading the zone alert type that the engine already knows.
+  - No component reads `TurnContext.fields[].zones` (`observe.ts:1008-1016`), so even the zone inventory is invisible.
+  - The generic tool form can send `zoneId`, `cursor` and `limit` to `get_zone_detail` (the registry tool declares no hand-written schema, `observability.ts:1226-1240`), but there is no zone picker, no range line, no page controls and no applied-limit echo.
+  - `src/_astro/src/components/game/farm-summary.tsx:39` asserts "Standard · scored" in every Guided header, contradicting the single realism ruleset and any observability lens - a fidelity badge that can lie is worse than none.
+  - No surface shows `get_zone_alerts`'s `total`/`nextCursor` (`observability.ts:1556-1569`), so the 25-row cap on zone alerts is invisible.
+  - The AI cockpit's job view has no per-read accounting of cursor, limit or returned count.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

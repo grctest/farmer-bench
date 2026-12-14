@@ -49,10 +49,13 @@ function Rows({ rows }: { rows: readonly RecapRow[] }) {
 
 export function SeasonRecap({
   recap,
+  title,
   onDismiss,
   onNewSeason,
 }: {
   recap: SeasonRecapData;
+  /** Cosmetic rank earned from milestones. */
+  title?: string;
   onDismiss: () => void;
   onNewSeason: () => void;
 }) {
@@ -82,6 +85,12 @@ export function SeasonRecap({
         <p className="mt-1 text-sm text-muted-foreground">
           Settled cash, engine marks and the decisions that shaped the year.
         </p>
+        {title === undefined ? null : (
+          <p className="mt-2 inline-flex items-center gap-1 rounded-full border border-primary/40 bg-primary/5 px-3 py-1 text-sm">
+            <span aria-hidden="true">★</span> You finish the season as{' '}
+            <span className="font-semibold">{title}</span>
+          </p>
+        )}
 
         <section aria-labelledby="season-recap-summary" className="mt-4">
           <h3 id="season-recap-summary" className={SECTION_HEADING}>

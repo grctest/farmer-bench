@@ -131,3 +131,19 @@ Legend: yes = the mode exposes the task end to end; partial = something exists b
 - Construct work-order binding and attachment effects are engine mechanics (`machinery-configure.ts:37-45`).
 - Auction settlement and lien rules are core.
 - The loader's zero-day lead and used condition are catalog facts (`equipment.json:412-440`).
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-08-equipment-fleet.md`):
+  - loader bay
+- **Still open** (this report's own Gaps):
+  - There is no Structures card with a Repair suggestion. Structure condition and risk badges live inside Storage (`storage-desk.tsx:319-361`), while the repair capability is a separate tool (`infrastructure.ts:274-343`) that no screen presents as a suggestion. - still open
+  - Attachment state is data, not interaction: `attachmentId` is projected (`protocol.ts:1034`), attachment records are listed (`equipment-desk.tsx:1076-1143`), and `configure_machine` can switch them (`machinery-configure.ts:37-45`), but there is no attachment chip with a 0.5 h switch cost and no "Switch to forks" refusal. - still open
+  - No construct job preview: hours, fuel, wear, materials and expected condition gain are not shown before a work order is started; `start_work_order` is a generic form. - still open
+  - No structure repair dialog: the damage breakdown, storm-damage cap, materials, labour, loader hours and resulting condition/resale have no surface, even though `repair_infrastructure_asset` returns a condition and cost (`infrastructure.ts:274-343`). - _likely addressed - verify_ (wave: "loader bay")
+  - Spoilage is shown as scattered risk badges (`storage-desk.tsx:349-357`; `equipment-desk.tsx:1508-1516`) and never as the plain sentence "each failed structure adds 0.25 spoilage, up to 2x" that the engine implements (`infrastructure-assets.ts:1192-1227`). - still open
+  - Loader repair and structure repair read as the same kind of action because both appear as generic tool buttons; the prompt's "Repair loader" vs "Repair structure" distinction is not in the copy or icons. - _likely addressed - verify_ (wave: "loader bay")
+  - Grounded-site handling exists only for fields (`machine-dossier.ts:1171-1183`), not for structure sites. - still open
+  - A loader breakdown has no waiting-structure view: no list of jobs blocked, no contractor fallback line, no repair/parts status beyond the generic dossier. - _likely addressed - verify_ (wave: "loader bay")
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

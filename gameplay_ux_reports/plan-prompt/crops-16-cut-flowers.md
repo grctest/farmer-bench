@@ -126,3 +126,19 @@ Legend: yes = the surface supports the requirement end to end; partial = some pr
 - A hard cooling gate immediately after cutting is a core guarantee; without it the UI can warn but cannot enforce.
 - A bunch unit with florist grades, a bunch-denominated cooler and nightly decay must exist server-side (`flower-contract.ts`, `flower-enterprise.ts`).
 - Per-cut Celsius GDD and the flowering maturity gate must be exposed, or the bloom meter is decoration.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-06-crops-pests-and-perennials.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: field risk chips, crop-protection drawer, handling profile, planting preview, perennial hub fixes, weed screen, rotation timeline.
+- **Still open** (this report's own Gaps):
+  - The bloom cycle is invisible: `flowerCutting` is published, the catalog windows are validated (`crops.ts:180-210`), and yet no field card shows "Cut 1 of 4", bloom %, or days to the next cut. - still open
+  - No cooler card anywhere. The cooler is a structure record plus warning strings; `lot-quality.ts:798-825` already knows the 2-5 °C band and 90-95% humidity, but only renders generic lot guidance. - still open
+  - The mandatory "Cool now" step is not in the Guided flow: `hold_flowers` is a specialist `manage_storage` action, and the cooler gate (`COOLING_REQUIRED`, `COOLER_FULL`) is an alert, not a guided consequence. - still open
+  - Grades are letters without a ladder: the student never sees "A = premium, B = good, C = seconds, cull = compost" or the stem-length/defect reasons that produced the grade. - still open
+  - The demand cap is two numbers (`settled · cap`) with no explanation of headroom or what happens to unsold supply (the fallback culls it). - still open
+  - Warm-cooler loss is never attributed: vase-life decay and expiry notices exist, but the card that says "your cooler was 9 °C for three nights, that cost two grades" does not. - still open
+  - `flowerEnterprise` in the protocol drops `labourCents`, `coolerCents`, `packingCents`, `cullLossCents` and `enablingTools`, so the Finance panel cannot explain its own margin (`observation.ts:715-745` vs `flower-enterprise.ts:920-947`). - still open
+  - The action catalog has no Cut, Grade, Cool or Cull verbs; the only flower-aware entry is the florist settlement. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

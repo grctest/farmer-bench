@@ -136,3 +136,22 @@ Legend: `yes` = shipped and legible in that mode; `partial` = data or a control 
 - NAV basis versus resale is a scoring detail.
 - Frost exposure for tender crops comes from the weather and water-rights systems.
 - Whether the provisional haircut is a fixed 50% or a sourced tolerance is engine configuration (`perennial-blocks.ts:216-232`).
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-06-crops-pests-and-perennials.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: field risk chips, crop-protection drawer, handling profile, planting preview, perennial hub fixes, weed screen, rotation timeline.
+- **Still open** (this report's own Gaps):
+  - **The provisional badge is dropped at the last step.** The engine persists the flag and the haircut on the lot (`perennial-blocks.ts:1080-1083`), and the desk's `FruitLot` type has no provisional field (`perennial-plan.ts:33-40`). A student sees a bare dollar value and cannot tell it is a benchmark. - still open
+  - **The harvest has no card.** Harvest is a quick action (`perennial-desk.tsx:553-573`) opening a schema form; there is no expected pounds, grade mix, lot id or estimated value before the commit. - still open
+  - **The sale has no verb in the lot panel.** Lots list grade, quantity and value (`perennial-desk.tsx:466-500`) but not `sell_perennial_fruit`; the player must find the tool elsewhere. - still open
+  - **The block record loses its field id.** The nested block is named from `cropId` (`records.ts:99-122`), so two strawberry plantings collapse into one `perennialBlock:strawberry` record. - still open
+  - **The band is inconsistent.** The prompt teaches 90-150%, the engine rejects above 100 (`perennial-blocks.ts:580-582`), and the target is 75 (`:193`). - still open
+  - **Chill and NAV are missing from the projection.** `observe.ts:1072-1093` has no chill accrual and no NAV/resale, so the desk prints no chill line and no value line. - still open
+  - **The "in-year" promise is not stated anywhere.** `bearsWithinHorizon` is projected (`observe.ts:1086-1088`) and the desk never reads it; no surface says this block can actually pay this run. - still open
+  - **Prune and thin read as ceremony.** With harvest possible in the same year, nothing explains why the care steps matter before picking. - still open
+  - **No suggestion, no tutorial step, no hint.** The tutorial chain has no orchard objective (`tutorial.ts:74-107`) and `hints.ts` has no strawberry hint (`hints.ts:3-35`). - still open
+  - **The refusal path is opaque.** `sample` grade fruit is refused at sale and must be disposed at a cost (`perennial-blocks.ts:296-338`); no UI copy explains it. - still open
+  - **The estimate chip has no explanation surface.** A provisional price with no tooltip contradicts the prompt's "never a bare number". - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

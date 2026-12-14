@@ -367,6 +367,8 @@ describe('FB-07 - observation names the outlet and donation state', () => {
     expect(neighbour?.name).toContain('Food Bank');
     expect(neighbour?.kind).toBe('food_bank');
     expect(neighbour?.donations).toBe(1);
+    expect(neighbour?.donationHistory).toHaveLength(1);
+    expect(neighbour?.donationHistory?.[0]?.standingGain).toBeGreaterThan(0);
     expect(observed.externalities?.community?.donationCount).toBe(1);
   });
 

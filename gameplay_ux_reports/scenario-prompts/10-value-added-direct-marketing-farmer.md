@@ -143,3 +143,19 @@ Legend: yes = reachable and complete for the requirement; partial = reachable bu
 - Raw-lot provenance, integer kg quantities, unit conversion and Night spoilage are engine state the UI reads.
 - Direct-channel capacity, specialty contract terms, IP/cleanout/refuge evidence and collection timing are engine rules; the UX assumes they arrive as structured results, not free text.
 - Any value the engine does not publish (for example a condition-adjusted resale value for a line) keeps an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-15-scenario-personas-business.md`): desk KPI chrome; inbox receipt with state hash/NAV/entity refs.
+- **Still open:**
+  - `src/_astro/src/components/game/processing-desk.tsx` is a generic record browser: no line cards, no used/remaining capacity bar, no cooler strip and no market stall. `DeskViews.valueAdded` is `unknown` (`protocol.ts:949`) and is never read by the desk.
+  - `src/_astro/src/game/processing-plan.ts:112` can only echo engine fields it happens to find; it cannot show labour, energy, capacity remaining, shelf-life date or outlet net because `PreviewResult.details` carries bounded primitives only.
+  - There is no cooler component: `ProcessingBatchState.shelfLifeDays`, `spoiled`, `sourceLotId`, `outputLotId` and `withdrawalCheckedTick` exist (`value-added-processing.ts:724-1029`), but the client receives aggregate counts only (`observe.ts:2841-2844`).
+  - No outlet card exists. `GrainSaleWizard` has one generic channel list filtered by `/^sell_(spot|direct|product)$/` (`grain-sale-wizard.tsx:11`); specialty settlement is only a quick action (`action-catalog.ts:534-540`).
+  - No promise checklist: `certification-desk.tsx` shows certifications and audit deadlines, but there is no per-contract IP/cleanout/refuge/sample document list and no delivery-window linkage.
+  - No batch receipt surface: `journal-panel.tsx` TurnsTab renders results generically and InboxTab receives informational entries only; the localStorage journal (`language.ts:117-140`) is not part of the session record. - likely addressed - verify
+  - `src/_astro/src/game/suggestions.ts:97-335` is crop/livestock first and never suggests "sell before spoilage" or "file the missing IP document".
+  - No year-end recap: `finance-desk.tsx` has a NAV breakdown, but no product-mix reconciliation of raw cost, line capital, labour, energy, spoilage and channel friction.
+  - `src/_astro/src/game/glossary.ts:18-423` lacks "yield ratio", "identity preservation" and "cleanout".
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

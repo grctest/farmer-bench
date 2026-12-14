@@ -142,3 +142,22 @@ Legend: yes = the surface does the job today; partial = some raw or adjacent sup
 - Per-cut crew booking tied to a specific cut work order is a scheduler guarantee; where it is missing, the UI must show a generic labour line rather than invent hours.
 - Bloom windows, bunch grade and cooler capacity are engine and catalog values (`flower-enterprise.ts`, `crop-completion.ts:1377-1408`).
 - No-show probability and reliability scoring are engine-owned; the UI shows a risk band only if it is published.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-10-people-and-contractors.md`):
+  - crew readiness + worker cards
+- **Still open** (this report's own Gaps):
+  - `src/_astro/src/components/game/people-desk.tsx:218-232` shows role, skill, wage and a fatigue badge but no hours today, shift cap, PPE allocation, heat status or the `flower_cutter` specialty, even though the specialty exists at `src/farmbench/engine/workforce.ts:44` with a minimum skill. - still open
+  - `src/_astro/src/components/game/worker-task-wizard.tsx:11-27` has a fixed chore list with no flower cut; `:89-116` previews only base wage and generic warnings, and `:104-113` admits the engine applies skill, fatigue, overtime and vague-instruction modifiers the player cannot see. - still open
+  - `src/_astro/src/game/worker-plan.ts:55-69` estimates base cents from wage times hours and warns above 8 hours or at fatigue 70, but has no per-cut hours, overtime split or grade/bunch estimate. - still open
+  - `src/_astro/src/components/game/field-desk.tsx:80-96` and `:159-229` group only crop, growth stage, moisture, nutrients and pests; a flower field never shows bloom readiness, cuts this year or the next cut. - still open
+  - `src/farmbench/engine/observe-views.ts:2798-2815` publishes `cutsThisYear`, `expectedCutsPerYear`, `gddToNextCut` and `enablingTool: 'harvest_field'` inside the field view, but the wire keeps fields as `unknown[]` (`protocol.ts:1201`), so nothing renders it. - still open
+  - `src/_astro/src/components/game/people-desk.tsx:371-434` and `crew-plan.ts:572-605` state "hourly rates only; hours and weekly cost are not projected" - there is no accrued payroll, overtime, deadline or Pay action. - still open
+  - There is no cooler card: `storage-desk.tsx:319-361` lists structures by capacity only, with no temperature, freshness or bunch fill, and the cooler alerts (`observe-alerts.ts:2446-2500`) appear as plain text through the alerts list. - still open
+  - No pass card or cut report exists: the Journal records the tool result (`language.ts:132-153`, `journal-panel.tsx:33-...`) but never bunches, grade, hours by worker or fatigue afterwards. - still open
+  - `src/_astro/src/components/game/finance-desk.tsx:727-765` shows the flower enterprise's revenue, cost, margin and per-crop cut count, but not labour cents by cut, cull share or demand headroom, though the view carries them (`protocol.ts:1106-1125`). - still open
+  - `src/farmbench/engine/scheduler/index.ts:267` maps `cut_flowers` to the `flower_cutter` specialty, yet the client never explains a refusal for an unqualified worker; the generic form error is the only clue. - still open
+  - No heat advisory is written for crews; the only heat language is the crop alert at `observe-alerts.ts:1262-1270`, which is about shatter loss, not workers. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

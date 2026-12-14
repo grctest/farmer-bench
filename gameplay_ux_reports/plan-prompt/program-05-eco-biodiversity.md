@@ -130,3 +130,21 @@ Legend: yes = the mode has a working, feature-specific path; partial = reachable
 - Credit rates, imagery freshness rules, evidence resolution, uncertainty, clawback percentages, NAV valuation and multi-year accounting are engine-owned.
 - Remote-sensing evidence generation and the habitat interpretation of intercropping/refuge practices belong to the crop and imagery systems; the UI reports what they provide.
 - Certification overlap rules are shared with the certification system; the UI explains the outcome but does not invent the rule.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-11-finance-programs-land-and-competitors.md`):
+  - certification/program matching
+- **Still open** (this report's own Gaps):
+  - The habitat strip has no spatial representation: the map component accepts only fields, herds and buildings (`farm-board.tsx:118-129`), even though refuge and strip acres exist in field state. - still open
+  - Imagery freshness is invisible: `get_imagery_status` publishes `fresh`, `daysToExpiry` and advice (`imagery.ts:75-107`) but no desk or card consumes them, and `IMAGERY_EXPIRY_WARNING_DAYS` is 2 days (`imagery.ts:84`), so a stale order is discovered at verify time. - still open
+  - The advisory path is silent: verifying without imagery still issues credits with `measurementAdvisory` and +5% uncertainty (`ecosystem-markets.ts:463-488`), but the UI never says "this used a default instead of filed imagery". - still open
+  - The pollinator-friendly certification and the habitat program are never compared; the certification engine requires habitat work (`certifications.ts:430-453`) while the ecosystem engine knows nothing about certifications, so the collision the prompt calls out cannot even be explained. - _likely addressed - verify_ (wave: "certification/program matching")
+  - `habitat-acre-year` and the `$22` per unit price (`programs.json:52`, `:51`) appear in no frontend file; `EngineSlice` prints only fact keys and row counts (`market-depth.tsx:614-638`). - still open
+  - Biodiversity records project as kind `record` (`records.ts:218-222`) and are excluded from `ProgramsDesk` by `PROGRAM_KIND` (`programs-desk.tsx:29-32`). - still open
+  - No five-year timeline exists as a text list, and the clawback preview before `cancel_ecosystem_enrollment` is absent (`tools/registry/programs.ts:1691-1812`). - still open
+  - The glossary has no habitat, imagery, remote sensing or permanence entry (`glossary.ts` has only cover-crop and easement at `:64-68` and `:366-370`). - still open
+  - `hints.ts` has no imagery or habitat hint (`hints.ts:3-32`), and `suggestions.ts` never proposes refreshing imagery or verifying a strip (`suggestions.ts:97-341`). - still open
+  - Renewal and expiry are only a deadline row; there is no "contract expired, renew" state in the UI. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

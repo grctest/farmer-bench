@@ -135,3 +135,19 @@ Legend: yes = the surface supports the requirement today; partial = a piece exis
 - Coinsurance and payout maths are engine authority (`non-crop-insurance.ts:35-95`); the UI never computes the indemnity.
 - Ledger posting is settlement; the UI shows the posted line and never posts.
 - If the engine does not publish the expected indemnity, the preview shows "Estimate unavailable" rather than a number.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-16-testing-probes.md`.
+- **Delivered since the report:** proof receipt; envelope witness; call-id replay/conflict ledger; integrity "Try it" drawer with findings; provenance seal; honesty formatters. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - `insurance-claim-wizard.tsx:48-55` builds its plan from the chosen policy, acres and cause; `57-71` prefills only policy, acres and note. There is no event picker, no claim key and no "already exists" check.
+  - `insurance-plan.ts:138-152` picks one indemnity-ish field from the policy; `208-221` prints it with "estimate" but never a gross/coinsurance/net breakdown.
+  - `finance-desk.tsx:1397-1419` shows coverage, premium, deductible, expiry, days left, claim status, APH, indemnity and appeal days. It does not list events on record or claims already filed; `finance-plan.ts:480-510,530-560` reads only scalar record fields.
+  - `records.ts:178-232` walks the state and skips `notices`, `ledger`, `events`, `scheduled` and `evidence` (`records.ts:12-24`), so a denial notice or a posting is invisible in the desks. Fields are also capped at 14 keys (`records.ts:136-160`).
+  - No claim receipt groups a posting per event: `action-dialog.tsx:263-290` renders a generic settlement ticket per preview result only.
+  - No appeal card: `finance-desk.tsx:505-520` opens the claim wizard only; the appeal action exists solely in the Manual tool browser.
+  - No duplicate or second-posting flag anywhere, so the prompt's finding cannot be recorded.
+  - The notice window is not a first-class card: `insurance-plan.ts:187-195` fires only when a policy field already carries a due/deadline value within 14 days.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

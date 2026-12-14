@@ -131,3 +131,20 @@ Legend: yes = fully served; partial = some published data or a generic surface e
 - Notice deduplication is engine-owned (`invariants-notice-dedup.ts`); the notice card shows its result rather than computing a new id.
 - Persisted retired-id history and per-tick check results need store support the dashboard does not have today.
 - If the engine does not expose a collection, the registry shows "not available" instead of an empty row that looks unique.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-04-information-integrity-interaction-validity.md`.
+- **Delivered since the report** (wave run, per the area plan): evidence drawer, release panel + `GET /release`, integrity and run-verify tabs (Boundaries/Records/Money), info workbench, scheduler fairness.
+- **Still open:**
+  - The duplicate card is a pass/fail line over a page of records, not a registry: it has no collection identity, no counts and no high-water id (`integrity-desk.tsx:316-334`).
+  - `collectEntityRecords` keeps only the first record per `${kind}:${id}` (`records.ts:201-204`) and caps at 800 records (`records.ts:12`), so a same-collection duplicate is collapsed before `dedupeWarnings` can see it (`integrity-plan.ts:330-344`).
+  - No retired ids are observable: the record walk sees live objects only (`records.ts:178-227`), and a sold herd simply leaves `state.livestock`.
+  - No pivot concept: a purchase mints `createId('herd', nextSequenceNumber('herd', state.livestock))` (`registry-livestock-sales.ts:2235`) with no paired UI event, and no sale receipt records the retired id.
+  - The notice id is never displayed. Notice dedup is engine-owned (`invariants-notice-dedup.ts:22-58`), but the inbox entry view has no notice-id field (`protocol.ts:1179-1189`).
+  - The work-order high-water mark is persisted and invariant-checked (`state/types.ts:407-408`, `invariants.ts:1311-1313`), yet no dashboard surface shows a sequence or a minted id.
+  - There is no per-tick verdict, so the "not checked" state the prompt insists on has nowhere to live.
+  - There is no export and no collision drawer.
+  - Trust trap: a green-looking "No duplicate ids" line can be read as proof of uniqueness when it only covers the loaded record page.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

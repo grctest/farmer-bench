@@ -69,7 +69,7 @@ describe('job request protocol', () => {
 });
 
 describe('turn submission protocol', () => {
-  test('rejects more than twelve calls', () => {
+  test('accepts a large batch', () => {
     expect(
       Value.Check(TurnSubmissionSchema, {
         turnId: 'turn-1',
@@ -78,7 +78,7 @@ describe('turn submission protocol', () => {
           args: {},
         })),
       }),
-    ).toBe(false);
+    ).toBe(true);
   });
 
   test('accepts a valid batch', () => {

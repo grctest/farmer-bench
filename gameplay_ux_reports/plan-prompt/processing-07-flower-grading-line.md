@@ -136,3 +136,23 @@ Legend: yes = the mode exposes the task end to end; partial = something exists b
 - Engine and catalog work for the flower grading line, florist grades and bouquet output where absent.
 - Stem-quality derivation, grade rules, decay rates and the price table.
 - Labour/energy/packaging cost model, NAV/resale, and the florist buyer outlet.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-12-processing-manure-and-logistics.md`):
+  - typed manure/value-added/postharvest slices
+  - line cards + aging ladder
+  - batch wizard
+  - florist bench
+- **Still open** (this report's own Gaps):
+  - The florist ladder is real (`FLOWER_GRADES` `flower-contract.ts:33-43`; thresholds A/B/C at 88/72/50 `flower-quality.ts:78-81`) but no screen shows the ladder, the threshold, or why a bunch landed where it did. The quality snapshot already carries `stemLengthCm`, `bloomCount`, `damagePct`, `turgorPct` (`flower-quality.ts:85-134`) from which a reason line can be built. - _likely addressed - verify_ (wave: "florist bench")
+  - The bench has no identity: the flower grading line is one of five postharvest profiles (`postharvest.ts:90-105`) surfaced through the same regex desk as cheese and canning (`processing-desk.tsx:13-17`). - still open
+  - The cooler is invisible as a control. The engine models cold-chain degradation (`flower-quality.ts:136-210`) and the no-cooler defaults (`145-146`), but the player cannot set or read a cooler state. - still open
+  - The bouquet bench is unreachable as a choice: the wizard picks the first matching process action (`processing-batch-wizard.tsx:33-35`) and never selects `bouquet`, `wreath` or `dried_flowers`. - still open
+  - No margin preview: input grades, wrapper cost and output value are never combined before commit (`processing-plan.ts:112-154`), so "is a bouquet worth more than loose A-grade bunches?" cannot be answered. - still open
+  - The shelf-life strip is absent even though vase life is persisted and decays nightly (`flower-quality.ts:16-30,153-210`); the only notice is a two-day expiry warning. - still open
+  - Cost per batch is invisible until the ledger posts labour, energy and packaging (`value-added-processing.ts:910-935`). - _likely addressed - verify_ (wave: "line cards + aging ladder")
+  - The flower enterprise view is finance-only (`finance-desk.tsx:728-770`); it is not linked from a lot, the line or a bouquet sale, so the weekly grade-mix review has no path. - still open
+  - Cull refusals at the florist outlet are engine-enforced (`markets-specialty.ts:1086-1130`) but the UI never explains the buyer's acceptance rules. - _likely addressed - verify_ (wave: "florist bench")
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

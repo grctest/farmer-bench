@@ -128,3 +128,19 @@ Legend: yes = the mode exposes the task end to end; partial = something exists b
 - Mode families and product labels are catalog data (`sprayer-hygiene.ts:17-27`).
 - Tool economics and stage legality are engine rules (`application-constraints.ts:897-966, 1683-1737`).
 - The cross-season projection is engine advice (`pests.ts:1187-1223`).
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-06-crops-pests-and-perennials.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: field risk chips, crop-protection drawer, handling profile, planting preview, perennial hub fixes, weed screen, rotation timeline.
+- **Still open** (this report's own Gaps):
+  - **The card shows a proxy, not the engine's resistance.** `resistanceHistory` bands come from distinct-mode counts and repeats (`pest-plan.ts:383-388`), while the spray gate uses `fieldMoaResistance` (`field-work-resistance.ts:31-34`; `agronomy.ts:620-730`). The panel can read `low` while the gate is near its limit. - still open
+  - **The persisted per-field resistance is projected but unused.** `sprayResistance` carries `sameModeResistance` and the last spray (`observe.ts:886-901`), and nothing in `src/_astro` reads it. - still open
+  - **No lock is visible before it fires.** There is no `locked` band, no banner and no disabled spray action; the player learns the limit only from the refusal (`field-work-resistance.ts:259-271`). - still open
+  - **Warnings live in the wrong place.** The triage wizard warns, but the player usually books from the spray action or the pest desk quick actions (`pest-desk.tsx:731-754`), where no warning appears. - still open
+  - **Under-dosing is invisible.** The rate field has no label maximum or warning; the penalty exists only in the engine (`application-constraints.ts:1094-1119`; `resistanceFactorAfterSpray` at `:1805-1826`). - still open
+  - **Tank mix is expert-only.** Optional spray inputs are collapsed (`action-dialog.tsx:189-198`) and `tankMixIds` is not in the catalog action's extras (`action-catalog.ts:106-114`), so the conflict chip has no place to appear. - still open
+  - **No projection.** The multi-season trajectory is engine-only (`pests.ts:1187-1223`), with no advisory panel. - still open
+  - **No glossary anchor.** `resistance`, `mode of action` and `under-dose` are absent from `glossary.ts`. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

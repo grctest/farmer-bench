@@ -150,7 +150,6 @@ export interface FreshnessState {
   readonly stale: boolean;
   readonly label: string;
 }
-
 /** Phase stamp for the served context; stale when the session moved past it. */
 export function freshnessState(context: TurnContext): FreshnessState {
   const builtAt = context.builtAt;
@@ -248,6 +247,181 @@ function cashClass(state: CashRow['state']): string {
       : '';
 }
 
+/** One domain group on the Opportunity Board, in engine rank order. */
+export interface OpportunityGroup {
+  readonly domain: string;
+  readonly cards: NonNullable<TurnContext['opportunities']>;
+}
+
+export interface OpportunityBoardState {
+  readonly cards: NonNullable<TurnContext['opportunities']>;
+  readonly groups: readonly OpportunityGroup[];
+  readonly candidates?: number;
+  readonly catalog?: number;
+  /** True when the slice claims more cards than the engine counts available. */
+  readonly mismatch: boolean;
+}
+
+/**
+ * Groups the opportunity slice by the domain of the tool that pursues each
+ * card. Domain is the tool registry's own label, read from the published tool
+ * list; a card whose tool is not in the list falls into `other`. Groups keep
+ * the engine's rank order - the first card of a group fixes its position.
+ */
+export function opportunityGroups(
+  cards: NonNullable<TurnContext['opportunities']>,
+  tools: readonly { readonly name: string; readonly domain: string }[],
+): OpportunityGroup[] {
+  const domainByTool = new Map(tools.map((tool) => [tool.name, tool.domain]));
+  const groups = new Map<string, OpportunityGroup['cards'][number][]>();
+  for (const card of cards) {
+    const domain = domainByTool.get(card.tool) ?? 'other';
+    const bucket = groups.get(domain);
+    if (bucket === undefined) {
+      groups.set(domain, [card]);
+    } else {
+      bucket.push(card);
+    }
+  }
+  return [...groups].map(([domain, grouped]) => ({
+    domain,
+    cards: grouped,
+  }));
+}
+
+/**
+ * The opportunity slice plus the engine totals it was cut from. The count is
+ * the engine's own available-lever count; nothing is re-ranked here.
+ */
+export function opportunityBoardState(
+  context: TurnContext,
+): OpportunityBoardState {
+  const cards = context.opportunities ?? [];
+  const candidates = context.opportunityCandidates;
+  const catalog = context.opportunityCatalog;
+  return {
+    cards,
+    groups: opportunityGroups(cards, context.tools ?? []),
+    ...(candidates === undefined ? {} : { candidates }),
+    ...(catalog === undefined ? {} : { catalog }),
+    mismatch: candidates !== undefined && cards.length > candidates,
+  };
+}
+
+/**
+ * Opportunity Board: the engine's bounded, relevance-ordered lever slice with
+ * a reconciled footer. A card names its prerequisite and the tool that
+ * pursues it; value, effort, distance and expiry are not published, so they
+ * are stated as missing rather than estimated.
+ */
+export function OpportunityBoard({
+  context,
+  actions,
+  onOpenTool,
+}: Pick<DeskProps, 'context' | 'actions'> & {
+  onOpenTool?: (tool: string) => void;
+}) {
+  const board = opportunityBoardState(context);
+  if (board.cards.length === 0 && board.candidates === undefined) return null;
+  const availableTools = new Set(
+    actions.filter((action) => action.available).map((action) => action.toolName),
+  );
+  return (
+    <Card>
+      <CardContent className="space-y-2">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h3 className="font-medium">Opportunity board</h3>
+          <p className="text-xs text-muted-foreground">
+            Ranked by the engine's own relevance order
+          </p>
+        </div>
+        {board.cards.length === 0 ? (
+          <p className="text-xs text-muted-foreground">
+            No lever is available right now. A domain that activates later in
+            the season brings new offers; which domain is quiet is not
+            published.
+          </p>
+        ) : (
+          <div className="space-y-2">
+            {board.groups.map((group) => (
+              <section key={group.domain} aria-label={group.domain}>
+                <h4 className="mb-1 flex items-baseline gap-1.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                  {group.domain}
+                  <Badge variant="secondary" className="tabular-nums">
+                    {group.cards.length}
+                  </Badge>
+                </h4>
+                <ul className="space-y-1">
+                  {group.cards.map((card) => {
+                    const tool = card.enablingTool ?? card.tool;
+                    return (
+                      <li
+                        key={card.id}
+                        className="space-y-0.5 rounded border px-2 py-1 text-xs"
+                      >
+                        <div className="flex flex-wrap items-baseline gap-1.5">
+                          <Badge variant="outline" className="tabular-nums">
+                            #{card.rank}
+                          </Badge>
+                          <span className="font-medium">{card.label}</span>
+                          {card.available ? null : (
+                            <Badge variant="secondary">not available now</Badge>
+                          )}
+                          <span className="ml-auto font-mono text-[10px] text-muted-foreground">
+                            {tool}
+                          </span>
+                        </div>
+                        <p className="text-muted-foreground">{card.requires}</p>
+                        <details className="text-[11px] text-muted-foreground">
+                          <summary className="cursor-pointer">
+                            Why this card?
+                          </summary>
+                          <p>
+                            Trigger: {card.requires}. Pursue it with {tool}.
+                            Value, effort, distance and expiry are not reported
+                            by the observation, so no estimate is invented here.
+                          </p>
+                        </details>
+                        {onOpenTool !== undefined &&
+                        availableTools.has(tool) ? (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-6 px-2 text-[11px]"
+                            onClick={() => onOpenTool(tool)}
+                          >
+                            Pursue · {tool}
+                          </Button>
+                        ) : null}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
+            ))}
+          </div>
+        )}
+        <p className="text-[11px] text-muted-foreground">
+          {board.mismatch
+            ? 'The board shows more cards than the engine counts as available - report this. '
+            : ''}
+          Showing {board.cards.length} of{' '}
+          {board.candidates === undefined ? 'not reported' : board.candidates}{' '}
+          available lever(s) in {board.groups.length} domain group(s)
+          {board.catalog === undefined
+            ? ''
+            : ` from ${board.catalog} catalogued`}{' '}
+          · open get_profit_levers for the full candidate report.
+        </p>
+        <p className="text-[11px] text-muted-foreground">
+          Expiry and per-card values are not published - a lever carries its
+          tool, domain and prerequisite only.
+        </p>
+      </CardContent>
+    </Card>
+  );
+}
+
 /**
  * Farm Desk: freshness stamp, domain strip, "Needs you" queue and cash strip.
  * It reads the observation only and offers a verb when the engine names one.
@@ -274,8 +448,7 @@ export function FarmDesk({
         <div>
           <CardTitle>Farm desk</CardTitle>
           <p className="text-xs text-muted-foreground">
-            Day {context.session.day} · {context.session.phase} ·{' '}
-            {context.roundBudget.left} actions left
+            What needs you, what is moving, what it costs.
           </p>
         </div>
         <span
@@ -370,6 +543,12 @@ export function FarmDesk({
             </ul>
           )}
         </div>
+
+        <OpportunityBoard
+          context={context}
+          actions={actions}
+          {...(onOpenTool === undefined ? {} : { onOpenTool })}
+        />
 
         <div>
           <h3 className="mb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">

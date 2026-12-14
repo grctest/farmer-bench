@@ -132,3 +132,21 @@ Primary flow: wet harvest -> Moisture card (value, bands, risk) -> Dry-or-sell c
 - Whether the published moisture-discount helper reaches a sale; if it has no live caller, the UI must not show it as an applied discount.
 - Elevator shrink and drying fee calculation in settlement.
 - Whether drying actually regrades the lot in the engine, and the mould-risk model behind any days-to-risk estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: in-progress.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`.
+- **Delivered since the report:** market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - No Moisture card: moisture is a table cell and a gauge inside a collapsed inspection panel (`market-depth.tsx:169-197,217-250`), not a card with a status sentence and bands.
+  - The storage band is a per-crop heuristic in the client (`lot-quality.ts:648-658`) while the elevator band is a catalog value that never reaches the UI; a student cannot see that "safe in the bin" and "accepted at the elevator" are different lines.
+  - Shrink is never taught: the only worked explanation is a one-line glossary entry (`glossary.ts:112-118`); `haulEstimate` prints quantity and net quote but no wet/dry split (`game/haul-plan.ts:35-74`).
+  - There is no harvest banner: harvest readiness is a text list inside the Crop desk (`crop-desk.tsx:771` from `crop-plan.ts:292-350`) that mentions moisture only as a sentence, not a live moisture read with a drying decision.
+  - There is no dry-or-sell comparison; the market desk's "Store or sell?" card reads futures carry and says "Implied from engine quotes, not a promise" (`market-desk.tsx:405-424`), which is the wrong decision for a wet lot.
+  - Dryer batches are not projected. The Equipment desk says so in copy: "Batch queue is not persisted yet, so only the asset is shown." (`equipment-desk.tsx:1484-1486`).
+  - Bin risk is a flag, not a clock: `wetHoldingHours / limit` is shown (`lot-quality.ts:157-171`) but there is no days-to-risk estimate and no paired `dry now` / `sell now` actions.
+  - Two moisture discounts can disagree: the lot quote is computed with the default 15.5% gate (`observe-views.ts:895-901,932-933`) and settlement with the crop's gate (`logistics.ts:1650-1675`); the honest UI cannot show both.
+  - The settlement ticket is derived from tool details in `ActionDialog` (`action-dialog.tsx:264-303`) and is not persisted anywhere the player can reopen it; the Market desk ticket board is unmounted (`market-depth.tsx:397-457`, `market-desk.tsx:705-710`).
+  - The dryer card shows fuel and throughput but not the queue cost or the spoilage cost of waiting, which is the actual decision (`equipment-desk.tsx:1440-1488`).
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

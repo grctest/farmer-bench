@@ -9,6 +9,7 @@ import type {
 import { SeasonRecap } from '../src/components/game/season-recap.tsx';
 import {
   buildSeasonRecap,
+  seasonRecapDue,
   type SeasonRecapInput,
 } from '../src/game/season-recap.ts';
 
@@ -404,7 +405,8 @@ describe('buildSeasonRecap', () => {
       }),
     );
     const byLabel = new Map(recap.spatial.map((row) => [row.label, row]));
-    expect(byLabel.get('Grid world')?.value).toBe('world-7');
+    expect(byLabel.get('Grid world')?.value).toBe('not reported');
+    expect(byLabel.get('Grid world')?.detail).toContain('world-7');
     expect(byLabel.get('Roll-up cache')?.value).toBe('v4');
     expect(byLabel.get('Roll-up cache')?.detail).toContain('zone-commits:2');
     expect(byLabel.get('Field checksums')?.value).toBe('1 of 1 field(s)');
@@ -412,6 +414,60 @@ describe('buildSeasonRecap', () => {
     expect(byLabel.get('Sharded parity')?.value).toBe('unavailable');
     expect(byLabel.get('Sharded parity')?.detail).toContain('capped');
     expect(byLabel.get('Codec verification')?.state).toBe('not reported');
+  });
+
+  test('spatial evidence names the day close, strips, layers and burn threshold', () => {
+    const recap = buildSeasonRecap(
+      fullInput({
+        context: {
+          ...context(),
+          spatial: {
+            worldScope: 'world-7',
+            liveChecksum: 'deadbeef',
+            layers: [{ name: 'moistureMm', channel: false }],
+            estimateLayers: 29,
+            namedLayers: 24,
+            burnThresholds: [
+              {
+                name: 'N burn trigger',
+                value: 'soilN/totalN > 1.4',
+                scope: 'per cell',
+              },
+            ],
+            fields: [
+              {
+                fieldId: 'F-001',
+                qDay: 0.66,
+                qualitySource: 'settled',
+                strips: [
+                  {
+                    zoneId: 'Z-1',
+                    acres: 6,
+                    rows: 6,
+                    cells: 60,
+                    strips: [],
+                    neutral: true,
+                  },
+                ],
+                stripsReconcile: false,
+                nutrientQByZone: { 'Z-1': 0.72 },
+              },
+            ],
+          },
+        } as unknown as TurnContext,
+      }),
+    );
+    const byLabel = new Map(recap.spatial.map((row) => [row.label, row]));
+    expect(byLabel.get('Day close')?.value).toBe('pass');
+    expect(byLabel.get('Day close')?.detail).toContain('fair 0.66');
+    expect(byLabel.get('Zone strips')?.value).toBe('fail');
+    expect(byLabel.get('Zone strips')?.detail).toContain('do not reconcile');
+    expect(byLabel.get('Zone strips')?.detail).toContain('neutral');
+    expect(byLabel.get('Layer inventory')?.value).toContain('1 name(s)');
+    expect(byLabel.get('Layer inventory')?.value).toContain(
+      'checksum deadbeef',
+    );
+    expect(byLabel.get('Burn threshold')?.value).toBe('1 rule(s) · per cell');
   });
 });
 
@@ -495,5 +551,104 @@ describe('input evidence lines', () => {
       'not reported',
       'not reported',
     ]);
+  });
+});
+
+describe('pasture attribution', () => {
+  const pastureContext = {
+    ...context(),
+    desks: {
+      pasture: {
+        paddocks: [],
+        stocking: [
+          {
+            herdId: 'H-1',
+            speciesId: 'beef_cow_calf',
+            head: 20,
+            animalUnits: 20,
+            pastureAcres: 40,
+            densityAuHa: 1.24,
+            sustainableAuHa: 2,
+            conditionPenalty: 0,
+            mortalityUplift: 0,
+            overstocked: true,
+            basis: 'animal units over grazeable pasture acres',
+            enablingTool: 'assign_pasture',
+          },
+        ],
+        reserve: {
+          pastureAcres: 40,
+          estimatedHayKg: 9000,
+          silageQualityScore: 72,
+          basis: 'standing pasture and stored forage',
+        },
+        leases: [
+          {
+            leaseId: 'PASTURE-1',
+            acres: 40,
+            annualRentCents: 200_000,
+            annualRentCentsPerAcre: 5_000,
+            installments: [100_000, 100_000],
+            noticeDay: 185,
+            renewalDay: 185,
+            terminated: false,
+          },
+        ],
+        pastureAcres: 40,
+        acresPerAum: 1,
+        grazingCapacityAum: 40,
+        enablingTool: 'manage_pasture',
+      },
+    },
+  } as unknown as TurnContext;
+
+  test('attributes grazing rent and pasture evidence to the year', () => {
+    const recap = buildSeasonRecap(fullInput({ context: pastureContext }));
+    expect(
+      recap.money.estimated.find(
+        (row) => row.label === 'Grazing rent (annual)',
+      ),
+    ).toMatchObject({
+      state: 'estimated',
+      cents: 200_000,
+      detail: 'Contracted annual rent across grazing leases; not posted rent',
+    });
+    const inputs = new Map(recap.inputs.map((row) => [row.label, row]));
+    expect(inputs.get('Pasture')?.value).toBe(
+      '40 acres · 0 paddock(s) · 1 herd(s)',
+    );
+    expect(inputs.get('Stocking')?.value).toBe('1 herd(s) over the band: H-1');
+    expect(inputs.get('Forage reserve')?.value).toBe(
+      '9000 kg hay · silage 72/100',
+    );
+    expect(inputs.get('Per-field intake')?.state).toBe('not reported');
+    expect(inputs.get('Per-field intake')?.detail).toContain('one herd total');
+  });
+
+  test('adds no pasture rows when the slice is absent', () => {
+    const recap = buildSeasonRecap(fullInput());
+    expect(
+      recap.money.estimated.some(
+        (row) => row.label === 'Grazing rent (annual)',
+      ),
+    ).toBe(false);
+    expect(recap.inputs.some((row) => row.label === 'Pasture')).toBe(false);
+  });
+});
+
+describe('seasonRecapDue', () => {
+  test('opens only for a finished season', () => {
+    expect(seasonRecapDue('completed')).toBe(true);
+    for (const status of [
+      'starting',
+      'awaiting_turn',
+      'dispatching',
+      'paused',
+      'failed',
+      'stopped',
+      undefined,
+    ] as const) {
+      expect(seasonRecapDue(status)).toBe(false);
+    }
   });
 });

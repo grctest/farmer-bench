@@ -848,6 +848,31 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
         phase: 'M/A/E',
         description:
           'Raise a bounded batch of seedlings in a nursery or greenhouse. Cells cost cash and become ready after the crop-specific window.',
+        inputSchema: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            fieldId: {
+              type: 'string',
+              description:
+                'Nursery or greenhouse field that will hold the batch.',
+            },
+            field_id: { type: 'string' },
+            cropId: {
+              type: 'string',
+              description:
+                'A supported transplant crop (pumpkin, dry bean, potato, sugar beet, cut flowers, sunflower flowers).',
+            },
+            crop_id: { type: 'string' },
+            cells: {
+              type: 'integer',
+              minimum: 1,
+              maximum: 20_000,
+              description:
+                'Plug count; each cell is charged at the crop’s per-cell cost.',
+            },
+          },
+        },
         invoke: (state, args) => {
           const input = asRecord(args);
           const cropId = stringArgAny(input, 'cropId', 'crop_id', 'crop');
@@ -890,11 +915,22 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
           type: 'object',
           additionalProperties: false,
           properties: {
-            fieldId: { type: 'string' },
+            fieldId: {
+              type: 'string',
+              description: 'Destination field for the batch.',
+            },
             field_id: { type: 'string' },
-            batchId: { type: 'string' },
+            batchId: {
+              type: 'string',
+              description:
+                'Ready nursery batch id from the Nursery card (TRANS-...). The batch is consumed once.',
+            },
             batch_id: { type: 'string' },
-            frostOverride: { type: 'boolean' },
+            frostOverride: {
+              type: 'boolean',
+              description:
+                'Acknowledge a forecast frost gate; the stand can still come in short.',
+            },
             frost_override: { type: 'boolean' },
           },
           required: ['batchId'],

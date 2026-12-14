@@ -134,3 +134,20 @@ Legend: yes = the flow exists and is legible end to end; partial = a generic or 
 - Source flow, reliability, drought cut and tariffs are catalog and weather-engine values (`catalog/water.ts:66-116`).
 - Pivot uniformity maths and variable-irrigation factors are engine rules (`water-rights.ts:907-943`).
 - Sensor noise and advice generation are engine behaviour (`crop-animal-expansion.ts:293-340`); the UI only shows confidence.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-07-inputs-water-and-sensors.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: amendment profile drawer/picker, diesel depot, variety chooser, irrigation receipts, nutrient advice, water service in the wizard.
+- **Still open** (this report's own Gaps):
+  - No planner: the student can only pick a field inside the wizard (`irrigation-pass-wizard.tsx:376-422`), so there is no cross-field view of need, stage, window and cost to prioritise from. - still open
+  - Stage weight exists as a text note inside one wizard step; no field row or map chip carries the High/Medium/Low badge or the multiplier, so "flowering is worth more" is only readable after selecting the field. - still open
+  - No window countdown: `windowDays` is displayed as "N day window" (`irrigation-pass-wizard.tsx:500-504`) with no days-left or closing warning. - still open
+  - Energy is estimated from a farm-wide `kwhPerMl` found in any record (`irrigation-pass-wizard.tsx:86-93`, `149`) and the source tariff, but the well and river are never costed side by side for the same pass. - still open
+  - Month-to-date energy does not exist; `todayEnergy` only sums records whose `day` matches today (`water-desk.tsx:235-268`). - still open
+  - Sensor confidence and sensor advice live in separate corners: the desk shows a gauge per sensor (`water-desk.tsx:1083-1141`), while the noisy recommendation is buried inside the `schedule_irrigation` tool result (`crop-animal-expansion.ts:293-340`). - still open
+  - `SOIL_SATURATED` and `BELOW_WILTING_POINT` are only explained after a refusal; the wizard shows no "soil water after" line. - still open
+  - Variable irrigation has no zone editor; zones are published (`observe.ts:3723-3731`) but the client never draws them. - still open
+  - No watering suggestion card: `suggestions.ts:91-93` maps heat to `irrigate`, but nothing names a flowering field or a closing window. - still open
+- **Verification:** 2026-12-13 wave audit; spot-checked in source: the irrigation wizard now shows a source comparison table with flow, cost and reliability (`irrigation-pass-wizard.tsx:770-810`) but still labels its window as length, not closing day (`:745-748`); no cross-field planner, zone editor or month-to-date energy was found (`water-desk.tsx:299,410`).

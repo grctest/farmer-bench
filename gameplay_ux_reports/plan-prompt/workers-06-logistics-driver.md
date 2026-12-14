@@ -122,3 +122,18 @@ Legend: yes = dedicated player-facing surface; partial = reachable through a gen
 - Road distance, axle and GVW enforcement, frost-season dates, queue draws and the exact exemption radius are engine rules; the UX displays and explains them.
 - Per-diem is explicitly not simulated; no per-diem line belongs on the driver's pay.
 - Contractor pool sizing and regional rates are engine-side; the planner shows only the quote and availability the engine publishes.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-10-people-and-contractors.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: crew readiness + worker cards, counterparty standing, contractor shelf/peak marker, consult reply card, delegation board.
+- **Still open** (this report's own Gaps):
+  - **Gates are surprises.** A haul can be refused for a CDL, frost axle or gross weight after the player has picked a lot; the refusal data exists (`registry-work-order-activation.ts:404-409`) but no pre-flight row explains it. - still open
+  - **No driver or truck choice.** The wizard picks a lot and a booking; the hand and machine are auto-bound or typed elsewhere, so "who is driving" is never a decision. - still open
+  - **Queue is a number, not a plan.** `queueDays` is printed but the position, ETA range and leave-now/wait advice are absent, and the hourly queue cost (`protocol.ts:745`) is never shown. - still open
+  - **No load stages.** The player cannot watch loading -> queued -> unloading -> settled, so the wait has no shape. - still open
+  - **Frost and weight are unteachable.** The frost season lowers the axle limit but nothing in the UI names the months or the limit. - still open
+  - **Contractor and hired driver blur.** Both live under different desks with no shared comparison, so the player cannot see the two economies side by side. - still open
+  - **Driver wear is invisible.** Fatigue, hours and late deliveries are not on any driver card. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

@@ -143,3 +143,24 @@ Legend: `yes` = the surface exists and is usable; `partial` = some evidence or o
 - The market price simulation and the scoring formula.
 - Catalog data for varieties, machine capacities and grain-handling profiles.
 - Cross-year save semantics for a crop whose harvest crosses the season boundary.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-06-crops-pests-and-perennials.md`):
+  - handling profile
+  - planting preview
+- **Still open** (this report's own Gaps):
+  - The crop guide is five scalar facts; it does not teach corn's window, rotation memory or failure modes (`crop-desk.tsx:867-906`). - still open
+  - The planting dialog's most valuable engine output - `plantingWindow`, `rankedVarieties`, `settlementRisk`, `rotationInterval` (`registry-work-order-planting.ts:1697-1720`) - is buried in a generic preview ticket (`action-dialog.tsx:249-336`). - still open
+  - The soil-temperature gate is a prose warning in `season-plan.ts:73-110`, not a gauge against the catalog's 10 °C gate (`provisional.ts:289`). - still open
+  - Harvest readiness hard-codes 15% (`crop-plan.ts:338-344`); the 15-20% market band, 13-15% storage band and 22% severe warning do not exist in the UI. - still open
+  - No drydown forecast, header match, shrink or drying cost before the combine is booked, though the engine has moisture and loss estimates (`harvest-moisture.ts:30`, `270`, `373`). - still open
+  - The bin strip shows moisture and risk but no spoilage clock or aeration action (`crop-plan.ts:400-425`). - still open
+  - No channel comparison (spot, co-op, CSA, food hub, identity-preserved) and no explanation of how a price was built (`market-depth.tsx:252-330`). - still open
+  - The continuous-corn penalty is a phrase and a factor, never bushels and dollars (`crop-plan.ts:240-246`). - still open
+  - No nitrogen plan view: product, rate, timing, soil supply and leaching risk are form fields only. - still open
+  - Bee-hazard adjacency is enforced server-side but not shown before the spray confirm (`field-work.ts:405-417`). - still open
+  - No insurance final-planting marker even though insurance surfaces exist (`insurance-claim-wizard.tsx`). - still open
+  - No empty state teaches the first corn field; the catalog card is the only entry point (`crop-desk.tsx:844-865`). - still open
+- **Verification:** 2026-12-13 wave audit; sampled: `fieldRisk` chips render per field row (`crop-desk.tsx:1812-1868`), `cropHandlingProfile` backs the handling profile (`crop-desk.tsx:295`; `crop-plan.ts:639`), `plantingWindows` feeds the season/planting options (`season-plan.ts:107`), `rotationHint` is used beside the crop rows (`crop-desk.tsx:1813`) and the weed screen is a real Pest-desk section (`pest-desk.tsx:342,1165`). The crop-protection drawer also exists (`pest-desk.tsx:333,1380`). Not verified addressed: moisture bands, drydown forecast, spoilage clock.

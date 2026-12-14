@@ -134,3 +134,21 @@ Legend: yes = the mode exposes the task end to end; partial = something exists b
 - Configure-before-bind may currently be refused; that is a core workflow dependency.
 - The economics of each attachment are not yet evidenced; the UI should show actual costs and returns rather than promised ones.
 - Used-equipment condition and lease terms are catalog and engine facts.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-08-equipment-fleet.md`):
+  - machine identity page
+  - loader bay
+- **Still open** (this report's own Gaps):
+  - The bucket has no identity of its own in the interface. It is a catalog entry (`equipment.json:441-469`) and at best a parts-table row under the loader (`equipment-desk.tsx:1076-1143`), never a titled asset with its own price, condition and hours. - _likely addressed - verify_ (wave: "loader bay")
+  - The mount is invisible as a state: `configure_machine` (`machinery-configure.ts:37`) can bind an attachment and the engine charges `ATTACH_SWITCH_HOURS = 0.5` and `SWITCH_TRAVEL_KMH = 8` (`machinery.ts:814-819`), but no screen shows the current binding, the switch cost or the travel. - still open
+  - The shop teaches none of the three acquisition paths: buy new, buy used (condition 58, 2,000 h per the prompt) and lease are all behind one generic button (`shop-dialog.tsx:124-133`). - still open
+  - There is no construct job card: the work order accepts structure or asset ids and stamps the fixed gain (`registry-work-orders.ts:404-470`), but hours, fuel, wear and expected condition gain are not previewed, and a repeat job can look like it should add another 10%. - still open
+  - Wrong-attachment refusal happens after submit. The required attachment is an engine check (`registry-work-orders.ts:461-476`), not a pre-submit line with a `Switch` button. - still open
+  - Wet-site wear is not surfaced for structure sites; only field-condition warnings exist (`equipment-desk.tsx:866-899`). - still open
+  - Fuel share is implied but never stated: the loader has the 70 L tank and 5 L/h (`equipment.json:412-440`), yet the attachment panel does not say "fuel comes from the loader". - _likely addressed - verify_ (wave: "loader bay")
+  - The machine-care wizard (`machine-care-wizard.tsx:27-95`) treats the bucket and the loader as interchangeable "machines", so the attachment-as-asset idea is lost. - _likely addressed - verify_ (wave: "loader bay")
+  - No service-due or next-action line ties the bucket's wear to the next construct job. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

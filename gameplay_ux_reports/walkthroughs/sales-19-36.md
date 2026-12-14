@@ -289,3 +289,18 @@ Status: in-progress
 | 9 | Cancellation uses engine buyback, not typed price | partial | Buyback is engine-priced (`marketing-contracts.ts:1323`; `crop-protection-harvest-settlement.test.ts:306`) and caller tick args are ignored (`p0-contracts-integrity.test.ts:305`); the UI shows no buyback amount before cancelling. |
 | 10 | Compare cost of all three options side by side | unmet | No comparison surface. |
 Notes: all three escape hatches exist as engine tools; there is no safe-exit comparison or fee preview UI.
+
+## Progress (2026-12-13)
+
+- **Ledger:** no `LEDGER.json` entry for this path (walkthroughs are not in the ledger).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`): market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell.
+- **Still open:**
+  - all 18 sub-reports remain open (18 in-progress); the walkthrough's own tables count 27 met, 121 partial and 30 unmet criteria.
+  - honey grade/buyer bands are engine truth inside `sales.credentials`; no dedicated honey surface renders them.
+  - wool/fish lots are real saleable lots (engine `tests/unit/engine/enh-sheep-shear.test.ts:67`), but no animal-products shelf or processor ticket exists.
+  - the certification desk is a records browser plus guided application; audit, revocation display and premium-on-sale are missing.
+  - IP gates and premium are enforced by the engine; the UI has no gate surface and never shows a premium.
+  - standing and default enforcement are engine-real; the UI has a standing list, not a buyer directory or receivable surface.
+  - NAV is honest and always on screen, but there is no balance sheet, liquidation view or season results card inside Guided.
+  - ...and 12 more per-report Notes lines in the walkthrough above.
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

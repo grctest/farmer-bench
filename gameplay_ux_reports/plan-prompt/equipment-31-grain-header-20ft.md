@@ -128,3 +128,19 @@ Legend: yes = the surface supports the step today; partial = data or a generic t
 - Header loss, settings windows and mismatch penalties are engine math; the UI displays them.
 - Whether setting windows are constants or vary with crop/weather is a core modelling question; the UI shows the published window it receives.
 - Weather-derived loss inputs and lodging modelling are engine-side.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-08-equipment-fleet.md`):
+  - dealer browser/compare
+  - machine identity page
+- **Still open** (this report's own Gaps):
+  - **No shop or header bay.** The header exists only as a fleet row; there is no card with the three price tabs, crop chips or a mount slot showing combine + header and the 1-hour switch. - still open
+  - **Settings are hidden in Guided Farm.** The harvest action (`action-catalog.ts:135-143`) derives only `machine_id` and `operator`; `headerId`, `cylinderConcaveMm`, `fanRpm`, `groundSpeedKph`, `rotorSpeedRpm` and `sieveOpeningMm` appear only in the Manual specialist form as optional raw inputs (`action-catalog.ts:1180-1200`). - still open
+  - **No loss preview.** `headerLoss` reads reported facts after the fact (`machine-dossier.ts:1117-1145`); nothing previews loss as the settings move. - still open
+  - **Mismatch is a checkbox, not a moment.** The engine refuses an incompatible header at order creation (`harvest.ts:479-500`) and prices it only with `mismatchOverride`; the UI shows a boolean in "More options" with no red banner, no bushel/dollar estimate, and no "Switch header" default. - still open
+  - **No lot attribution.** The crop desk attributes loss factors from linked records (`harvest-attribution.ts:241-291`) but not to header, settings or mismatch. - still open
+  - **Wet grain and full bin have no harvest-time block.** A student discovers the problem in a later storage call. - still open
+  - **No pass card** with acres, bushels, loss bushels and tank fill. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

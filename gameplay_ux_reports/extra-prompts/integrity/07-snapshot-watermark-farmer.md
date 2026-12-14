@@ -132,3 +132,22 @@ Legend: yes = fully served; partial = some published data or a generic surface e
 - Atomicity between the row append and the cursor write belongs to the engine; the desk can only show the resulting range.
 - If the engine does not publish a cursor for a store, the chip keeps an honest unavailable state.
 - A forced-failure probe needs a practice store and a store-level test hook; the live stream must never be corrupted to demonstrate it.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-04-information-integrity-interaction-validity.md`.
+- **Delivered since the report** (wave run, per the area plan): evidence drawer, release panel + `GET /release`, integrity and run-verify tabs (Boundaries/Records/Money), info workbench, scheduler fairness.
+- **Still open:**
+  - The store side exists: `run_meta` carries `posting_watermark` and `event_watermark` (`migrations.ts:120-121`), read by `readWatermarks` (`snapshot-storage.ts:111-127`) and written by `writeWatermarks` (`:129-141`).
+  - The rollback rule exists: when the state arrays shrink below the stored watermark, persistence rescans from zero and relies on idempotent inserts (`snapshot-storage.ts:149-162`), and `truncateRunAfter` resets both watermarks to 0 (`run-store.ts:1102-1114`).
+  - The runner already captures and restores checkpoints around a failed batch (`dispatcher.ts:477`, `session-snapshot.ts:97`, `:152`), and commits phases through `commitSessionPhase` (`session-commit.ts:91-121`) - none of it is named in the UI.
+  - The dashboard shows only `snapshotCount` and the latest frame (`RunDetail.tsx:153-160`); the watermark values themselves are never returned by `RunDetail` (`protocol.ts:172-188`).
+  - `ReplayPanel` pages frames with Previous/Next (`RunDetail.tsx:380-410`) but has no per-row occurrence count, so a duplicated or missing row would only be visible by eyeballing hashes.
+  - There is no commit action, preview, rollback probe or rescan control on the Runs page; "Advance phase" (`PlayScreen.tsx:596-615`) is not framed as a commit.
+  - No component distinguishes an authoritative cursor from a derived one; the "unavailable" state has nowhere to live.
+  - The replay route (`runs.ts:384-455`) returns no watermark or gap fields.
+  - The frame-state card shows cash, debt, NAV and row counts (`RunDetail.tsx:429-432`) but not row ids, so a duplicate frame with the same hash looks like an ordinary page.
+  - Snapshot retention is 2,920 entries (`manager.ts:1221`, `:1342`), so an old commit can legitimately fall out of the store; the UI needs "retained" versus "missing" rather than calling it a gap.
+  - The replay page is capped at 500 frames per request (`runs.ts:55`, `:394`) and the UI asks for 100 (`queries.ts:64`), so the page size itself is a hidden bound.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

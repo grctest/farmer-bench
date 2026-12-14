@@ -131,3 +131,19 @@ Legend: yes = a dedicated, legible path in that mode; partial = raw data or a ge
 - Seeded NPC economics, arena advancement and shared-capacity math live in the core/runner (`competitor-arena.ts:1-334`); the UI reads and explains them.
 - Official versus neighbour leaderboard separation is a server-side scoring concern; the UI must not offer a control that mixes them.
 - A true "published operating band" range would be a catalog/core field; until then the UI may derive a clearly labelled size band from acres.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-11-finance-programs-land-and-competitors.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: certification/program matching, capacity ownership split, lien release card, typed readouts, position book, lender/tax cards.
+- **Still open** (this report's own Gaps):
+  - The holder column misleads: one owner label is shown for a slot whose booked units are pooled from all four NPCs (`competitor-arena.ts:130-160`), and the per-owner summary that would correct it (`competitor-arena.ts:229-235`) is not in the elevator slice (`observe-views.ts:1513-1523`). - still open
+  - The player's own reservation is invisible: `farmBookedUnits` is mirrored onto the shared slot for exactly this reason (`advanced-systems-state.ts:180-189`) but no panel shows it. - still open
+  - The tight-week tip is dead code in practice because elevator slot records have no `available` field (`neighbours-desk.tsx:273-279`). - still open
+  - A refusal explains nothing actionable: `nextAvailableDay` and the NPC/player breakdown are buried in a collapsible raw-details list (`journal-panel.tsx:231-244`). - still open
+  - Regional contractor demand is published but never attributed to Hansen in the contractor desk (`observe-views.ts:5019-5021`, `contractor-desk.tsx:440-520`). - still open
+  - The "published operating band" is always "not reported"; size and enterprise data that does exist (640 ac, corn/soybean/wheat) is not shown because arrays are dropped from record fields (`records.ts:149-170`). - still open
+  - No fairness explanation and no determinism note, even though both are design-critical in a benchmark. - still open
+  - Guided Farm has no neighbours card, and the competitor view is not in the action catalog - only `get_elevator_matrix` is (`action-catalog.ts:763-766`). - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

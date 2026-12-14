@@ -4,89 +4,107 @@
 
 ## Verdict
 
-Not supported - the tool boundary is measured, the capability matrix and secret scan exist and V9 is evaluated with a verifier, but no dashboard surface shows the declared versus exposed lists, the scan, the record's provenance or the gate; the one seed statement is static copy.
+Partially supported - the live tool boundary is measured and a five-row V9 section now renders in the run report with honest unavailable states, but the secret scan, record provenance, disclosure callers and gate verdict are never populated, and the per-tool table, stub probe and finding workflow do not exist.
 
 ## What the prompt asks for
 
-- Know what V9 proves: declared tool boundary, secret exposure and seed disclosure.
-- Compare exported schemas against the provider-visible tool surface, and fail an exposed-but-undeclared tool.
-- Scan a scratch public payload for a credential-shaped value and see only a redacted location.
-- Show each V9 field's provenance - boundary measurement, secret scan, disclosure check or defaulted boolean.
-- Reject a bare `declaredToolsOnly: true` stub record.
-- Show that seed disclosure and prompt parity are invoked by a release path.
-- Fail closed on a forbidden capability, an exposed secret or missing declared-tool evidence, and see the block at release.
+- Know what V9 proves: the tool boundary, secret exposure and seed disclosure it enforces.
+- Compare the declared (exported schema) surface with the exposed (provider-visible) surface, and fail an exposed-but-undeclared tool.
+- Inspect the tool lists, run the measurement and read any undeclared tool.
+- Scan a scratch public payload for a synthetic credential-shaped value and see only a redacted location.
+- Show each V9 field's provenance - boundary measurement, secret scan, disclosure check or defaulted boolean - and reject a bare `declaredToolsOnly: true` stub.
+- Show seed disclosure and prompt parity, and whether a release path calls each.
+- Fail closed on a forbidden capability, an exposed secret or missing declared-tool evidence, and read the V9 block at release.
+- File a finding when a stub passed, a tool is undeclared or a disclosure helper has no caller.
+- Never echo a secret, never show a scan that did not run as clean, and provide an empty state.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| V9 card with gate state and record source | no | no | no | `evaluateSecurity` (`src/farmbench/validity/gates.ts:930-953`) produces `pass` and an evidence string; nothing renders it |
-| Declared versus exposed tool table | no | no | no | `measureToolBoundary` (`src/farmbench/validity/capabilities.ts:283-301`) compares lists from `providerVisibleTools` and `exportToolSchemas` (`src/farmbench/tools/registry.ts:986,1052`); `/api/catalog` (`src/_elysia/app/src/routes/config.ts:41-75`) lists tools once, not as declared vs exposed |
-| Undeclared tool fails the boundary | partial | no | no | It fails server-side: `measureToolBoundary` returns `undeclared`, and `capabilityEnforcementReport` sets `declaredToolsOnly` from it (`capabilities.ts:330-338`) |
-| Secret scan panel with redacted location | no | no | no | `secretExposureScan` (`capabilities.ts:131-145`) returns the matching secret values themselves; no UI exists, and see the echo risk below |
-| Record provenance: measured / scanned / defaulted | no | no | no | `capabilityEnforcementReport` (`capabilities.ts:305-355`) collapses everything into booleans and lists |
-| Stub `declaredToolsOnly: true` rejected | partial | no | no | `evaluateSecurity` requires `clean(security) && verified` (`gates.ts:943-947`), so a stub without a recomputing verifier fails - but only in a CLI report |
-| Disclosure and parity have release callers | no | no | no | `assertSeedDisclosure` (`src/farmbench/validity/disclosure.ts:78-99`), the strict variant (`:112-145`) and `evaluateDisclosureGate` (`gates.ts:611-651`) exist; V12 is conditional and no release surface shows callers |
-| Gate row with each failure reason | no | no | partial | `src/_astro/src/components/play/evidence-card.tsx:67-98` renders gate rows, but its five rows are manifest, archive, ranking, outcome and provenance (`src/_elysia/app/src/validity-summary.ts:18-136`) - V9 is not among them |
-| Honest "not scanned" | no | no | no | No scan surface exists |
-| Never echo a secret | no | no | no | `evaluateSecurity` interpolates `security.exposedSecrets.join(',')` into its evidence text (`gates.ts:951`), so a hit prints the secret value |
-| Finding workflow | no | no | no | No validity finding action exists |
+| V9 card: gate state, record source, seed commitment | no | no | partial | `V9SecuritySection` shows a verdict badge and five rows in the run report (`evidence-card.tsx:67-139`, rendered at `:474-476`); no record source or commitment digest is rendered |
+| Integrity desk V9 security card | no | no | no | The Integrity desk's five chains are storage, collateral, futures margin, insurance and manure (`integrity-desk.tsx:63-91`); the office's separate "Security" desk is farm controls and alarms (`office-dialog.tsx:198-203`) |
+| Declared versus exposed per-tool table | no | no | partial | Counts and undeclared names only (`evidence-card.tsx:95-120`); the view carries counts plus capped name lists (`protocol.ts:275-285`) |
+| Exported tool schemas inspectable | no | no | no | `measureLiveToolBoundary` returns tool names only, deliberately no schema bodies (`capabilities.ts:298-317`) |
+| Undeclared exposed tool fails the boundary | no | no | partial | `measureToolBoundary` returns `undeclared` and `declaredToolsOnly: false` (`capabilities.ts:283-296`); the row turns `fail` (`validity-summary.ts:294-300`) but the V9 verdict stays not-evaluated |
+| Run boundary measurement on demand | no | no | partial | It runs automatically on every report request (`runs.ts:180-181`); there is no Measure control or per-run result |
+| Secret scan of a scratch payload, redacted location | no | no | no | `secretScanRow` can only render not-scanned (`validity-summary.ts:305-317`) because no scan result is stored; the engine scan returns values, not locations (`capabilities.ts:131-143`) |
+| Record provenance per field | no | no | partial | `provenanceRecordRow` exists (`validity-summary.ts:336-376`) but `recordSource` is never supplied (`runs.ts:180-186`), so it always reads unavailable |
+| Stub `declaredToolsOnly: true` rejected | no | no | no | Server logic fails a stub without a recomputing verifier (`gates.ts:930-953`), but there is no probe control, labelled test or discard path |
+| Disclosure and parity callers shown | no | no | partial | `disclosureRow` exists (`validity-summary.ts:378-400`); only `commitmentRecorded` is supplied (`runs.ts:182`), so parity and callers stay "not published" |
+| Gate row with grouped failure reasons | no | no | partial | The release ladder has a V9 row (`validity-summary.ts:478-496`, label at `:79`) that is always not-evaluated with one detail string |
+| V9 failure blocks release | no | no | partial | `buildValidityRelease` blocks on any non-pass gate (`validity-summary.ts:509-516`), but no release report is stored, so every gate is not-evaluated and the reason is generic (`:517-525`) |
+| Honest "not scanned", never clean | no | no | yes | `secretScan: 'not-scanned'` with "never shown as clean" (`validity-summary.ts:308-317`; `evidence-card.tsx:112-119`) |
+| Secret hit never echoed | no | no | partial | The UI hit path is count-only (`evidence-card.tsx:116-118`; `validity-summary.ts:318-326`) but unreachable; engine evidence still joins values (`gates.ts:951`; `capabilities.ts:263-265`) |
+| Finding workflow | no | no | no | No V9 finding action exists; the only inbox projection is `InboxEntryView` (`protocol.ts:3076`) with no route that writes a validity finding |
+| Empty state | no | no | partial | An absent boundary yields an "unavailable" row with a CLI pointer (`validity-summary.ts:284-292`), not the prompt's "No V9 evidence for this run" copy |
 
-Legend: yes = the surface supports it today; partial = an adjacent element exists but does not do the job; no = nothing in the dashboard does it. Guided Farm = the game screen and Farm Office desks; Manual = the action and wizard forms; AI cockpit = Runs, Run detail and Jobs.
+Legend: yes = the surface does what the row asks; partial = an adjacent element exists but does not do the job; no = nothing in the dashboard does it. Guided Farm = the game screen and Farm Office desks; Manual = the action and wizard forms; AI cockpit = Runs, Run detail and Jobs.
 
 ## Gaps
 
-- No frontend or route imports the V9 machinery. `capabilityEnforcementReport`, `measureToolBoundary`, `capabilityMatrix` and `secretExposureScan` are consumed only by `scripts/validity-gates.ts:366-375`, `publish-gate.ts` and the production verifiers.
-- The only seed statement in the UI is static copy: "Local artifact metadata. No seed is exposed." (`src/_astro/src/islands/RunDetail.tsx:253-256`). It is a claim, not a check, and it sits beside the manifest hash rows.
-- `secretExposureScan` returns secret values (`capabilities.ts:138-144`) and `evaluateSecurity` writes them into the gate evidence (`gates.ts:951`), which contradicts the prompt's "never echo a secret". The fix is to return locations or a redacted marker, but that is validity authority; the UI must never render the raw list either way.
-- The record has no provenance: `capabilityEnforcementReport` reports `declaredToolsOnly`, `forbiddenCapabilities` and `exposedSecrets` without saying which came from a measurement, a scan or a default (`capabilities.ts:330-355`).
-- V9's failure reasons are one sentence in `evidence`; there is no structured reason list for a card to group.
-- The disclosure helpers have no visible caller graph: V12 is emitted only when disclosure evidence is supplied (`gates.ts:611-618`) and is not in `MANDATORY_GATE_IDS` (`:287-298`).
-- The Integrity desk has no security card; its chains are collateral, futures margin, insurance, storage and manure (`integrity-desk.tsx:29-55`).
-- No stub probe, redacted scan panel, discard path or finding exists.
+- The V9 card lives only in the Report card of the Run detail summary tab (`RunDetail.tsx:585-623`); the Release panel renders `release.gates` and `release.summary.rows` but never `release.summary.security` (`release-panel.tsx:176-246`), so it is absent where release is committed.
+- Declared and exposed tool names are never listed, only counts (`evidence-card.tsx:96-103`); `missingTools` is projected (`protocol.ts:280`) but not rendered, and undeclared names are capped at twelve (`validity-summary.ts:269,440-442`).
+- The boundary is the live registry, not the run's surface: `runs.ts:181` measures on every request and the row itself says "live registry" (`validity-summary.ts:301`), so an old run silently shows today's tool surface.
+- The secret scan can never leave not-scanned: `runs.ts:180-186` supplies no `secretScan`, no route stores one, and the hit branch (`validity-summary.ts:318-326`) is dead.
+- Record provenance can never leave unavailable: `recordSource` is never supplied (`runs.ts:180-186`), so `provenanceRecordRow` always falls to `validity-summary.ts:368-375`; its stub and mixed branches are tested but unfeedable.
+- Disclosure can never leave not-evaluated: only `commitmentRecorded` is passed (`runs.ts:182`); `parityPublished` and `releaseCallers` are never projected, and the commitment is shown as recorded/not recorded rather than as the digest (`validity-summary.ts:397`).
+- The verdict is hard-coded not-evaluated (`runs.ts:183-185`), so the V9 ladder row (`validity-summary.ts:480-487`) and the "not in this run record" entry (`release-evidence.ts:76-82`) are static.
+- No stub probe, discard, scan payload panel or finding action exists in the dashboard.
+- The five rows carry one free-text `source` each (`protocol.ts:256-268`), not a structured per-field provenance or a grouped gate reason.
+- The section has no per-tool copy control: names render with `break-all` only (`evidence-card.tsx:104-111`).
 
 ## Proposed UX
 
-- **Integrity desk -> Security tab, V9 card:** gate chip (Pass / Fail / Not reported), record source chip (Measured / Stub / Mixed), last run and the seed commitment (digest only, with "the seed itself is never shown").
-- **Declared versus exposed table:** tool name, declared, exposed and a state chip (Match / Undeclared / Declared only). It filters to mismatches first and shows the mismatch count; every tool name is copyable.
-- **Secret scan panel:** the scratch payload name, a verdict (Hit / Clean / Not scanned), and on a hit "[redacted] at payload line 14" - never the value. The panel explains why the value is never shown.
-- **Record provenance panel:** one row per V9 field - `declaredToolsOnly`, `forbiddenCapabilities`, `exposedSecrets`, `disclosure`, `parity` - with source (Boundary measurement / Secret scan / Disclosure check / Defaulted boolean) and a plain note when defaulted.
-- **Disclosure panel:** seed commitment state, prompt parity state, and each caller - "release: called" or "not called" in amber.
-- **Stub probe card:** submits `{ declaredToolsOnly: true }` in a labelled test, states the expectation ("rejected") and what a pass would mean ("a finding"), with Discard.
+- **Where:** one `V9SecuritySection` under Integrity > Security (a new tab beside the five chains) and the same component under Run detail > Report > Validity; the Release panel gets a compact V9 block above the gate ladder.
+- **Card header:** verdict chip (V9 pass / V9 fail / V9 not evaluated), record-source chip (Measured / Stub / Mixed), last run time, and the seed commitment digest with "the seed itself is never shown".
+- **Declared versus exposed table:** columns Tool, Declared, Exposed, State (Match / Undeclared / Declared only), filters to mismatches first with a mismatch count, a copy button per tool name, and an expand for the twelve-name cap.
+- **Measure control:** a `Measure` button on the card; the result settles into the table with a source chip that says "live registry" or "run record", so the player can tell which surface was measured.
+- **Secret scan panel:** scratch payload picker, `Run scan`, verdict (Hit / Clean / Not scanned), and on a hit "[redacted] at payload line 14"; `Discard payload` clears it. The panel explains why the value is never printed.
+- **Record provenance panel:** one row per field (`declaredToolsOnly`, `forbiddenCapabilities`, `exposedSecrets`, disclosure, parity) with a source chip (Boundary measurement / Secret scan / Disclosure check / Defaulted boolean); a defaulted row is amber and says "a default, not a measurement".
+- **Disclosure panel:** commitment digest, prompt parity state, and each caller as "release: called" or "not called" in amber.
+- **Stub probe card:** submits `{ declaredToolsOnly: true }` in a labelled test, states "expected: rejected", and if it passes says "that is a finding" with a Discard.
 - **Gate row:** V9 with grouped reasons - forbidden capability, exposed secret, missing declared-tool evidence - each linking to the panel that produced it.
+- **Finding action:** a dialog with the tool, scan or record as the subject, posting an inbox entry that names the tool or redacted location and never a secret or seed.
 - **Empty state:** "No V9 evidence for this run. Run the validity checks on a seed-1 season."
-- Primary flow: (1) notice the card's state and provenance chips; (2) open the declared and exposed lists; (3) run the boundary measurement and read any undeclared tool; (4) scan a scratch payload; (5) submit the stub and see it rejected; (6) check disclosure callers; (7) attempt release and read the V9 block - or file a finding if it passed.
+- **Primary flow:** (1) notice the verdict and record-source chips; (2) open the declared/exposed table; (3) measure and read the undeclared row; (4) scan a scratch payload; (5) submit the stub and see it rejected; (6) read the disclosure callers; (7) attempt release and read the V9 block - or file a finding if it passed.
+- **Manual and cockpit:** Manual keeps a one-line V9 readout in the run form; the Job detail shows the compared tool lists, the scan verdict and each field's provenance, with no celebration.
 
 ## Data and server needs
 
-- Add `GET /api/validity/security` returning `{ gate: { state, reasons }, record: { declaredToolsOnly, forbiddenCapabilities, exposedSecrets: { count, locations }[], provenance: Record<field, 'measured' | 'scanned' | 'disclosure' | 'defaulted'> }, tools: { declared, exposed, undeclared, missing }[], disclosure: { commitment, parity, callers }, scan: { payload, verdict, location? } }`, projected from `capabilityEnforcementReport`, `measureToolBoundary` and `evaluateDisclosureGate`.
-- Change the secret-hit projection to a redacted location before it crosses the wire: `secretExposureScan` currently returns values (`capabilities.ts:131-145`) and the gate evidence prints them (`gates.ts:951`); the route must map any hit to `{ redacted: true, location }`.
-- Add `POST /api/validity/security/probe` (stub record) and `POST .../scan` (scratch payload) with `DELETE` to discard; the real record and real payloads are never edited.
-- Add V9 to `ValiditySummaryView` rows (`protocol.ts:244-260`) with structured reasons instead of one sentence.
-- Findings post as `InboxEntryView` entries carrying the tool name or redacted location; never a secret value or the seed.
+- `runs.ts:180-186`: add `secretScan`, `recordSource`, `parityPublished`, `releaseCallers` and `gateState` from a stored V9 record or release report instead of the hard-coded not-evaluated.
+- `protocol.ts:255-285`: extend `ValiditySecurityView` with per-tool rows, a redacted scan location, per-field provenance and grouped gate reasons; keep a secret hit as a count.
+- Redact before the wire: `secretExposureScan` returns matched values (`capabilities.ts:131-143`), `evaluateSecurity` joins them into evidence (`gates.ts:951`), and preflight errors interpolate them (`capabilities.ts:263-265`).
+- New routes: `GET /api/runs/:runRef/validity/security` (or extend the report), `POST .../validity/probe` for the stub, `POST .../validity/scan` plus `DELETE` to discard, and `POST .../validity/findings`.
+- The stub probe can reuse `evaluateSecurity` (`gates.ts:930-953`) in a test mode; its rejection already depends on a recomputed verifier.
+- Disclosure projection from `evaluateDisclosureGate` (`disclosure.ts:177`), with `assertSeedDisclosure` (`:78`) and the strict variant (`:108`) as the sources.
+- Store the V9 record with the run; without it the card must keep saying unavailable rather than inferring a pass.
+- `measureLiveToolBoundary` is already public (`ops-validity.ts:25-28`) and listed in `api-manifest.json:730` (1109 exports); any new scan or probe export needs the manifest regenerated.
 
 ## Accessibility
 
-- Keyboard path through the tool tables and probe dialog; focus returns to the originating row after discard.
-- Match, undeclared, scanned, not-scanned and failed states use icon + text, never color alone.
-- Tool names are copyable; counts use tabular figures.
-- Reduced motion: no alarm animation on a V9 failure - the state change is textual and immediate.
-- "Tool boundary", "declared", "exposed", "parity" and "seed disclosure" get first-use tooltips.
+- Current strengths: state badges carry text, not color alone (`evidence-card.tsx:126-128`), the section has an `aria-label` (`:79`), counts use tabular figures (`:97,102`), and each row prints its source (`:129-131`).
+- The boundary and scan rows are static text today, so reduced motion is already satisfied; any new settle animation must stay under the level-1 budget and be skippable.
+- Missing: a keyboard path through the tool table and probe dialog, focus return to the originating row after discard, and Escape/back from every panel.
+- Tool names need a copy button and `select-all`, not only `break-all` (`:105`); the twelve-name cap needs an expandable remainder.
+- "Tool boundary", "declared", "exposed", "parity" and "seed disclosure" need first-use tooltips; the farm "Security" desk makes "security" ambiguous.
+- Any new table needs a caption and column headers; hit counts should use tabular figures; state must remain icon + text at 200% zoom.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** a tool surface has declared schemas and an actual exposure; V9 is a security gate; a credential in a public payload is a leak.
-- **Likely misconception:** "`declaredToolsOnly: true` means the boundary is fine." It is a claim; the gate must measure the boundary and scan for secrets.
-- **First success:** see one undeclared exposed tool detected.
+- **Likely misconception:** "`declaredToolsOnly: true` means the boundary is fine." It is a claim; the gate must measure the boundary and scan for secrets. A second misconception is that the farm's "Security" desk (alarms, locks) is V9 - the card must say "tool-boundary security" everywhere.
+- **First success:** see one undeclared exposed tool detected, with its name and a fail chip.
 - **Teaching order:** declared -> exposed -> boundary -> secret scan -> record provenance -> disclosure -> gate.
 - **Safe practice:** the stub probe uses a synthetic credential-shaped value in a scratch payload; nothing real is exposed and the record is discarded.
 
 ## Usability risks
 
-- **A stub boolean passes as measured evidence** - prevention: the provenance panel labels every defaulted field; recovery: file a finding.
-- **An undeclared tool hides in a long list** - prevention: the table filters to mismatches first and counts them; recovery: open the tool row.
-- **A secret hit is shown by echoing the value** - prevention: always redact and show only the location, and never render the raw `exposedSecrets` list; recovery: discard the scratch payload.
-- **Disclosure helpers exist but never gate** - prevention: the disclosure panel shows each caller; recovery: file a finding.
+- **A stub boolean passes as measured evidence** - prevention: the provenance panel labels every defaulted field and the probe is marked a test; recovery: file a finding.
+- **An undeclared tool hides in a long list** - prevention: filter to mismatches first and count them; recovery: open the tool row.
+- **A secret hit is shown by echoing the value** - prevention: always redact to a location, never render the raw `exposedSecrets` list; recovery: discard the scratch payload.
+- **Disclosure helpers exist but never gate** - prevention: the disclosure panel shows each caller, and V12 is only mandatory in the strict profile (`gates.ts:287-315`); recovery: file a finding.
+- **The live boundary is mistaken for the run's boundary** - prevention: label the source chip and the measurement time; recovery: re-measure and compare against the stored run record.
 
 ## Emotional experience and pacing
 
@@ -107,6 +125,7 @@ Legend: yes = the surface supports it today; partial = an adjacent element exist
 - How do we explain a tool boundary without exposing an attack surface?
 - What counts as a credential-shaped value for a safe test fixture?
 - Should a missing disclosure caller always block, or is a visible warning enough?
+- Is a live-registry boundary acceptable for an old run, or must V9 be stored per run before the card can claim anything?
 
 ## Acceptance criteria
 
@@ -119,6 +138,8 @@ Legend: yes = the surface supports it today; partial = an adjacent element exist
 - [ ] A stub `declaredToolsOnly: true` record is rejected.
 - [ ] Seed disclosure and prompt parity have release callers, or their absence is shown as a finding.
 - [ ] A V9 failure blocks release rather than only warning.
+- [ ] A scan that did not run reads "not scanned", never "clean".
+- [ ] The card states whether it measured the live registry or the run's stored surface.
 
 ## Core dependencies (out of scope)
 

@@ -136,3 +136,21 @@ Legend: yes = the requirement is fully available in that surface; partial = a na
 - Tank capacity, reserve, stock caps, delivery scheduling and prepaid conversion are engine rules.
 - Cash, payables, credit interest, carrying cost and NAV are engine authority.
 - If the engine does not publish a future input quote or the remaining shock window, the UI shows an honest unavailable state rather than a UI forecast.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): workspace tabs; ~75 code sentences.
+- **Still open:**
+  - There is no Inputs tab with a fuel board. The Market desk has one flat "Input prices" card (`market-desk.tsx:560-602`), and the yard tank is never displayed.
+  - `fuelLadder` (`input-plan.ts:610-678`) is written and unused, so the climb of fuel prices is not shown anywhere.
+  - The yard gauge is absent even though `refuel` returns `yardOnHandL` and `yardCapacityL` (`machinery-logistics.ts:1430-1445`) and enforces the 2,000 L tank with next-morning delivery on shortfall (`:1032-1046`).
+  - Machine tanks show a percentage but not capacity, burn rate or hours to empty; implements with no tank are only explained after a failed refuel (`machinery-logistics.ts:916-928`).
+  - No order dialog that names tier steps (500 L, 1,000 L), the 2% and 5% discounts, the delivery fee, stock after and the cap remaining.
+  - No delivery queue: scheduled deliveries are state (`input-market.ts:1048-1140`) but never listed, so a duplicate order is not visibly merged.
+  - The shock banner is a generic market-event list; it does not say the price multiplier, rationing limit, remaining window or which inventory covers it.
+  - No cash strip with payables or carrying cost: `FinanceView` is four numbers (`protocol.ts:629-634`).
+  - No season comparison of strategies, so overbuying cannot be shown to lose to carrying cost.
+  - Price basis is not named: pump, delivered and work-order per-litre prices are all just "money" in different places.
+  - Glossary has no macro, tier, rationing or carrying-cost entries.
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

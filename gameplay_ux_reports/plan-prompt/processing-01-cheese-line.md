@@ -128,3 +128,23 @@ Legend: yes = the mode exposes the task end to end; partial = something exists b
 - Exact line capital, throughput, yield, shelf-life and price tables.
 - Spoilage share past shelf life, batch-minting rules and id formats.
 - Sale-gate enforcement across outlets, lien checks and NAV computation.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-12-processing-manure-and-logistics.md`):
+  - typed manure/value-added/postharvest slices
+  - line cards + aging ladder
+  - batch wizard
+- **Still open** (this report's own Gaps):
+  - The $90,000, 120 kg/day, 11% yield, 60 days and $85/kg figures are engine constants (`value-added-processing.ts:56-69`) that never appear together before the build; the generic form shows no capital, throughput or payback. - still open
+  - The wizard cannot choose a line: it takes the first available process action (`processing-batch-wizard.tsx:33-35`) and prefills `lot_id` and quantity only (`61-72`), leaving `line_id` for the raw form. - still open
+  - The preview has no yield math: `Expected output` is `unknown until processed` unless the raw lot record already carries a yield field (`processing-plan.ts:142-147`), so `1,200 kg milk -> 132 kg cheese` is never shown before commitment. - still open
+  - `Shelf life` in the preview reads the raw lot's `shelf|expiry|days` fields (`processing-plan.ts:116-119`), not the batch's 60-day clock, so it can be absent or misleading. - still open
+  - Quantity is capped by the lot, not by the line's remaining daily capacity (`processing-batch-wizard.tsx:41-47`); the engine silently processes only up to `capacityKgPerDay` and leaves the rest (`value-added-processing.ts:786-810`), so a 500 kg choice may quietly become a 120 kg batch. - still open
+  - No aging clock or thresholds: the only warning is a 7-day Inbox alert (`observe-alerts.ts:2111-2174`), not the amber-15/red-5 design, and it does not say the kg at risk. - _likely addressed - verify_ (wave: "line cards + aging ladder")
+  - No lot inspector: source lot, batch id, made-on day, age, shelf remaining and expected revenue live inside `get_value_added_status` (`tools/registry/value-added-processing.ts:180-260`), a tool the player never sees in the desk. - still open
+  - The sale price shown can disagree with the settlement price: `saleableLots` derives the quote from the market register (`observe-views.ts:874-883`) while `sell_direct` and `sell_product` use the finished-good register (`market-channels.ts:514`; `markets.ts:171`). - still open
+  - Spoilage is only prose in the Inbox; the spoiled lot is not visually marked in the Processing list and the salvage value is not shown before the sale. - still open
+  - The build has no confirmation story: `this cannot be undone quickly`, what is included, and where the line appears are all missing from the generic dialog. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

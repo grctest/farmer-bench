@@ -127,3 +127,19 @@ Legend: yes = supported end to end; partial = reachable but unshaped; no = not r
 - GDD targets and per-zone advancement for flower crops are engine phenology (`crop-zones.ts`).
 - Whether a flower cut operation binds a cutter and crew through the scheduler is engine work.
 - Cooler capacity, grade derivation and sale settlement are server-side (`flower-quality.ts`, `flower-enterprise.ts`).
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · open (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-11-finance-programs-land-and-competitors.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: certification/program matching, capacity ownership split, lien release card, typed readouts, position book, lender/tax cards.
+- **Still open** (this report's own Gaps):
+  - No cut board anywhere: the field card, field desk and crop desk never show the cut counter, stage, stems ready, weather gate, last grade or next action. The data is already on the wire (`observe-views.ts:2855-2880`) and per zone in the engine (`crop-zones.ts:1285-1305`). - still open
+  - No parity rule surface: the engine enforces a cut ceiling per zone (`crop-zones.ts:1298-1305`) but there is no banner naming the lagging zone and no way to record a skip. - still open
+  - No lot list: lots are rows in storage (`storage-desk.tsx:400-430`), with no zone, cut number, grade badge, stems, value or cooler location, and no filter by zone or grade. - still open
+  - Grade attribution is absent: a cull in one zone cannot be traced because no card names the producing zone and cut. - still open
+  - The heterogeneity strip does not exist; `FLOWER_CUT_STATUS` alerts with grade and vase life (`zone-observability.ts:623-680`) are never shown. - still open
+  - No bloom or weather gate on the board; refusals arrive after submission through `OutcomeBanner` (`outcome-banner.tsx:190-260`). - still open
+  - The cooler is a hard gate with no capacity card, days-held or degradation readout in the game. - still open
+  - No flower season summary or next-year rotation note in the game; the finance desk aggregate is the only flower surface. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

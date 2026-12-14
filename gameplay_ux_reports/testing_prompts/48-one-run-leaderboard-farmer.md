@@ -143,3 +143,21 @@ Legend: yes = fully served today; partial = some of it is visible or doable, but
 - Rankability and small-sample exclusion are runner authority (`rankability.ts:9-102`); the UI shows the smallest run and the verdict.
 - Capability enforcement decides whether a verifier is present; the UI can only report coverage.
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-16-testing-probes.md`.
+- **Delivered since the report:** proof receipt; envelope witness; call-id replay/conflict ledger; integrity "Try it" drawer with findings; provenance seal; honesty formatters. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - The season leaderboard has no page: `api.getSeasonLeaderboard` (`client.ts:209-211`) has no caller, and the route exists on the server (`routes/seasons.ts:182-183`).
+  - The human board ranks a single run: `entries.sort(...)` then `entries.map((row, position) => ({ ...row, rank: position + 1 }))` (`leaderboard.ts:141-149`) with `smallSample` only as a badge (`:123`).
+  - V1 and V10 are not visible as gates: `evaluateFairness` (`gates.ts:654-699`) and `evaluateRankedSample` (`gates.ts:571-581`) exist, but the UI shows only per-run manifest/archive/ranking/outcome/provenance rows (`validity-summary.ts:18-160`).
+  - `publishable` is never shown: `ValidityReleaseReport` holds it (`gates.ts:266-270`) and the calibration registry summarises claims (`calibration-registry.ts:157-231`), but no player surface reads either.
+  - Fairness knobs cannot be set from the game: the new-farm form offers name, horizon, seed and blind seed only (`GameScreen.tsx:637-733`); the AI form offers a difficulty select (`AIScreen.tsx:681`).
+  - The smallest `runCount` is invisible: entries carry `runCount`, `medianTerminalNavCents`, `minTerminalNavCents` and `maxTerminalNavCents` (`protocol.ts:312-336`), and no table shows the minimum or the average-versus-smallest trap.
+  - Verifier coverage has no per-gate row: the validity summary's rows come from the run record, not from a verifier set (`validity-summary.ts:143-160`).
+  - Evidence parity has no surface: nothing puts a published bundle beside a recomputed gate set, so a hand-written summary could disagree unnoticed.
+  - The autonomy label and practice flag exist on the session (`protocol.ts:595-596`) but are absent from the runs table (`RunsScreen.tsx:103-186`).
+  - The glossary has no entry for rank, gate, verifier or publishable (`glossary.ts:21-433`).
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

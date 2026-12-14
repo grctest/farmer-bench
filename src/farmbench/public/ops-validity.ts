@@ -22,7 +22,10 @@ export {
   type CalibrationBlockerReconciliation,
   calibrationBlockerReconciliation,
 } from '../validity/calibration.ts';
-export { authorityLivenessGate } from '../validity/capabilities.ts';
+export {
+  authorityLivenessGate,
+  measureLiveToolBoundary,
+} from '../validity/capabilities.ts';
 export type {
   CatalogProvenanceConstant,
   CatalogProvenanceCounts,

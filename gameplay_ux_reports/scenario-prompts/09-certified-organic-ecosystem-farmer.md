@@ -133,3 +133,20 @@ Legend: yes = reachable and complete for the requirement; partial = reachable bu
 - Ecosystem verification, measurement uncertainty, permanence clawback and expiry are engine rules (`ecosystem-markets.ts`).
 - Program eligibility, stacking conflicts, payment days and rental terms are engine/Night settlement.
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): unified sale-gate banner across livestock/milk/flower/grain; workspace tabs; ~75 code sentences.
+- **Still open:**
+  - `src/_astro/src/components/game/grain-sale-wizard.tsx` has no certified-premium row: the ticket is `estimateSale(lot)` only, so the organic premium is never visible before selling.
+  - `src/_astro/src/components/game/certification-desk.tsx` never renders reachability or days remaining; the "Transition" hint group only reads whatever scalar fields happen to be on the record.
+  - There is no Deadline wall. `journal-panel.tsx:364` has a Deadlines tab (a flat list) and `programs-desk.tsx` counts them, but no unified row with due date, countdown, owner and enabling action.
+  - There is no ecosystem card or clawback dialog. `market-desk.tsx:731` shows ecosystem as an untyped `EngineSlice`, and the cancel action opens the generic form with no permanence-clawback statement.
+  - No stacking-conflict badge exists before the second program application, although `ecosystemStackingConflict` is implemented (`ecosystem-markets.ts:288`).
+  - Records carry no provenance chip: `record-page.tsx` prints scalar fields, and nothing separates a human-filed record from an auto-logged work order.
+  - `src/_astro/src/components/game/program-application-wizard.tsx:61-68` picks the first available action matching `/program|certif|applic|enroll|verify|audit/i`, which can be a grant or lease action rather than the certification action; its preview cannot name which fee will be charged, the expected premium or the audit date.
+  - `src/_astro/src/game/suggestions.ts:297-312` has only the generic "Review a deadline" card, and `buildObjectives` (`tutorial.ts:70-105`) has no compliance objective.
+  - `certificationOutletMatches` (`certifications.ts:523`) is not shown at any outlet, so a student cannot tell which sale channel a certification covers.
+  - `SalesDeskView.credentials` is typed `unknown` (`protocol.ts:807`) even though the engine publishes a rich slice (`observe.ts:2019-2040`).
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

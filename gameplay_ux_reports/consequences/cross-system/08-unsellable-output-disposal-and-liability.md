@@ -134,3 +134,20 @@ Legend: **yes** = a player-facing surface exists with the requirement's content;
 - Insurance coverage, notice windows and indemnity caps are engine and catalog truth.
 - Settlement, obligations and NAV are engine postings; the UI displays them and never recomputes them.
 - Predation and disease effects of each disposal method are engine calibration; the method table shows them as published.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-01-consequence-chains.md`.
+- **Delivered since the report** (wave run, per the area plan): work-window strip with wrap-around, alert ranking/dedupe/critical floor, HUD deadline pin, herd care-due card.
+- **Still open:**
+  - There is no Disposal desk. The Office tab list (`office-dialog.tsx:53`) has no disposal, waste or insurance entry; the only disposal surfaces are a quick action and one generic slice.
+  - `src/_astro/src/components/game/market-depth.tsx:726` renders `sales.disposal` through `EngineSlice`, and `sliceFacts` (`market-depth.tsx:594`) truncates at 12 facts and collapses arrays to "N rows" - so a list of carcasses with deadlines becomes a single unhelpful row.
+  - `sales.disposal` carries `herdId`, `deathDay`, `deadlineHours`, `daysSinceDeath`, `disposed` and `enablingTool` in the engine (`observe.ts:2004`), but `SalesDeskView.disposal` is typed `unknown` (`protocol.ts:810`), so none of that is legible.
+  - The waste system's 11 duty kinds, per-kind costs and the night liability cap (`waste-system.ts:77`, `waste-system.ts:243`) have no UI; the player cannot see what accrued or why.
+  - `collect_waste` (`action-catalog.ts:574`) takes only a `method` string in a generic form; there is no comparison of render, compost, bury or removal, no duration, no predation or disease effect and no remaining liability.
+  - Donation is a one-line hint. The engine has a shared outlet gate, donation records and standing points (`community.ts:282`, `community.ts:493`), but the UI shows no cap, no transfer id and no "sound lots only" rule.
+  - The insurance wizard previews policy lines but there is no insurance card showing the notice window, coinsurance cap and claim state before a loss occurs; nothing marks a voided claim.
+  - No liability card links an obligation to the event that created it. Settlement desk rows come from record field regexes (`settlement-plan.ts:268`), not from a posted liability with a source id.
+  - Standing is unaffected in the UI by a spill or inspection; no card states the change.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

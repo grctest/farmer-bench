@@ -41,6 +41,46 @@ export function tankBandLabel(band: TankBand): string {
   }
 }
 
+/**
+ * The engine's own bulk-tank marks in one line: cooling target, safe maximum
+ * and full dump. Every number is a published field; undefined marks are left
+ * out rather than filled with a UI guess.
+ */
+export function tankMarkText(
+  row: Pick<DairyHerdRow, 'tankTargetC' | 'tankSafeMaxC' | 'tankFullDumpC'>,
+): string | undefined {
+  const marks: string[] = [];
+  if (row.tankTargetC !== undefined) {
+    marks.push(`target ${row.tankTargetC} °C`);
+  }
+  if (row.tankSafeMaxC !== undefined) {
+    marks.push(`safe max ${row.tankSafeMaxC} °C`);
+  }
+  if (row.tankFullDumpC !== undefined) {
+    marks.push(`full dump ${row.tankFullDumpC} °C`);
+  }
+  return marks.length === 0
+    ? undefined
+    : `Engine tank marks: ${marks.join(' · ')}.`;
+}
+
+/**
+ * Where dumping starts and where it is total, from the engine marks. Absent
+ * unless at least the safe maximum is published.
+ */
+export function dumpThresholdText(
+  row: Pick<DairyHerdRow, 'tankSafeMaxC' | 'tankFullDumpC'>,
+): string | undefined {
+  const safe = row.tankSafeMaxC;
+  const full = row.tankFullDumpC;
+  if (safe !== undefined && full !== undefined) {
+    return `Dump starts above ${safe} °C; full dump at ${full} °C.`;
+  }
+  if (safe !== undefined) return `Dump starts above ${safe} °C.`;
+  if (full !== undefined) return `Full dump at ${full} °C.`;
+  return undefined;
+}
+
 /** Withdrawal clock as the herd observation reports it. */
 export interface DairyWithdrawal {
   readonly ticksRemaining?: number;
@@ -78,6 +118,10 @@ export interface DairyHerdRow {
   readonly head?: number;
   readonly tankTempC?: number;
   readonly tankBand: TankBand;
+  /** Engine bulk-tank marks: cooling target, safe maximum and full dump. */
+  readonly tankTargetC?: number;
+  readonly tankSafeMaxC?: number;
+  readonly tankFullDumpC?: number;
   readonly dumpShare?: number;
   readonly coolerWorking?: boolean;
   readonly calvingDueDay?: number;
@@ -92,9 +136,28 @@ export interface DairyHerdRow {
   };
   /** Somatic cell count from the parlour crew readout; null means unmeasured. */
   readonly scc?: number | null;
+  /** Active mastitis cases in the herd, from the parlour crew readout. */
+  readonly mastitisCases?: number;
   readonly qualifiedCrew?: number;
   /** The parlour's next enabling tool for this herd. */
   readonly nextStep?: string;
+  /** Milk components from the last test; absent until the herd is tested. */
+  readonly milk?: {
+    readonly fatPct?: number;
+    readonly proteinPct?: number;
+    readonly testedYearIndex?: number;
+    readonly testedDay?: number;
+  };
+  /**
+   * Dairy milk hold as the observation dates it. Absent means the observation
+   * did not publish the field; a present inactive hold is a real clear.
+   */
+  readonly milkHold?: {
+    readonly active: boolean;
+    readonly untilTick: number | null;
+    readonly remainingTicks: number;
+    readonly daysRemaining: number;
+  };
 }
 
 export interface MilkSummary {
@@ -190,6 +253,9 @@ export function dairyHerdRows(
       Object.keys(herd).some((key) => DAIRY_KEY.test(key));
     if (!dairyCapable) continue;
     const tankTempC = asNumber(herd['tankTempC']);
+    const tankTargetC = asNumber(herd['tankTargetC']);
+    const tankSafeMaxC = asNumber(herd['tankSafeMaxC']);
+    const tankFullDumpC = asNumber(herd['tankFullDumpC']);
     const calvingDue = asRecord(herd['calvingDue']);
     const head = asNumber(herd['head']);
     const dumpShare = asNumber(herd['dumpShare']);
@@ -208,13 +274,45 @@ export function dairyHerdRows(
     const scc =
       typeof sccRaw === 'number' ? sccRaw : sccRaw === null ? null : undefined;
     const qualifiedCrew = asNumber(parlour?.['qualifiedCrew']);
+    const mastitisCases = asNumber(parlour?.['mastitisCases']);
     const nextStep = asText(parlour?.['enablingTool']);
+    const milkRecord = asRecord(herd['milk']);
+    const fatPct = asNumber(milkRecord['fatPct']);
+    const proteinPct = asNumber(milkRecord['proteinPct']);
+    const testedYearIndex = asNumber(milkRecord['testedYearIndex']);
+    const testedDay = asNumber(milkRecord['testedDay']);
+    const milk =
+      fatPct === undefined &&
+      proteinPct === undefined &&
+      testedYearIndex === undefined &&
+      testedDay === undefined
+        ? undefined
+        : {
+            ...(fatPct === undefined ? {} : { fatPct }),
+            ...(proteinPct === undefined ? {} : { proteinPct }),
+            ...(testedYearIndex === undefined ? {} : { testedYearIndex }),
+            ...(testedDay === undefined ? {} : { testedDay }),
+          };
+    const holdRecord = asRecord(herd['milkHold']);
+    const holdUntil = holdRecord['untilTick'];
+    const milkHold =
+      Object.keys(holdRecord).length === 0
+        ? undefined
+        : {
+            active: holdRecord['active'] === true,
+            untilTick: typeof holdUntil === 'number' ? holdUntil : null,
+            remainingTicks: asNumber(holdRecord['remainingTicks']) ?? 0,
+            daysRemaining: asNumber(holdRecord['daysRemaining']) ?? 0,
+          };
     rows.push({
       id,
       ...(species === undefined ? {} : { species }),
       ...(head === undefined ? {} : { head }),
       ...(tankTempC === undefined ? {} : { tankTempC }),
       tankBand: tankBand(tankTempC),
+      ...(tankTargetC === undefined ? {} : { tankTargetC }),
+      ...(tankSafeMaxC === undefined ? {} : { tankSafeMaxC }),
+      ...(tankFullDumpC === undefined ? {} : { tankFullDumpC }),
       ...(dumpShare === undefined ? {} : { dumpShare }),
       ...(coolerWorking === undefined ? {} : { coolerWorking }),
       ...(calvingDueDay === undefined ? {} : { calvingDueDay }),
@@ -232,8 +330,11 @@ export function dairyHerdRows(
             },
           }),
       ...(scc === undefined ? {} : { scc }),
+      ...(mastitisCases === undefined ? {} : { mastitisCases }),
       ...(qualifiedCrew === undefined ? {} : { qualifiedCrew }),
       ...(nextStep === undefined ? {} : { nextStep }),
+      ...(milk === undefined ? {} : { milk }),
+      ...(milkHold === undefined ? {} : { milkHold }),
     });
   }
   return rows;
@@ -326,13 +427,24 @@ export function milkSaleGate(row: DairyHerdRow): SaleGateView {
             : { detail: withdrawalDetail(row.withdrawal) }),
         }
       : { id: 'withdrawal', label: 'Treatment withdrawal', status: 'open' },
-    {
-      id: 'milk-hold',
-      label: 'Milk hold',
-      status: 'not-published',
-      detail:
-        'A post-report milk hold is saved on the herd but not projected into the herd observation; a milk sale returns MILK_HOLD while one is active.',
-    },
+    row.milkHold === undefined
+      ? {
+          id: 'milk-hold',
+          label: 'Milk hold',
+          status: 'not-published',
+          detail:
+            'The herd observation carries no milk-hold readout for this herd; a milk sale returns MILK_HOLD while one is active.',
+        }
+      : row.milkHold.active
+        ? {
+            id: 'milk-hold',
+            label: 'Milk hold',
+            status: 'blocked',
+            detail: `Post-report milk hold: ${row.milkHold.daysRemaining} day(s) left.`,
+            daysRemaining: row.milkHold.daysRemaining,
+            remedy: 'get_dairy_status',
+          }
+        : { id: 'milk-hold', label: 'Milk hold', status: 'open' },
     row.coolerWorking === false
       ? {
           id: 'cold-chain',

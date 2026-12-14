@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import type { CatalogProvenanceView, RunReportView } from '@/api/types.ts';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -17,6 +18,8 @@ export type GateState = (typeof GATE_STATES)[number];
 /** The server's validity summary, narrowed from the run report contract. */
 export type ValiditySummary = NonNullable<RunReportView['validity']>;
 export type ValidityRow = ValiditySummary['rows'][number];
+export type ValiditySecurity = NonNullable<ValiditySummary['security']>;
+export type SecurityRow = ValiditySecurity['rows'][number];
 
 const STATE_LABELS: Record<ValidityRow['state'], GateState> = {
   pass: 'pass',
@@ -38,6 +41,101 @@ function stateVariant(
   if (state === 'pass') return 'secondary';
   if (state === 'fail') return 'destructive';
   return 'outline';
+}
+
+const SECURITY_STATE_LABELS: Record<SecurityRow['state'], string> = {
+  pass: 'pass',
+  fail: 'fail',
+  'not-evaluated': 'not evaluated',
+  'not-scanned': 'not scanned',
+  unavailable: 'unavailable',
+};
+
+function securityStateVariant(
+  state: SecurityRow['state'],
+): 'secondary' | 'destructive' | 'outline' {
+  if (state === 'pass') return 'secondary';
+  if (state === 'fail') return 'destructive';
+  return 'outline';
+}
+
+/**
+ * V9 tool-boundary section: declared versus exposed tools, secret scan, record
+ * provenance, disclosure and the gate verdict. Unavailable evidence stays
+ * visible, and a secret hit is a count - never the matched value.
+ */
+export function V9SecuritySection({
+  security,
+}: {
+  security: ValiditySecurity;
+}) {
+  const verdictLabel =
+    security.verdict === 'pass'
+      ? 'V9 pass'
+      : security.verdict === 'fail'
+        ? 'V9 fail'
+        : 'V9 not evaluated';
+  return (
+    <section className="space-y-2" aria-label="V9 tool-boundary security">
+      <div className="flex flex-wrap items-center gap-2">
+        <h3 className="text-sm font-medium">V9 tool-boundary security</h3>
+        <Badge
+          variant={
+            security.verdict === 'pass'
+              ? 'secondary'
+              : security.verdict === 'fail'
+                ? 'destructive'
+                : 'outline'
+          }
+        >
+          {verdictLabel}
+        </Badge>
+      </div>
+      <p className="text-xs text-muted-foreground">{security.note}</p>
+      <dl className="grid gap-x-4 gap-y-1 md:grid-cols-2">
+        <dt className="text-muted-foreground">Declared tools</dt>
+        <dd className="tabular-nums">
+          {security.declaredTools ?? 'not recorded'}
+        </dd>
+        <dt className="text-muted-foreground">Exposed tools</dt>
+        <dd className="tabular-nums">
+          {security.exposedTools ?? 'not recorded'}
+        </dd>
+        <dt className="text-muted-foreground">Undeclared exposed</dt>
+        <dd className="break-all text-xs">
+          {security.undeclaredTools.length === 0
+            ? security.exposedTools === null
+              ? 'not measured'
+              : 'none'
+            : security.undeclaredTools.join(', ')}
+        </dd>
+        <dt className="text-muted-foreground">Secret scan</dt>
+        <dd className="text-xs">
+          {security.secretScan === 'not-scanned'
+            ? 'not scanned - never shown as clean'
+            : security.secretScan === 'hit'
+              ? `${security.secretHitCount} hit(s) - values never shown`
+              : 'clean - 0 hits'}
+        </dd>
+      </dl>
+      <ul className="space-y-2">
+        {security.rows.map((row) => (
+          <li key={row.id} className="rounded border p-2">
+            <div className="flex flex-wrap items-baseline gap-2">
+              <span className="font-medium">{row.label}</span>
+              <Badge variant={securityStateVariant(row.state)}>
+                {SECURITY_STATE_LABELS[row.state]}
+              </Badge>
+              <span className="text-[11px] text-muted-foreground">
+                source: {row.source}
+              </span>
+            </div>
+            <p className="mt-1 text-xs text-muted-foreground">{row.detail}</p>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
 }
 
 /**
@@ -104,6 +202,15 @@ export function CatalogProvenanceSection({
   catalogHash?: string;
 }) {
   const { counts } = register;
+  const needsAttention = counts.untagged + counts.provisional;
+  const [attentionOnly, setAttentionOnly] = useState(counts.untagged > 0);
+  const visibleConstants = attentionOnly
+    ? register.constants.filter(
+        (constant) =>
+          constant.tag === 'untagged' || constant.tag === 'provisional',
+      )
+    : register.constants;
+  const hiddenCount = register.constants.length - visibleConstants.length;
   return (
     <section className="space-y-2" aria-label="Catalog provenance">
       <div className="flex flex-wrap items-center gap-2">
@@ -117,7 +224,7 @@ export function CatalogProvenanceSection({
         default.
       </p>
       <dl className="grid gap-x-4 gap-y-1 md:grid-cols-2">
-        <dt className="text-muted-foreground">Provenance hash</dt>
+        <dt className="text-muted-foreground">Current register hash</dt>
         <dd className="select-all break-all font-mono text-xs">
           {register.provenanceHash}
         </dd>
@@ -130,6 +237,11 @@ export function CatalogProvenanceSection({
           {register.standing} - the publication gate decides release
         </dd>
       </dl>
+      <p className="text-xs text-muted-foreground">
+        The register hash is computed from the register now; it is not a hash
+        the run recorded. The run catalog hash is the pin stored in this run's
+        manifest - compare the two and file a finding when they differ.
+      </p>
 
       <fieldset className="flex flex-wrap items-center gap-2">
         <legend className="sr-only">Tag split</legend>
@@ -174,6 +286,13 @@ export function CatalogProvenanceSection({
         </dd>
       </dl>
 
+      <p className="text-xs text-muted-foreground">
+        Run-scoped tag split, untagged probe and publication rejection: not
+        published - this projection is catalog-wide, the run's used-constant ids
+        are not stored in the report, and the publication gate does not consume
+        the register today.
+      </p>
+
       {register.provisionalGaps.length === 0 ? null : (
         <details>
           <summary className="cursor-pointer text-xs text-muted-foreground">
@@ -185,79 +304,111 @@ export function CatalogProvenanceSection({
         </details>
       )}
 
-      <details>
+      <div className="flex flex-wrap items-center gap-2 text-xs">
+        <Button
+          size="sm"
+          variant={attentionOnly ? 'secondary' : 'outline'}
+          aria-pressed={attentionOnly}
+          onClick={() => setAttentionOnly((value) => !value)}
+        >
+          Needs attention only
+        </Button>
+        <span className="text-muted-foreground tabular-nums">
+          Showing {visibleConstants.length} of {register.constants.length}
+          {hiddenCount > 0 ? ` - ${hiddenCount} hidden` : ''}
+        </span>
+      </div>
+
+      <details open={needsAttention > 0}>
         <summary className="cursor-pointer text-xs text-muted-foreground">
-          Constant table ({register.constants.length} shown
+          Constant table ({visibleConstants.length} shown
           {register.truncated > 0
             ? `, ${register.truncated} more not shown`
             : ''}
           )
         </summary>
-        <div className="mt-1 overflow-auto">
-          <table className="w-full text-xs">
-            <caption className="sr-only">
-              Catalog constants with tag, value, unit, domain and register entry
-            </caption>
-            <thead>
-              <tr className="text-left text-muted-foreground">
-                <th scope="col" className="py-1 pr-2 font-medium">
-                  Constant
-                </th>
-                <th scope="col" className="py-1 pr-2 font-medium">
-                  Tag
-                </th>
-                <th scope="col" className="py-1 pr-2 font-medium">
-                  Value
-                </th>
-                <th scope="col" className="py-1 pr-2 font-medium">
-                  Domain
-                </th>
-                <th scope="col" className="py-1 font-medium">
-                  Register entry
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {register.constants.map((constant) => (
-                <tr key={constant.id} className="border-t border-border/60">
-                  <th
-                    scope="row"
-                    className="py-1 pr-2 text-left font-mono font-normal"
-                  >
-                    {constant.id}
+        {register.constants.length === 0 ? (
+          <p className="mt-1 text-xs text-muted-foreground">
+            No catalog constants are registered for this run. Build one from a
+            seed-1 season to inspect its provenance.
+          </p>
+        ) : (
+          <div className="mt-1 overflow-auto">
+            <table className="w-full text-xs">
+              <caption className="sr-only">
+                Catalog constants with tag, value, unit, domain, register entry,
+                test id and retrieval evidence
+              </caption>
+              <thead>
+                <tr className="text-left text-muted-foreground">
+                  <th scope="col" className="py-1 pr-2 font-medium">
+                    Constant
                   </th>
-                  <td className="py-1 pr-2">
-                    <Badge variant={tagVariant(constant.tag)}>
-                      {TAG_LABELS[constant.tag]}
-                    </Badge>
-                    {constant.decision === null ? null : (
-                      <span className="ml-1 text-[10px] text-muted-foreground">
-                        {constant.decision}
-                        {constant.decisionExpiresOn === null
-                          ? ''
-                          : ` until ${constant.decisionExpiresOn}`}
-                      </span>
-                    )}
-                  </td>
-                  <td className="py-1 pr-2 tabular-nums">
-                    {constant.value === null
-                      ? register.uncoveredLowConfidence.includes(constant.id)
-                        ? 'source unavailable'
-                        : '-'
-                      : `${constant.value}${constant.unit === null ? '' : ` ${constant.unit}`}`}
-                  </td>
-                  <td className="py-1 pr-2">{constant.domain ?? '-'}</td>
-                  <td className="py-1 break-all text-muted-foreground">
-                    {constant.registerEntry ??
-                      (constant.tag === 'untagged'
-                        ? 'No source or provisional entry covers this constant'
-                        : 'source unavailable - no citation recorded')}
-                  </td>
+                  <th scope="col" className="py-1 pr-2 font-medium">
+                    Tag
+                  </th>
+                  <th scope="col" className="py-1 pr-2 font-medium">
+                    Value
+                  </th>
+                  <th scope="col" className="py-1 pr-2 font-medium">
+                    Domain
+                  </th>
+                  <th scope="col" className="py-1 font-medium">
+                    Register entry
+                  </th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody>
+                {visibleConstants.map((constant) => (
+                  <tr key={constant.id} className="border-t border-border/60">
+                    <th
+                      scope="row"
+                      className="py-1 pr-2 text-left font-mono font-normal"
+                    >
+                      {constant.id}
+                    </th>
+                    <td className="py-1 pr-2">
+                      <Badge variant={tagVariant(constant.tag)}>
+                        {TAG_LABELS[constant.tag]}
+                      </Badge>
+                      {constant.decision === null ? null : (
+                        <span className="ml-1 text-[10px] text-muted-foreground">
+                          {constant.decision}
+                          {constant.decisionExpiresOn === null
+                            ? ''
+                            : ` until ${constant.decisionExpiresOn}`}
+                        </span>
+                      )}
+                    </td>
+                    <td className="py-1 pr-2 tabular-nums">
+                      {constant.value === null
+                        ? register.uncoveredLowConfidence.includes(constant.id)
+                          ? 'source unavailable'
+                          : '-'
+                        : `${constant.value}${constant.unit === null ? '' : ` ${constant.unit}`}`}
+                    </td>
+                    <td className="py-1 pr-2">{constant.domain ?? '-'}</td>
+                    <td className="py-1 break-all text-muted-foreground">
+                      {constant.registerEntry ??
+                        (constant.tag === 'untagged'
+                          ? 'No source or provisional entry covers this constant'
+                          : 'source unavailable - no citation recorded')}
+                      <span className="mt-0.5 block text-[10px]">
+                        {constant.testId === null
+                          ? 'No test id recorded'
+                          : `Test id: ${constant.testId}`}
+                        {' · '}
+                        {register.retrievalBacked.includes(constant.id)
+                          ? 'Retrieval evidence recorded'
+                          : 'No retrieval evidence recorded'}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </details>
     </section>
   );
@@ -318,6 +469,10 @@ export function EvidenceCard({ report }: { report: RunReportView }) {
             <p className="text-muted-foreground">{validity.note}</p>
           ) : null}
         </section>
+      )}
+
+      {validity?.security === undefined ? null : (
+        <V9SecuritySection security={validity.security} />
       )}
 
       {report.catalogProvenance === undefined ? null : (

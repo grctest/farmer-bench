@@ -132,3 +132,19 @@ Legend: yes = surfaced and usable; partial = exists but incomplete, buried or re
 - Supplier standing from settlement history, holds and their clearing actions are engine state.
 - Stock caps, input prices and inventory units are catalog/engine truth.
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): workspace tabs; ~75 code sentences.
+- **Still open:**
+  - There is no Input market desk. The `inputs` Shop tab is a flat product list with an Order button (`shop-dialog.tsx:8-12`, `150-200`), and the Market desk's Input prices card (`market-desk.tsx:560-602`) shows only price, change and owned quantity.
+  - The quote's honest numbers are dropped: `available`, `capUnits`, `rationingPct`, `substitutes`, `strikeExpected`, `priceShockApplied`, `supplierStandingPriceMultiplier`, `etaDay` and `bulkDiscounts` are all computed in `inputMarketQuote` and none is rendered.
+  - No shock banner: `activeShocks` from `get_input_market` and the market rhythm readout never reach the dashboard, and `context.desks.market.events` is a different system.
+  - No hold state: holds are persisted as application markers and read by `supplierHoldOnRecord` (`credit.ts:794-804`), but nothing tells the player a hold exists, on which supplier, for how much, or what clears it; only the `clear_supplier_hold` tool can act.
+  - No substitution picker; the alternate product path is not exposed as an action, so a shortfall cannot be filled deliberately and the "never mints extra inventory" promise cannot be shown.
+  - No supplier history and no dated "shock ended" note.
+  - `InputMarketObservation` (in-transit cash, scheduled orders, seed shortage alerts) is not part of `TurnContext` or `DeskViews` (`protocol.ts:925-970`).
+  - The order form cannot show the delivered quantity, so the player experiences a rationed delivery as a silent partial order.
+  - No suggestion card ("Fertilizer is rationed - your standing delivers 380 of 500 L") exists in `suggestions.ts:97-341`.
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

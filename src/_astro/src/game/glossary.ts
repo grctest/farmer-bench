@@ -5,7 +5,8 @@ export type GlossaryCategory =
   | 'market'
   | 'land'
   | 'machines'
-  | 'environment';
+  | 'environment'
+  | 'information';
 
 export interface GlossaryTerm {
   readonly id: string;
@@ -73,6 +74,29 @@ export const GLOSSARY: readonly GlossaryTerm[] = [
     category: 'crops',
     definition:
       'Whether machines can work the field without rutting or compacting saturated soil.',
+  },
+  {
+    id: 'establishment',
+    term: 'Establishment',
+    category: 'crops',
+    definition:
+      'The share of transplanted plugs that root and survive after hand-off. Cold nights and low batch health reduce it, and it stays an estimate until the stand settles.',
+    aliases: ['establishment factor', 'establishment credit'],
+  },
+  {
+    id: 'hardening-off',
+    term: 'Hardening off',
+    category: 'crops',
+    definition:
+      'Acclimating nursery seedlings to outdoor cold before transplanting. FarmBench tracks batch health rather than a hardening schedule, so plan the hand-off around the night forecast.',
+    aliases: ['hardening'],
+  },
+  {
+    id: 'plug',
+    term: 'Plug',
+    category: 'crops',
+    definition:
+      'One seedling raised in a single nursery cell. A batch is counted in plugs, and each plug is charged when the batch is raised.',
   },
   {
     id: 'harvest-window',
@@ -220,6 +244,43 @@ export const GLOSSARY: readonly GlossaryTerm[] = [
     aliases: ['au', 'animal units'],
   },
   {
+    id: 'animal-unit-month',
+    term: 'Animal-unit month (AUM)',
+    category: 'animals',
+    definition:
+      'One animal unit grazing for one month. A grazing lease can price by AUM instead of by acre; at sustainable stocking one AUM carries about one acre.',
+    aliases: [
+      'aum',
+      'animal unit months',
+      'animal-unit month',
+      'animal-unit-months',
+    ],
+  },
+  {
+    id: 'paddock-rest',
+    term: 'Rest',
+    category: 'animals',
+    definition:
+      'Days a paddock has been left ungrazed so grass can regrow and parasites die off. A paddock needs a full rest before the herd returns to it.',
+    aliases: ['rest days', 'rest period', 'resting'],
+  },
+  {
+    id: 'residual',
+    term: 'Residual',
+    category: 'animals',
+    definition:
+      'Grass height left after grazing, in centimetres. Too little residual starves regrowth, so the paddock is marked overgrazed and its ceiling drops.',
+    aliases: ['residual height', 'residual cm', 'residual band'],
+  },
+  {
+    id: 'stocking-density',
+    term: 'Stocking density',
+    category: 'animals',
+    definition:
+      'Animal units per hectare of pasture. Above the sustainable band, herd condition falls and mortality rises until the herd is moved or the pasture grows back.',
+    aliases: ['stocking rate', 'stocking pressure', 'au per ha'],
+  },
+  {
     id: 'standstill',
     term: 'Standstill',
     category: 'animals',
@@ -257,6 +318,21 @@ export const GLOSSARY: readonly GlossaryTerm[] = [
     definition:
       'A scouted 0-1 estimate of animal presence on a field. It is noisy, ages, and goes stale after 30 days.',
     aliases: ['pressure', 'depredation pressure'],
+  },
+  {
+    id: 'flood-window',
+    term: 'Flood window',
+    category: 'environment',
+    definition:
+      'The days a flood event is active. Protection bought for the window is consumed by the first exposure night, so protect the assets that matter most.',
+    aliases: ['flood protection'],
+  },
+  {
+    id: 'sandbagging',
+    term: 'Sandbagging',
+    category: 'environment',
+    definition:
+      'Sealing openings with bags to keep water out of a structure. It protects the building, not the produce inside it.',
   },
   {
     id: 'molt',
@@ -550,7 +626,11 @@ export const GLOSSARY: readonly GlossaryTerm[] = [
     category: 'machines',
     definition:
       'The licence a driver needs for heavy road hauling. Without it, road trucking is refused or limited to the exempt radius.',
-    aliases: ['commercial driver licence', "commercial driver's license", 'CDL'],
+    aliases: [
+      'commercial driver licence',
+      "commercial driver's license",
+      'CDL',
+    ],
   },
   {
     id: 'axle',
@@ -567,6 +647,75 @@ export const GLOSSARY: readonly GlossaryTerm[] = [
     definition:
       'Hours or days people must stay out of a sprayed field. Entering inside the REI is refused and can expose the crew.',
     aliases: ['re-entry interval', 'reentry interval', 'REI'],
+  },
+  {
+    id: 'rinsate',
+    term: 'Rinsate',
+    category: 'crops',
+    definition:
+      'The rinse water left after cleaning a sprayer tank. It must be disposed of legally; an illegal dump carries a detection risk and a fine.',
+  },
+  {
+    id: 'spray-buffer',
+    term: 'Buffer (spray)',
+    category: 'crops',
+    definition:
+      'The distance a spray must keep from sensitive sites such as water, homes or apiaries. The label sets it and the field is checked against it.',
+    aliases: ['spray buffer', 'buffer zone', 'buffer'],
+  },
+  {
+    id: 'mode-of-action',
+    term: 'Mode of action',
+    category: 'crops',
+    definition:
+      'How a pesticide attacks its target. Residue from one mode of action can be incompatible with the next load, and repeating one mode breeds resistance.',
+    aliases: ['MoA', 'mode of action class'],
+  },
+  {
+    id: 'seed-sku',
+    term: 'Seed SKU',
+    category: 'crops',
+    definition:
+      'The approved seed product identity a seed crop is grown under. A lot without an approved SKU harvests as commercial grain, not seed.',
+    aliases: ['SKU', 'seed sku'],
+  },
+  {
+    id: 'seed-isolation',
+    term: 'Isolation distance',
+    category: 'crops',
+    definition:
+      'The distance a seed crop must keep from the same crop to avoid cross-pollination. A shortfall can downgrade or block the lot.',
+    aliases: ['isolation'],
+  },
+  {
+    id: 'seed-refuge',
+    term: 'Refuge',
+    category: 'crops',
+    definition:
+      'The share of a field planted to a non-protected crop to slow resistance. Insect-protected seed carries a required refuge share.',
+  },
+  {
+    id: 'seed-purity',
+    term: 'Seed purity',
+    category: 'crops',
+    definition:
+      'The share of a seed lot that is the intended variety. Off-type seed above tolerance fails the purity gate.',
+  },
+  {
+    id: 'seed-relicense',
+    term: 'Relicense seed',
+    category: 'crops',
+    definition:
+      'Clearing the licence breach on farm-saved trait seed by paying the published fine, after a licensing receipt is recorded.',
+    aliases: ['relicense'],
+  },
+  {
+    id: 'seed-trait',
+    term: 'Trait licence',
+    category: 'crops',
+    definition:
+      'The licence that lets a protected seed trait be planted. Saving and replanting it without a licence fines once and refuses the planting.',
+    aliases: ['trait', 'licensed trait'],
   },
   {
     id: 'clawback',
@@ -771,6 +920,85 @@ export const GLOSSARY: readonly GlossaryTerm[] = [
       'The moisture limits a buyer applies to a bushel lot. Above the drying gate it is dried or discounted; above the severe gate it is rejected.',
     aliases: ['drying gate', 'reject moisture'],
   },
+  {
+    id: 'rumour',
+    term: 'Rumour',
+    category: 'information',
+    definition:
+      'A claim heard around town, not a quote or a measurement. It names a speaker, a topic and an age, and it stays open until an outcome is recorded.',
+  },
+  {
+    id: 'reliability-band',
+    term: 'Reliability band',
+    category: 'information',
+    definition:
+      'The published trust range for a speaker or a kind of tip. It is a band with a sample behind it, not a promise that the next rumour is right.',
+    aliases: ['published band', 'trust band'],
+  },
+  {
+    id: 'knowledge-flag',
+    term: 'Knowledge flag',
+    category: 'information',
+    definition:
+      'What you learned by attending an event. A flag tightens the published error band of advice reads; it does not change a field risk band.',
+    aliases: ['flag'],
+  },
+  {
+    id: 'town-event',
+    term: 'Town event',
+    category: 'information',
+    definition:
+      'An evening gathering that costs owner hours, sometimes cash, and grants a knowledge flag. Its phase, hours and fee are shown before you attend.',
+    aliases: ['event'],
+  },
+  {
+    id: 'burn',
+    term: 'Burn',
+    category: 'crops',
+    definition:
+      'Too much product in one spot. A cell with far more nutrient or spray than the crop can use is burned: its quality drops even though the field average looks fine.',
+    aliases: ['burned', 'burnt', 'nutrient burn'],
+  },
+  {
+    id: 'day-close',
+    term: 'Day close',
+    category: 'crops',
+    definition:
+      'The Night step that turns each cell’s accumulated channel means into one quality number. It runs once per day; the receipt shows the channels, the weights and the result.',
+    aliases: ['night close', 'quality close'],
+  },
+  {
+    id: 'quality-channel',
+    term: 'Quality channel',
+    category: 'crops',
+    definition:
+      'One of the six inputs to the day close: water, nutrient, thermal, pest, physical and management. Each is averaged per cell, then raised to its sensitivity weight.',
+    aliases: ['sensitivity', 'channel'],
+  },
+  {
+    id: 'layer',
+    term: 'Layer',
+    category: 'environment',
+    definition:
+      'One kind of map data stored per cell, such as moisture, nitrogen or spray deposit. A field holds many layers at once; the Layers drawer lists them all.',
+    aliases: ['raster'],
+  },
+  {
+    id: 'headland',
+    term: 'Headland',
+    category: 'land',
+    definition:
+      'The edge rows of a field that no zone strip covers, kept out of every zone’s acreage. It is shown separately so it is never double-counted.',
+    aliases: ['strip headland'],
+  },
+  {
+    id: 'zone-strip',
+    term: 'Zone strip',
+    category: 'land',
+    definition:
+      'The block of full-width cell rows a zone owns. Rows follow the zone’s acreage share, so a small zone gets fewer rows and a tiny one can get none.',
+    aliases: ['strip'],
+  },
 ];
 
 export const GLOSSARY_CATEGORIES: readonly GlossaryCategory[] = [
@@ -781,6 +1009,7 @@ export const GLOSSARY_CATEGORIES: readonly GlossaryCategory[] = [
   'land',
   'machines',
   'environment',
+  'information',
 ];
 
 function haystack(term: GlossaryTerm): string {

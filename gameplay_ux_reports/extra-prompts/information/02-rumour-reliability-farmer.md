@@ -133,3 +133,22 @@ Legend: yes = a designed surface exists; partial = raw or partial data is shown;
 - Confirmed/contradicted outcomes do not exist yet (`RumourItem.stateChange` is always false, `info-network.ts:216`); a track record needs a persisted outcome record first.
 - Knowledge-flag effects on risk rates are engine-owned; today flags only scale advice fidelity (`info-network.ts:660-672`).
 - Flag expiry is unmodelled (`info-network.ts:687`), and event content and flags come from `FARM_EVENT_OFFERS` (`info-network.ts:595-631`); the UI does not author them.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-04-information-integrity-interaction-validity.md`.
+- **Delivered since the report** (wave run, per the area plan): evidence drawer, release panel + `GET /release`, integrity and run-verify tabs (Boundaries/Records/Money), info workbench, scheduler fairness.
+- **Still open:**
+  - **No track record to read.** The engine sends `trackRecord: 'not-recorded'` (`info-network.ts:763`) and the UI prints a one-line note (`info-desk.tsx:588-590`); there is no hits/misses field, no speaker card and no sample size, so the prompt's "right 4 of 5" band cannot be rendered.
+  - **No ranking by trust.** Rows arrive in fixed briefing-tag order (`info-network.ts:334-342`, `349-356`) and the board slices the first three (`info-desk.tsx:510`) rather than ordering by band; the band never changes the board's order.
+  - **One speaker for every rumour.** `rumourItem` defaults `sourceTag` to `neighbour_coffee` (`info-network.ts:240`) and `seededBriefingRumours` never passes another (`373-378`), so "compare speakers", "multiple speakers disagree" and the repetition misconception have nothing to show.
+  - **No compare or close verbs.** `RUMOUR_INSPECT` only links topics to market/fields tools (`info-desk.tsx:396-413`, `592-602`); there is no Sources view and no confirmed/contradicted outcome to close.
+  - **Event calendar is not on the day planner.** It lives inside the Town board card (`info-desk.tsx:619-698`); there is no chip on the day planner and no "what you already know" line beside tonight's events.
+  - **Feasibility is not previewed per event.** Phase, hours and fee are shown (`info-desk.tsx:640-654`), but Attend is disabled only for `alreadyAttended` or tool unavailability (`673-675`); `WRONG_PHASE`, `NO_OPERATOR` and `INSUFFICIENT_FUNDS` are only checked on submit (`info-network.ts:560-581`).
+  - **`attend_event` is a specialist fallback.** It has no curated catalog entry, so it is built by the specialist branch (`action-catalog.ts:1620-1636`) and excluded from the grouped chores (`GameScreen.tsx:273-276`); its event select lists raw ids because the schema has no `enumNames` (`action-catalog.ts:1444-1471`, `info-events.ts:38-42`).
+  - **The flag shelf is on the Info desk, not the farm desk** (`info-desk.tsx:700-745`), and no work order or field card ever names a flag.
+  - **The field risk strip cannot link a flag.** It renders the ordinary `fieldRisk` chips (`info-desk.tsx:747-779`; `crop-plan.ts:201`) and says in copy that no flag changes those bands (`info-desk.tsx:775-779`).
+  - **Attendance has no structured receipt.** The inbox prints a text line per entry (`journal-panel.tsx:386-388`) and Alerts flatten to `summaryOf` (`463`, `468`), so there is no "Learned from the harvest fair: ..." line or flag-earned moment.
+  - **No glossary terms** for rumour, reliability band, knowledge flag or event (`glossary.ts:1-757`).
+- **Verification:** 2026-12-13 wave audit (area plan wave status); spot-checked in source: the Town board groups rumours by speaker (`info-desk.tsx:737-741`) with an event calendar (`:911`) and knowledge-flag shelf (`:1025-1032`); `trackRecord` is still 'not-recorded' (`info-network.ts:763`, UI `info-desk.tsx:842-846`) and no hits/misses ranking exists.

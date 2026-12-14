@@ -204,7 +204,7 @@ export function disasterRecoveryPaidCents(
   yearIndex: number,
 ): number {
   const value =
-    state.programsState?.funds[
+    state.programsState?.funds?.[
       disasterRecoveryKey(eventId, fieldId, yearIndex)
     ];
   const aidCents =
@@ -231,7 +231,7 @@ export function disasterAidPoolRemaining(
   state: FarmState,
   kind: DisasterAidKind,
 ): number {
-  const value = state.programsState?.funds[`${kind}_disaster`];
+  const value = state.programsState?.funds?.[`${kind}_disaster`];
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
     ? value
     : DISASTER_AID_POOLS_CENTS[kind];

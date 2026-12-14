@@ -130,3 +130,21 @@ Legend: yes = a dedicated surface exists today; partial = reachable through a ge
 - The 650 °C·d per-cut cycle, bloom, flower-quality and vase-life models are engine calibration; the UI displays them.
 - Cooler capacity and the demand cap are engine truth.
 - Florist A/B/C/cull grades, the demand cap and settlement are engine and catalog truth; the UI never recomputes them.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-01-consequence-chains.md`.
+- **Delivered since the report** (wave run, per the area plan): work-window strip with wrap-around, alert ranking/dedupe/critical floor, HUD deadline pin, herd care-due card.
+- **Still open:**
+  - The four-cut season is the prompt's spine and the UI never shows it: `cutsThisYear`, `expectedCutsPerYear` and `gddToNextCut` are published on the field (`observe-views.ts:2798-2815`) and read by nothing in `src/_astro`.
+  - Cut windows are engine-gated (`flowerCutWindowAllows`, `flower-contract.ts:120-140`) but the Guided harvest form is generic (`action-dialog.tsx:151-210`), so a cut outside Jun 1-20 / Jul 1-20 / Aug 1-20 / Sep 1-20 is only discovered as a rejection code explained by `explainCode` (`language.ts:3-38`).
+  - Pollination is a real yield lever - 0.5 hives/ac and a `light` sensitivity for cut flowers (`bees.ts:614-620,656`) - but the pollination block exists only at the flowering stage (`observability.ts:767-830`) and no card shows hive need, effective hives or the shortfall; `manage_bees` is not in the Guided catalog.
+  - The flower cooler is a first-class engine asset - 2,400 bunches, 3.5 °C / 92.5 % RH, 900 ¢/day energy plus 200 ¢/day handling (`infrastructure-assets.ts:370-390`) - but the Storage desk shows only generic structure capacity and a cut-flowers class hint (`storage-desk.tsx:143-150,152-249`); no warm-hold shelf, no vase-life bar, no running energy cost.
+  - Vase life, turgor and damage are published per lot (`observability.ts:344-370`) and never rendered; the flower guidance in `lot-quality.ts:798-829` can only warn from temperature and storability, not from the persisted vase-life snapshot.
+  - Demand headroom is confined to the Finance desk summary (`finance-desk.tsx:726-779`); the sale dialog opened from the `florist` action shows no remaining bunches, no cull exclusion and no expected grade, so the cap is met as a `CAPACITY_EXCEEDED` surprise.
+  - The grade ladder `florist_a/b/c/cull` (`flower-contract.ts:29-38`) is engine truth but the UI shows a bare grade string in a lot passport (`storage-desk.tsx:82-140`), with no explanation of the haircut or the cull exclusion.
+  - A cull bunch has no visible exit: the Guided `dispose` action is `collect_waste` (`action-catalog.ts:574-580`), not the flower disposal that the sale path names.
+  - `hold_flowers` is not in the Guided catalog (`action-catalog.ts:42-949`), so no Guided verb can cool a lot; it is reachable only through the tool index, and the Storage desk quick actions never list it.
+  - There is no empty state, and no glossary entry for vase life, cull or demand cap, so first-use terms fall back to the generic code text.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

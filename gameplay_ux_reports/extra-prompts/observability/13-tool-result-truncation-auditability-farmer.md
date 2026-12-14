@@ -135,3 +135,20 @@ Legend: yes = present and complete; partial = present but incomplete, generic, o
 - Digest computation and canonical hashing are engine core (`canonicalHash`).
 - Cache behaviour and read-only projections are engine/runner contract.
 - If a critical field is not preserved, that is an engine bounding fix; the UI can only disclose and offer a narrower read.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-03-observability-operations-spatial.md`.
+- **Delivered since the report** (wave run, per the area plan): notices/domains/capacity/cash-flow/spatial projections, Farm Desk shell, Zone Board with quality, Work Orders desk with coverage receipt, Grid telemetry drawer, Day Clock/sleep dialog, Night desk, spatial evidence card.
+- **Still open:**
+  - `src/_elysia/app/src/protocol.ts:1221-1229` reduces a tool result to `ok`, `name`, `code`, `message`, `ignoredArgs` and primitive `details`, so the structured receipt has no typed home and the `critical` object is discarded.
+  - `src/_elysia/app/src/sessions/manager.ts:273-286` caps details at 20 keys and 200 characters per string; `preview` is cut to 200 characters of its 2,000, and `digest` is shown without context.
+  - `src/_astro/src/islands/PlayScreen.tsx:624-670` renders badges, tool name, message and ignored args - none of the receipt fields.
+  - `src/_astro/src/components/game/journal-panel.tsx:200-225` dumps primitive details as a two-column grid with no units, no verify and no critical section.
+  - `src/_astro/src/islands/RunDetail.tsx:597-640` and `src/_astro/src/components/game/decision-trace-panel.tsx` show tool calls per tick; the transcript row has no bytes, limit, digest or truncation flag (`dispatcher.ts:985-992`).
+  - `src/_elysia/app/src/sessions/manager.ts:697-760` previews calls by invoking the tool directly with `dry_run`, bypassing `boundToolResultData` (`dispatcher.ts:979`) - a large preview can be returned unbounded while the same committed read is bounded.
+  - `src/farmbench/runner/dispatcher-transcript.ts:45-47,95-97` caches the projected observation before bounding, so a later `mode:'delta'` read diffs against untruncated data that the player never saw.
+  - `dispatcher-transcript.ts:257-266` returns a receipt without a `digest` when the payload is unserializable, so that case cannot be audited.
+  - No readable-units formatter exists in `src/_astro/src/game/format.ts` for byte counts.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

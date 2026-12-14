@@ -126,3 +126,19 @@ Legend: yes = the mode can do this today; partial = a fragment exists but not th
 - The zonal crop lifecycle, fanout planning and settlement are engine-owned (`crop-zones.ts`, `zone-fanout.ts`, `crop-zone-commit.ts`).
 - Zone geometry, strip assignment and per-zone completion are engine-owned (`field-zones.ts`, `grid-tick.ts`).
 - Acreage and headland rules are engine-owned; the UI only reconciles the totals the engine publishes.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-03-observability-operations-spatial.md`.
+- **Delivered since the report** (wave run, per the area plan): notices/domains/capacity/cash-flow/spatial projections, Farm Desk shell, Zone Board with quality, Work Orders desk with coverage receipt, Grid telemetry drawer, Day Clock/sleep dialog, Night desk, spatial evidence card.
+- **Still open:**
+  - `src/_astro/src/game/view-model.ts:130` `fieldTiles` keeps only id, label, crop, stage and acres, so the zone array already published at `observe.ts:3721` never reaches the map or the field card.
+  - `src/_astro/src/components/game/field-desk.tsx:98` `scalarEntries` recurses only plain objects (`:120`), so `zones` (an array) contributes nothing; the field hints at `:160` cannot show per-zone state.
+  - `src/_astro/src/components/game/action-dialog.tsx:202` hides any optional argument behind the Expert JSON editor; a student has no zone picker, no per-zone row and no skip reason before pressing `Do it`.
+  - The fanout plan is computed at commit time (`registry-work-orders.ts:292` `headlineSkips`), so the first time a student learns a zone will be skipped is after the work is booked.
+  - `src/farmbench/engine/observe.ts:1651` `WorkOrderObservation` omits `committedZones`, so the UI cannot show which zones settled or link a repeat to the existing receipt.
+  - No component renders a settlement receipt per zone; `ZonedHarvestSettlement` travels as a tool envelope detail and is shown as an unlabelled `key: value` list in the journal.
+  - `src/_astro/src/game/glossary.ts` has no "zone" or "fanout" entry, so the first-use explanations have no home.
+  - The AI cockpit job view (`AIScreen.tsx:735`) shows day and phase only; no fanout plan, skipped zones or settlement ids.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

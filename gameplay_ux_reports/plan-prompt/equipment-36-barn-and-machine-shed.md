@@ -134,3 +134,20 @@ Legend: yes = the mode exposes the task end to end; partial = something exists b
 - The storm path may currently spare laid-up machines without rechecking shed condition; the UI must not promise protection the engine does not give.
 - Insurance and capacity-loss interactions with livestock systems are engine-side.
 - Build pricing and the condition/resale basis are engine and catalog facts.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-08-equipment-fleet.md`):
+  - loader bay
+- **Still open** (this report's own Gaps):
+  - Structures have no home of their own. They appear as one kind among many in the equipment list (`equipment-desk.tsx:321-331,668-684`) and as anonymous capacity bars in Storage (`storage-desk.tsx:319-361`); there is no "Farmstead" card that names the barn and shed as places. - still open
+  - The failure consequence is engine-only. `FAILED_BARN_CAPACITY_LOSS_HEAD = 20` and `barnCapacityLossHead` exist (`infrastructure-assets.ts:1162-1182`), but the housing projection carries only id, name, capacity and condition (`observation.ts:1177-1194`), so the player never sees the risk before it lands. - still open
+  - Storm and flood are projected and dropped. `StorageStructureView` includes `stormDamagePct` and `floodProtected` (`protocol.ts:832-833`), yet the card renders just condition and grain-risk badges (`storage-desk.tsx:345-358`). - still open
+  - Repair is one undifferentiated verb. The engine distinguishes condition repair from storm-damage clearing, but the form shows neither the split nor the "only at 100%" rule, so a partial repair reads as a full fix. - still open
+  - Lay-up is a tool, not a state. There is no shed roster with machine names, lay-up dates, cover status or a condition trend while stored, and the machine list does not say which machines are under cover. - still open
+  - Protection has no decision surface. `protect_flood_assets` exists but is not paired with the 15% exposure, the storm forecast or a projected-damage number. - still open
+  - Sale hides contents. `sell_structure` does not show what happens to housed animals or stored machines before confirmation. - still open
+  - The 40% storm cap is never stated, so damage can read as arbitrary when it stops rising. - still open
+  - The asset-watch list, which already unifies structures, pumps and machines (`observe-views.ts:1948-2066`), is not surfaced at all. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

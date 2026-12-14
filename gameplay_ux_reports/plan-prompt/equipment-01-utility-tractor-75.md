@@ -136,3 +136,24 @@ Legend: yes = the mode exposes the task end to end; partial = an action exists b
 - Wear, breakdown hazard, fuel burn and service intervals are engine mechanics; the UI only shows them.
 - Auction commission, transport and lien release are server-side settlement rules.
 - Field-work pace being implement-governed rather than tractor-governed is a core simulation detail the UI can only reflect.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-08-equipment-fleet.md`):
+  - dealer browser/compare
+  - machine identity page
+  - calibration state
+- **Still open** (this report's own Gaps):
+  - The fantasy is already spent: the starting fleet includes a used `utility_tractor_75` at 65% condition and 3,200 h (`equipment.json:1003-1008`; instantiated in `scenario.ts:590`). The game never frames it as "your inherited tractor", so a Shop pitch for a first tractor would be dishonest. - still open
+  - No dealer browser: `shop-dialog.tsx:124-131` is a single "Buy machinery" button, and the Guided `buy_machine` dialog renders no fields at all because `equipmentId` is optional in the generated schema and optional inputs are hidden (`action-catalog.ts:411-417`; `deriveInputs` at `action-catalog.ts:1188-1266`). - _likely addressed - verify_ (wave: "dealer browser/compare")
+  - Even in Manual, `equipmentId` is a free-text field: `buildEntityOptions` has machine ids but no equipment or implement options (`entity-options.ts:46-72`), so the player must already know the catalog id. - still open
+  - The machine is named by catalog id. `machineView` sets `name: machine.equipmentId ?? machine.machineId` (`observation.ts:890`), so the fleet reads `utility_tractor_75`, not "Utility tractor (75 hp)". - still open
+  - The power ceiling cannot be explained because the data is absent: `MachineView` has no `powerHp` or `tier`, and the implement is a text id. `powerCheck` only works when the machine record happens to report engine kW (`machine-dossier.ts:1057-1115`). - still open
+  - There is no job preview in the action flow. Mud/frost/wind warnings appear only in the Equipment dossier for a field already linked to the machine (`equipment-desk.tsx:866-899`), not before a work order. - still open
+  - Purchase has no NAV impact preview and no condition disclosure for used units, which mint at 58% condition and 2,000 h (`machinery.ts:1186-1199`; `USED_MACHINE_CONDITION` at `machinery.ts:692`). - still open
+  - Auction is a blind action: the listing form has no machine picker in Guided (`action-catalog.ts:822-828`), and the "Auction check" shows dependent orders and fields but no hammer estimate, commission, transport, relist fee, lien or net (`equipment-desk.tsx:1281-1322`). - still open
+  - Breakdown recovery is only a badge. `repairTimeDays` is shown, but there is no readiness countdown, no "Schedule maintenance" primary action and no contractor fallback in the panel. - still open
+  - Calibration shows ages without judgement: the table prints days since each stamp (`equipment-desk.tsx:1010-1037`) but no overdue chip or consequence text, even though calibration is a real gate. - _likely addressed - verify_ (wave: "calibration state")
+  - Machinery has no hints (`hints.ts:4-30`), no suggestions (`suggestions.ts:97-330`), no achievements (`achievements.ts:45-100`) and no tutorial beyond the generic plant/tend/harvest/sell loop (`tutorial.ts:82-120`). - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

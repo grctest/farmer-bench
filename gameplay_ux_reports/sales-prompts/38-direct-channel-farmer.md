@@ -132,3 +132,20 @@ Legend: yes = the surface exists and is named; partial = the capability exists o
 - Premium percentages, capacity limits, labour rates and standing deltas are engine and catalog calibration.
 - Which channels exist and their certification requirements are catalog truth.
 - Certification state comes from the certification system; the UI only gates on it.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: in-progress.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`.
+- **Delivered since the report:** market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - There is no channel card. The guided sale wizard treats `sell_spot`, `sell_direct` and `sell_product` as interchangeable buttons (`grain-sale-wizard.tsx:35-38`), so the CSA and the food hub look like the same verb with a different label.
+  - `channel_id` is effectively free text. `buildEntityOptions` only offers records from `TurnContext` (`entity-options.ts:34-115`), and catalog channels are not records, so a player must know an internal id to use `sell_direct`.
+  - The rich channel read model already exists in `get_market_channels` (`quotes.ts:277-365`) - premium, sold today, remaining capacity, unit, gate satisfaction, counter key - and is never rendered as a board.
+  - Labour is deducted inside the sale with no pre-commit estimate; the wizard preview estimates from `estimateSale` only (`sale-estimate.ts:13-43`), which knows nothing about channel labour or premium.
+  - The certification gate appears only as a refusal code after the fact, with no locked card and no link to the Certification desk.
+  - Standing changes are posted but not shown per channel, and no history of on-time, late or unfulfilled events is kept.
+  - Tomorrow's premium is never estimated from today's standing, so the feedback loop the prompt wants is invisible.
+  - The capacity counter is per channel, crop and unit (`direct-channels.ts:21-26`), but the UI never shows the unit it is counting in.
+  - The AI cockpit does not compare channels or report the standing outcome.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

@@ -129,3 +129,20 @@ Legend: yes = the surface supports it today; partial = an adjacent element exist
 - The calibration registry, its claims, the release gate and the report builder are engine authority.
 - Band acceptance is validity authority; both verdicts are computed there, not in the UI.
 - The release workflow consumes both paths; the UI displays the verdicts and their reasons.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Not supported** · status `triage` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-04-information-integrity-interaction-validity.md`.
+- **Delivered since the report** (wave run, per the area plan): evidence drawer, release panel + `GET /release`, integrity and run-verify tabs (Boundaries/Records/Money), info workbench, scheduler fairness.
+- **Still open:**
+  - Nothing crosses the API: `DeskViews` (`src/_elysia/app/src/protocol.ts:931-962`) has no calibration or validity slice, and the run report validity rows (`src/_elysia/app/src/validity-summary.ts:138-152`) cover manifest, archive, ranking, outcome and provenance only.
+  - The registry is not a path: `CalibrationAcceptanceGate` carries `blockerRegistry` and `blockerReconciliation` but `ok` is decided only by band dispositions and scoped reviews (`calibration.ts:1409-1462`); an `unregistered` conflict never blocks acceptance.
+  - Registry entries carry no rule or claim text - only bandId, kind, owner and needsOperatorData (`calibration.ts:306-311`) - so the prompt's "claim tied to the rule and band" cannot be rendered without engine work.
+  - There is one verdict, not two: `evaluateCalibration(evidence.v8.metrics)` (`gates.ts:514-517`) is the only V8 computation; the blocker registry reaches publication only as optional evidence (`publish-gate.ts:37-39`, `publish-gate.ts:118-121`) and is never compared with the band verdict.
+  - `calibrationEvidenceBlockersValid` validates the blockers' shape only (`gates.ts:388-411`); it proves nothing about agreement with the bands.
+  - `CalibrationBlockerReconciliation.stale` - registry entries no longer observed - has no consequence and no surface (`calibration.ts:379-384`).
+  - The run report has no Calibration section, and the validity summary in the dashboard has no calibration-release row.
+  - No probe, restore or finding affordance exists, so "force a conflict and see if release fails closed" cannot be played.
+  - The AI cockpit job detail shows raw log lines (`src/_astro/src/islands/RunDetail.tsx:558-576` report and `RunDetail.tsx:606-623` transcript) with no path, artifact or verdict structure.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

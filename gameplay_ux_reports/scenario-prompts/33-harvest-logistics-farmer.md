@@ -129,3 +129,19 @@ Legend: yes = directly supported by a player-facing surface; partial = the data 
 - Cart starvation effects on throughput, straw residue and nutrient return are engine models; the UI must not compute them.
 - Contractor capacity, reputation pricing and Night settlement of bookings are engine rules.
 - Harvest yield, machine wear and fuel settlement are engine truth.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): unified sale-gate banner across livestock/milk/flower/grain; field-card primitive; workspace tabs.
+- **Still open:**
+  - `manage_harvest` is one generic specialist tool whose `action` is a free-text enum (`tools/registry/harvest-logistics.ts:31-36`); nothing groups cart, crew and straw into a board, and the Guided Farm renders it as an unlabeled form, not a harvest desk.
+  - No field card shows readiness, machine, cart, starvation badge, straw chip or the next enabling action; the contractor desk lists bookings, not fields. - likely addressed - verify
+  - No cart chip or move-cart control. `assignGrainCart` stores one record per assignment (`harvest-logistics.ts:80-115`) but nothing reads it back into a surface.
+  - Starvation risk is a derived estimate (`harvest-logistics.ts:96-99`); the UI neither shows it nor distinguishes an alert from a measured throughput loss.
+  - Straw fate has no drawer, residue meter or honest unavailable state; `setStrawFate` (`harvest-logistics.ts:207`) is reachable only inside the generic form.
+  - The crew calendar is a 14-day strip of booking spans (`contractor-desk.tsx:430-518`), not a two-week grid with open windows and a conflict state; `WINDOW_OVERLAP` is explained only after refusal.
+  - The booking wizard's estimate is crew cost only (`contractor-plan.ts:48-70`); it does not separate fuel and wear or say what the crew price excludes.
+  - No harvest ledger groups the lines by source; no season view compares a coordinated and a starved harvest.
+  - The per-field/crop-year harvest summaries returned by `manage_harvest status` (`harvest-summary.ts:95-160`) are not projected anywhere in the dashboard.
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

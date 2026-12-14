@@ -137,3 +137,20 @@ Legend: yes = fully served today; partial = some of it is visible or doable, but
 - Crop-quality decay is engine-owned; the UI shows the grade change.
 - Feed value and NAV are scoring authority; the UI never recomputes them.
 - If the engine does not publish a loss estimate, the card shows "Estimate unavailable" rather than a guess.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-16-testing-probes.md`.
+- **Delivered since the report:** proof receipt; envelope witness; call-id replay/conflict ledger; integrity "Try it" drawer with findings; provenance seal; honesty formatters. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - There is no Forage desk: forage lives as a section of the Equipment desk (`equipment-desk.tsx:1488-1524`) and as lots inside the Storage passport (`storage-desk.tsx:82-141`), so the baling story has no home screen.
+  - The bale card omits storage kind even though the engine lot knows it: `storageId` is set at baling (`forage.ts:939, 1083-1094`) but is not in `ForageLotView` (`protocol.ts:1138-1151`).
+  - The monthly loss rate is published but unread: `storageBands` (`observe.ts:536-539`) mirrors `FORAGE_STORAGE` (`forage-constants.ts:7-12`), and the nightly loss uses the same profile (`forage.ts:703-715`); nothing shows it before or after a bale is stored.
+  - The combustion badge has no odds: `observe-views.ts:768-781` computes a band from the persisted nightly draw, yet the UI shows one red badge with no percentage, basis or warning text (`equipment-desk.tsx:1511-1513`).
+  - The night report is a cash delta: `DayRecapDialog` renders `describeFarmDelta` (`day-recap-dialog.tsx:23, 37-47`), which knows nothing about lot quantity, quality or combustion (`feedback.ts:76-113`).
+  - Alerts are unlabelled: the Alerts tab prints only `summaryOf(alert)` (`journal-panel.tsx:346-360`; `format.ts:7-14`), so "Bale lot X carries 20% nightly combustion risk" arrives with no severity, icon or enabling action.
+  - The barn-versus-field trade is never shown: `manage_forage` is a 40-field schema form, and `sell_forage` is the only forage action in the friendly catalog (`action-catalog.ts:880-886`).
+  - Quality decay is invisible: the lot row shows a quality number but no before/after, no reason and no history, so the prompt's "downgraded from prime to good" failure line cannot appear.
+  - A wet lot that keeps full value cannot be flagged because there is no held/finding row, no acknowledgment state and no journal entry kind for it.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

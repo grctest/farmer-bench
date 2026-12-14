@@ -135,3 +135,21 @@ Legend: yes = the mode supports it today; partial = a raw readout or one leg exi
 - Which grades a buyer accepts and the buyer catalog records are catalog truth.
 - Grade derivation from stand health and post-harvest decay is engine truth.
 - Standing bounds and the events that move standing are engine rules; the UI explains the outcome.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: in-progress.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`.
+- **Delivered since the report:** market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - The grade is a bare string. `SaleableLots` prints `lot.grade ?? 'ungraded'` (`market-depth.tsx:118-131`) and the quality detail prints the discount and its reason (`lot-quality.ts:55-61`), but there is no ladder, no rung highlight, no per-rung haircut and no plain-language cause ("heat at flowering", "frost damage").
+  - The flower dimensions are computed and then dropped. `evaluateFlowerQuality` produces grade, turgor, stem length, bloom count, damage and vase life (`flower-quality.ts:103-129`), yet neither the saleable-lot nor the storage-lot wire view carries them (`protocol.ts:647-677,843-865`), so the "why" is unrenderable today.
+  - The inspection panel is grain-shaped. `inspectionGauges` only builds wet-holding, moisture, test weight, mycotoxin and dockage gauges (`lot-quality.ts:259-320`); a flower lot opens an empty inspection section (`market-depth.tsx:217-249`).
+  - The buyer comparison is dead in the market desk. `market-desk.tsx:700-703` renders `<BuyerBoard standing elevator />` with no lot, and the comparison block returns `[]` without one (`market-depth.tsx:261-264`), so the one screen that could compare buyers never does.
+  - Standing is a snapshot with no memory. There is a score, band and multiplier (`protocol.ts:711-716`) but no last-five outcomes, no sparkline and no delta, so a player cannot see why the band moved.
+  - Suspension is only a word in a badge. A blacklisted buyer still renders as an ordinary row (`market-depth.tsx:272-281`); nothing blocks the sale button or offers an alternative buyer.
+  - The cull buyer is invisible. Culls arrive as an untyped slice rendered as a key count (`market-desk.tsx:725`; `EngineSlice` `market-depth.tsx:614-638`).
+  - The sale wizard calls every lot "grain". The title is hard-coded `Sell grain` (`grain-sale-wizard.tsx:57`) and the lot list shows grade without explaining it (`grain-sale-wizard.tsx:109-120`).
+  - The Flower enterprise panel is buried in the Money desk (`finance-desk.tsx:727-771`), not on the farmstead map as a Quality card.
+  - No glossary entry covers florist grades; the glossary has generic Grade and Cull only (`glossary.ts:121-127,179-185`).
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

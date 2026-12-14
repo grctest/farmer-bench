@@ -138,3 +138,18 @@ Primary flow: finish a day → see the badge on the season summary → open the 
 - The harness and the publication of its sample are validity-owned (`performance.ts`); the UI displays the result.
 - Multi-worker parity beyond the inline sharded path is an engine/bench capability, not a UI choice.
 - In-season digests need engine support if the card is to show more than numeric values.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-03-observability-operations-spatial.md`.
+- **Delivered since the report** (wave run, per the area plan): notices/domains/capacity/cash-flow/spatial projections, Farm Desk shell, Zone Board with quality, Work Orders desk with coverage receipt, Grid telemetry drawer, Day Clock/sleep dialog, Night desk, spatial evidence card.
+- **Still open:**
+  - No comparison card exists. The Integrity desk has NAV residual, duplicate ids, collateral, insurance, futures and link-chain cards (`integrity-desk.tsx:246-584`) but no Night close section. - likely addressed - verify (Night desk)
+  - The in-season parity result is a notice, not a receipt: it surfaces as plain alert text through `observe-views.ts:4527-4578` with no match/differ stamp, no fingerprints and no copy action.
+  - The harness's rich parity data never reaches the player. `NightCloseParity` (digests, worker counts, bit-identical, pass) is produced by `runPerformanceProfile` (`performance.ts:435-467`) and consumed only by release tooling (`scripts/validity-gates.ts:358-400`).
+  - The premise "the parallel path runs one shard" is stale: the in-season check uses four shards (`grid-tick.ts:161`), and the harness exercises 1, 2, 4 and 8 (`performance.ts:210`). The report must state the real count and not repeat a single-shard claim.
+  - `nightCloseShardedInline` runs no threads; the threaded fan-out lives in the bench scripts (`pool.ts:1-12`, `:66-103`). A "multi-worker" claim would be false, and the UI must say so.
+  - The validity gate list has no spatial or parity row: it is manifest, archive, ranking, outcome and provenance (`validity-summary.ts:141-147`), rendered by `evidence-card.tsx:53-97`. - likely addressed - verify (spatial evidence card)
+  - There is no empty state, no pin action and no finding flow.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); spot-checked in source: the season recap now has a Spatial evidence section with strip reconcile pass/fail rows (`season-recap.tsx:114-121`, `season-recap.ts:700-737`) and the day recap has a Night close section (`day-recap-dialog.tsx:139`); the validity gate list still carries only manifest/archive/ranking/outcome/provenance (`validity-summary.ts`).

@@ -6,6 +6,9 @@ import { isEntityKey } from '@/lib/tool-schema';
 export interface EntityOption {
   readonly value: string;
   readonly label: string;
+  readonly detail?: string;
+  readonly group?: string;
+  readonly disabled?: boolean;
 }
 
 export interface SchemaFormProps {
@@ -184,48 +187,6 @@ function setKey(
   if (entry === undefined) delete next[key];
   else next[key] = entry;
   onChange(next);
-}
-
-function JsonTextArea({
-  value,
-  disabled,
-  onChange,
-  label = 'Arguments JSON',
-}: {
-  value: unknown;
-  disabled?: boolean;
-  onChange: (value: unknown) => void;
-  label?: string;
-}) {
-  const serialized = JSON.stringify(value ?? null, null, 2);
-  const [text, setText] = useState(serialized);
-  const [error, setError] = useState<string | undefined>(undefined);
-  useEffect(() => {
-    setText((current) => (current === serialized ? current : serialized));
-  }, [serialized]);
-  return (
-    <div className="space-y-1">
-      <textarea
-        aria-label={label}
-        className="min-h-20 w-full rounded border bg-background p-2 font-mono text-xs"
-        value={text}
-        disabled={disabled}
-        onChange={(event) => {
-          const next = event.target.value;
-          setText(next);
-          try {
-            onChange(next.trim().length === 0 ? undefined : JSON.parse(next));
-            setError(undefined);
-          } catch {
-            setError('Invalid JSON; the value is kept in the editor only.');
-          }
-        }}
-      />
-      {error === undefined ? null : (
-        <p className="text-xs text-destructive">{error}</p>
-      )}
-    </div>
-  );
 }
 
 function KeyValueEditor({
@@ -614,14 +575,42 @@ function Field({
       );
     }
     return (
-      <div>
+      <div className="space-y-2">
         {label}
-        <JsonTextArea
-          label={`${name} JSON`}
-          value={value ?? []}
-          disabled={disabled}
-          onChange={onChange}
-        />
+        {list.map((item, index) => (
+          <div key={index} className="space-y-1 rounded border p-2">
+            <div className="flex items-center justify-between">
+              <span className="text-xs text-muted-foreground">
+                {name} {index + 1}
+              </span>
+              <button
+                type="button"
+                className="text-xs text-destructive hover:underline"
+                onClick={() =>
+                  onChange(list.filter((_, position) => position !== index))
+                }
+              >
+                Remove
+              </button>
+            </div>
+            <KeyValueEditor
+              value={asRecord(item)}
+              disabled={disabled}
+              onChange={(next) => {
+                const copy = [...list];
+                copy[index] = next;
+                onChange(copy);
+              }}
+            />
+          </div>
+        ))}
+        <button
+          type="button"
+          className="rounded border px-2 py-1 text-xs hover:bg-muted"
+          onClick={() => onChange([...list, {}])}
+        >
+          Add {name.replace(/s$/, '')}
+        </button>
       </div>
     );
   }
@@ -665,14 +654,35 @@ function Field({
       <div className="space-y-1">
         {label}
         <p className="text-xs text-muted-foreground">
-          Unsupported schema shape; this field stays as JSON.
+          This field's schema is not fully described; fill the named parts
+          below.
         </p>
-        <JsonTextArea
-          label={`${name} JSON`}
-          value={value ?? {}}
-          disabled={disabled}
-          onChange={onChange}
-        />
+        {type === 'array' ? (
+          <input
+            aria-label={name}
+            className="w-full rounded border bg-background px-2 py-1 text-sm"
+            placeholder="Comma-separated values"
+            value={
+              Array.isArray(value)
+                ? value.map((entry) => String(entry)).join(', ')
+                : ''
+            }
+            disabled={disabled}
+            onChange={(event) => {
+              const parts = event.target.value
+                .split(',')
+                .map((entry) => entry.trim())
+                .filter((entry) => entry.length > 0);
+              onChange(parts);
+            }}
+          />
+        ) : (
+          <KeyValueEditor
+            value={asRecord(value)}
+            disabled={disabled}
+            onChange={onChange}
+          />
+        )}
       </div>
     );
   }
@@ -820,22 +830,9 @@ export function SchemaForm({
     return (
       <div className="space-y-1">
         <p className="text-xs text-muted-foreground">
-          This tool has no declared schema; enter arguments as key/value pairs
-          or JSON.
+          This tool has no declared schema; enter arguments as key/value pairs.
         </p>
         <KeyValueEditor value={value} disabled={disabled} onChange={onChange} />
-        <details>
-          <summary className="cursor-pointer text-xs text-muted-foreground">
-            Expert JSON
-          </summary>
-          <div className="mt-1">
-            <JsonTextArea
-              value={value}
-              disabled={disabled}
-              onChange={(next) => onChange(asRecord(next))}
-            />
-          </div>
-        </details>
       </div>
     );
   }

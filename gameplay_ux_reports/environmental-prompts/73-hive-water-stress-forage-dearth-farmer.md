@@ -126,3 +126,19 @@ Legend: yes = dedicated player-facing surface; partial = reachable through a gen
 - Publishing the stressed state and making refill idempotent are engine work; the projection already publishes stress and the haul already uses an idempotency key, but a days-of-cover estimate and a full-reserve refusal still need engine helpers.
 - A watered-versus-unwatered comparison needs an engine-published counterfactual run; the UI must not simulate one.
 - Honey grade and settlement remain engine authority.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
+- **Delivered since the report:** regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - The apiary desk view is typed `unknown` (`protocol.ts:936`) and no frontend component consumes it; the only `desks.apiary` reader is the neighbours desk, for market contracts (`neighbours-desk.tsx:285-290,630-660`).
+  - Colony records reach the Animals desk as generic records, but `entityFor` in `record-context.ts:16-34` has no apiary branch, so a colony record shows no live reserve or stress.
+  - Days of cover does not exist for colonies: the projection gives litres and a boolean, while the draw is 1 L per tick (about 4 L/day at four phases) and the default reserve is 4 L (`bees.ts:82-91`). Only livestock reserves compute cover days (`livestock-reserves.ts:300-405`).
+  - The dearth badge is missing: `forageDearthTicks`, `forageDearth` and the bloom calendar exist in projections but are never shown with "no nectar sources in bloom" or an estimated days-remaining.
+  - The haul is invisible in Guided Farm: no dialog, no cents-per-litre preview, no days-of-cover-after, no disabled state at full reserve. The engine caps the new reserve at 300 L but still charges for litres that overflow (`registry-livestock-bees-actions.ts:443-444,523-524`).
+  - The alert threshold is "reserve below one tick", not "three days of cover", and it does not distinguish heat from dearth in its wording.
+  - No season chart separates water stress from disease or dearth, and no watered-versus-unwatered comparison exists.
+  - Stress is published in projections but not typed to the UI, so even an honest `unavailable` state cannot be shown.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

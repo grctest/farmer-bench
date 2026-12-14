@@ -9,7 +9,10 @@ import { postharvestDesk, valueAddedDesk } from '@/game/desk-views';
 import { asRecord } from '@/game/format.ts';
 import {
   agingLadder,
+  capacityPlan,
   compareStrip,
+  FLORIST_GRADE_LADDER,
+  gradeLadder,
   lineAccepts,
   processingInputs,
 } from '@/game/processing-plan';
@@ -392,6 +395,77 @@ function LineCard({
   );
 }
 
+function CapacityPlanner({
+  lines,
+  context,
+}: {
+  lines: ValueAddedView['lines'];
+  context: DeskProps['context'];
+}) {
+  if (lines.length === 0) return null;
+  const plan = capacityPlan({
+    lines,
+    lots: processingInputs(context.records),
+  });
+  return (
+    <Card>
+      <CardContent className="space-y-2">
+        <div className="flex flex-wrap items-baseline gap-1.5">
+          <CardTitle className="mr-auto">Line capacity planner</CardTitle>
+          <Badge variant="secondary">Planned {plan.totalPlannedKg} kg</Badge>
+          <Badge variant={plan.spareKg > 0 ? 'outline' : 'secondary'}>
+            Spare {plan.spareKg} kg
+          </Badge>
+        </div>
+        <ul className="space-y-1 text-xs">
+          {plan.assignments.map((entry) => (
+            <li key={entry.lineId} className="rounded border p-1.5">
+              <div className="flex flex-wrap items-baseline gap-2">
+                <span className="font-medium">{entry.label}</span>
+                <Badge variant="outline">{entry.kind}</Badge>
+                <span className="ml-auto tabular-nums">
+                  {entry.plannedKg} / {entry.remainingKg} kg planned
+                </span>
+              </div>
+              {entry.lots.length === 0 ? (
+                <p className={MUTED}>
+                  {entry.remainingKg === 0
+                    ? 'No capacity left today.'
+                    : 'No compatible lot - capacity stays idle.'}
+                </p>
+              ) : (
+                <p className="tabular-nums">
+                  {entry.lots
+                    .map((lot) => `${lot.lotId} ${lot.kg} kg`)
+                    .join(' · ')}
+                </p>
+              )}
+            </li>
+          ))}
+        </ul>
+        {plan.leftovers.length === 0 ? null : (
+          <div className="text-xs">
+            <h4 className={HEADING}>Waiting</h4>
+            <ul className="space-y-0.5">
+              {plan.leftovers.map((lot, index) => (
+                <li key={`${lot.lotId}-${index}`}>
+                  <span className="font-mono">{lot.lotId}</span>{' '}
+                  <span className="tabular-nums">{lot.kg} kg</span> -{' '}
+                  <span className={MUTED}>{lot.reason}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        <p className="text-[11px] text-muted-foreground">
+          A plan, not a booking: the engine caps each batch at the line's
+          remaining capacity.
+        </p>
+      </CardContent>
+    </Card>
+  );
+}
+
 function PackhouseCard({
   context,
   valueAdded,
@@ -435,7 +509,12 @@ function PackhouseCard({
           </Badge>
         </div>
         <p className={`text-xs ${MUTED}`}>
-          Harvest -&gt; Wash/Pack -&gt; Cool -&gt; Grade -&gt; Sell
+          Harvest -&gt; Wash/Pack -&gt; Cool -&gt; Grade (
+          {packhouse.gradedLots.length}) -&gt; Sell
+        </p>
+        <p className={`text-[11px] ${MUTED}`}>
+          Only the graded stage is projected per lot; harvest, cooling and sale
+          lots are not published in this slice.
         </p>
         <ul className="space-y-0.5 text-xs">
           {packhouse.lines.map((line) => (
@@ -474,6 +553,14 @@ function PackhouseCard({
             {packhouse.gradedLots.map((lot) => {
               const daysLeft = lot.shelfLifeDays - lot.ageDays;
               const expired = lot.spoiled || daysLeft <= 0;
+              const rung = agingLadder({
+                kind: 'postharvest',
+                label: 'graded lot',
+                daysLeft: Math.max(0, daysLeft),
+                ...(lot.quantity === undefined
+                  ? {}
+                  : { kgAtRisk: lot.quantity }),
+              });
               return (
                 <li
                   key={lot.lotId}
@@ -497,6 +584,57 @@ function PackhouseCard({
                   <p className={`text-[11px] ${MUTED}`}>
                     This is the graded shelf life, not a processing window.
                   </p>
+                  {(() => {
+                    const ladder = gradeLadder(
+                      lot.grade,
+                      /^florist_/.test(lot.grade ?? '')
+                        ? FLORIST_GRADE_LADDER
+                        : undefined,
+                    );
+                    return (
+                      <p className="text-[11px]">
+                        {ladder.rungs.map((step, index) => (
+                          <span key={step.label}>
+                            {index === 0 ? '' : ' - '}
+                            <span
+                              className={
+                                step.state === 'current'
+                                  ? 'font-semibold'
+                                  : MUTED
+                              }
+                            >
+                              {step.state === 'current'
+                                ? `[${step.label}]`
+                                : step.label}
+                            </span>
+                          </span>
+                        ))}
+                        {ladder.rungs.every(
+                          (step) => step.state === 'unmarked',
+                        ) ? (
+                          <span className={MUTED}> · {ladder.sentence}</span>
+                        ) : null}
+                      </p>
+                    );
+                  })()}
+                  {expired ? null : (
+                    <p className={`text-[11px] ${MUTED}`}>
+                      Next valid step:{' '}
+                      {actions.find(
+                        (entry) => entry.toolName === lot.enablingTool,
+                      )?.label ?? titleCase(lot.enablingTool)}
+                    </p>
+                  )}
+                  {expired ||
+                  (rung.band !== 'amber' && rung.band !== 'red') ? null : (
+                    <p
+                      className={`text-[11px] ${
+                        rung.tone === 'danger' ? 'text-destructive' : 'text-warning'
+                      }`}
+                    >
+                      {rung.sentence}
+                    </p>
+                  )}
                   {expired ? (
                     <div className="mt-1 space-y-1">
                       <p className="text-destructive">
@@ -541,7 +679,9 @@ function PackhouseCard({
           </ul>
         )}
         <p className={`text-[11px] ${MUTED}`}>
-          Grade ladder: cull - C - B - A - premium.
+          Grade ladders: packhouse cull - C - B - A - premium; florist cull - C
+          - B - A. The ladder marks the current grade - the grade before
+          processing is not published, so no was/now pair is shown.
         </p>
       </CardContent>
     </Card>
@@ -663,6 +803,10 @@ export function ProcessingDesk(props: DeskProps) {
           )}
         </CardContent>
       </Card>
+
+      {valueAdded === undefined ? null : (
+        <CapacityPlanner lines={valueAdded.lines} context={context} />
+      )}
 
       <PackhouseCard
         context={context}

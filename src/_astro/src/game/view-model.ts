@@ -1,6 +1,7 @@
 import type { TurnContext } from '@/api/types.ts';
 import { money } from '@/lib/format';
 import { fieldRisk, type RiskAuthority } from './crop-plan';
+import { sensorRows } from './sensor-plan';
 
 function asRecord(value: unknown): Record<string, unknown> {
   return typeof value === 'object' && value !== null
@@ -40,6 +41,21 @@ export interface FieldRiskTile {
   readonly ratio?: number;
 }
 
+export interface FieldSensorTile {
+  readonly id: string;
+  readonly kind: string;
+  /** True for a device with no field binding that covers the whole farm. */
+  readonly farmWide: boolean;
+  readonly status?: string;
+  readonly value?: string | number;
+  readonly unit?: string;
+  readonly lastRead?: string;
+  readonly daysLeft?: number;
+  readonly expired?: boolean;
+  readonly noiseMultiplier?: number;
+  readonly coverageAcres?: number;
+}
+
 export interface FieldTile {
   readonly id: string;
   readonly label: string;
@@ -48,6 +64,8 @@ export interface FieldTile {
   readonly acres?: number;
   /** Decision chips already published on the field observation. */
   readonly risk?: readonly FieldRiskTile[];
+  /** Installed devices covering this field, field-bound first. */
+  readonly sensors?: readonly FieldSensorTile[];
 }
 
 export type HealthBand = 'critical' | 'poor' | 'fair' | 'good';
@@ -141,6 +159,13 @@ export interface FarmView {
 }
 
 function fieldTiles(context: TurnContext | undefined): FieldTile[] {
+  const sensors =
+    context === undefined
+      ? []
+      : sensorRows(context.records ?? [], {
+          yearIndex: context.session.yearIndex,
+          day: context.session.day,
+        });
   return (context?.fields ?? []).map((field, index) => {
     const record = asRecord(field);
     const id =
@@ -157,6 +182,30 @@ function fieldTiles(context: TurnContext | undefined): FieldTile[] {
       ...(chip.detail === undefined ? {} : { detail: chip.detail }),
       ...(chip.ratio === undefined ? {} : { ratio: chip.ratio }),
     }));
+    const fieldSensors = sensors
+      .filter((sensor) => sensor.fieldId === undefined || sensor.fieldId === id)
+      .sort(
+        (left, right) =>
+          Number(left.fieldId === undefined) -
+          Number(right.fieldId === undefined),
+      )
+      .map((sensor) => ({
+        id: sensor.id,
+        kind: sensor.kind,
+        farmWide: sensor.fieldId === undefined,
+        ...(sensor.status === undefined ? {} : { status: sensor.status }),
+        ...(sensor.value === undefined ? {} : { value: sensor.value }),
+        ...(sensor.unit === undefined ? {} : { unit: sensor.unit }),
+        ...(sensor.lastRead === undefined ? {} : { lastRead: sensor.lastRead }),
+        ...(sensor.daysLeft === undefined ? {} : { daysLeft: sensor.daysLeft }),
+        ...(sensor.expired === undefined ? {} : { expired: sensor.expired }),
+        ...(sensor.noiseMultiplier === undefined
+          ? {}
+          : { noiseMultiplier: sensor.noiseMultiplier }),
+        ...(sensor.coverageAcres === undefined
+          ? {}
+          : { coverageAcres: sensor.coverageAcres }),
+      }));
     return {
       id,
       label: pickString(record, ['name', 'label']) ?? id,
@@ -164,6 +213,7 @@ function fieldTiles(context: TurnContext | undefined): FieldTile[] {
       ...(stage === undefined ? {} : { stage }),
       ...(acres === undefined ? {} : { acres }),
       ...(risk.length === 0 ? {} : { risk }),
+      ...(fieldSensors.length === 0 ? {} : { sensors: fieldSensors }),
     };
   });
 }

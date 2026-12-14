@@ -114,3 +114,19 @@ Legend: **yes** = the surface exposes the requirement with real state; **partial
 - Hidden weather, forecast generation, noise draws and accuracy multipliers are engine-owned; the UI displays only the published band and flags.
 - Sensor catalog rows are content; the UI reads them.
 - The exact effect of the station on each downstream decision is a core rule; the UI only shows which decisions cite it.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-07-inputs-water-and-sensors.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: amendment profile drawer/picker, diesel depot, variety chooser, irrigation receipts, nutrient advice, water service in the wizard.
+- **Still open** (this report's own Gaps):
+  - The only real Weather card lives in Manual (`PlayScreen.tsx:522`); the Guided Farm reduces weather to `high/low · rain · today` (`farm-summary.tsx:83-87`), so the mode that teaches never shows the forecast band or the work windows. - still open
+  - `WeatherView.today` is typed `unknown` (`protocol.ts:1163-1166`), so the component digs into `forecastBand` and `workWindow` with `asRecord` (`weather-card.tsx:73-75`); the band exists but has no unit, source or interval semantics. - still open
+  - Nothing distinguishes a station-backed read from a default read: the station's `noiseMultiplier` is applied in `weatherSensorMultiplier` (`info-sensors.ts:234-240`) and in the weather tool's interval tightening (`observe.ts:536-568`), but the UI cannot say so. - still open
+  - No work-window reason is shown beyond a tooltip code (`weather-card.tsx:143-147`), and there is no "next good window in N days" line, so the flag can flip without the player knowing why. - still open
+  - The station is not connected to any suggestion: the Shop suggestions and plan queue have no weather-instrument card, and `suggestions.ts` only maps frost/heat alerts to spray/irrigate. - still open
+  - The forecast-skill audit is buried in the Info desk and has no entry point from the Weather card; it also cannot say whether the station improved the forecast it audits. - still open
+  - No empty state explains the default band or names `buy_sensor` as the enabling tool, though the engine publishes exactly that kind of pointer elsewhere (`observe.ts:616`). - still open
+  - The baling work window is missing from the chip trio (`weather-card.tsx:137`), although the prompt names baling explicitly. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

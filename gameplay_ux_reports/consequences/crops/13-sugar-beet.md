@@ -133,3 +133,21 @@ Legend: yes = the surface covers it; partial = some data or step exists but the 
 - The sugar, tare and value-factor models are engine calibration (`src/farmbench/engine/crop-quality.ts:248-351`).
 - The 10-30 day clamp window and protection path are engine rules (`crop-quality.ts:262-272`, `:358-377`; `observe.ts:417-468`).
 - Coop terms and fallback are catalog truth; settlement is engine settlement.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-01-consequence-chains.md`.
+- **Delivered since the report** (wave run, per the area plan): work-window strip with wrap-around, alert ranking/dedupe/critical floor, HUD deadline pin, herd care-due card.
+- **Still open:**
+  - The deciding numbers are invisible: `sugarBeetQuality` returns sucrose, tare, grade and value factor (`crop-quality.ts:320-351`) with published bands (`:253-260`), and `observe.ts:417-455` projects them onto root lots, but no component reads `sugarPct`, `tarePct`, `valueFactor` or `frostProtected` (no client hits outside the engine).
+  - No clamp board: clamp days, condition and rot multipliers (`crop-quality.ts:262-272`), clamp storability (`:544-568`) and the overrun alert (`observe.ts:458-468`) are not presented as a board or a projection.
+  - No clamp action: `store_root_crop` (`registry/storage.ts:2793`) and any protection job are missing from the frontend catalog, so a Guided player cannot even enter the clamp, while `deliver_to_coop` is present (`action-catalog.ts:787-793`) - the loop is one-ended.
+  - No defoliation entry: `start_work_order` exposes only three fixed operations (`action-catalog.ts:58-90`).
+  - The root curing copy promises forced-air cooling and frost protection (`lot-quality.ts:736`) but the passport's 4-10 °C band is potato-shaped and has no frost marker (`lot-quality.ts:480-487`, `:708-755`).
+  - No plow action and no plow obligation despite the prompt's rotation rule; the three-year beet interval (`crop-quality.ts:1644-1653`) is only a history verdict.
+  - Tare is never labelled "dirt and tops": no tare row exists in the UI at all.
+  - The coop sample refusal is not a kept-selection state: the delivery flow is a generic form, and no fallback outlet is named (`grain-sale-wizard.tsx:88-141`).
+  - No sugar-beet, tare, clamp or value-factor terms in the glossary (`glossary.ts:18-422`).
+  - `TurnContext.fields` is `readonly unknown[]` (`protocol.ts:1199`), so the desk guesses keys (`crop-desk.tsx:78-98`).
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

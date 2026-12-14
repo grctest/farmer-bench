@@ -124,3 +124,17 @@ Legend: yes = a player-facing surface exists; partial = only raw data or a speci
 - The scheduler owns sort order, preemption and the coverage caps (`scheduler/index.ts`, `scheduler/work-orders.ts`); the UI displays its decisions and never re-sorts locally.
 - Rasterization and the run/cell limits are engine authority; the map is a rendering of engine coverage, not a second computation.
 - Cell addressing and hashing belong to the spatial engine (`engine/spatial/coverage.ts`); the UI consumes cell ids and does not invent coordinates.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-03-observability-operations-spatial.md`.
+- **Delivered since the report** (wave run, per the area plan): notices/domains/capacity/cash-flow/spatial projections, Farm Desk shell, Zone Board with quality, Work Orders desk with coverage receipt, Grid telemetry drawer, Day Clock/sleep dialog, Night desk, spatial evidence card.
+- **Still open:**
+  - `src/_astro/src/components/game/` has no queue component at all. The only ordering logic in the client is `compareQueue` inside `machine-dossier.ts:500-506`, and it is scoped to one selected machine in the Equipment desk.
+  - The scheduler's real order is `compareWorkOrderUrgency` - priority desc, due day, created tick, id (`scheduler/work-orders.ts:1494-1510`) - and `sortWorkOrders` adds enterprise round-robin inside a priority bucket (`scheduler/work-orders.ts:1512-1560`). The UI never shows either rule, so a jump in the line looks arbitrary.
+  - The pause reason, held machine and resume step exist in `WorkOrderState` (`scheduler/work-orders.ts:422-510`) but there is no pause banner and no "Resume when free" verb anywhere in Guided Farm.
+  - The map is a crop-colored treemap: no zone outline, no worked texture, no percentage, no text alternative like "62% worked, 3 zones, detail simplified".
+  - Coverage rasterization (`rasterizeOrderCoverage`, `scheduler/work-orders.ts:1012-1045`) and the permille fallback (`permilleBandsForProgress`, `:1121`) are engine-only. The player cannot see which path produced a number, and the fallback note is never surfaced.
+  - `get_zone_detail` paginates 25 cells at a time (`registry/observability.ts:1226-1300`) and is buried in the tool index; it is not a map.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

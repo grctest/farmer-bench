@@ -127,3 +127,19 @@ Legend: yes = dedicated player-facing surface; partial = reachable through a gen
 - Applying a regime to daily weather is engine physics (`weather.ts:943-970`); the UI never recomputes it.
 - Pinning a regime has no engine seam today: `climateRegimeStateForYear` accepts `forcedKind` (`weather.ts:1162-1168`) but no caller supplies it, so a practice-only pin needs engine work.
 - Regime-day scoring for the recap needs the engine to publish regime days; the UI must not count them itself.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
+- **Delivered since the report:** regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - **The climate is in the payload but not on the screen.** `TurnContext.observation` carries the active regime id, kind, severity, end date and extreme pack (`src/farmbench/engine/observe.ts:2615-2625`), and `weather.today.forecastBand.regime` is included too (`observe.ts:2588-2594`), yet `DeskViews` has no climate projection (`src/_elysia/app/src/protocol.ts:931-962`) and nothing under `src/_astro/src` reads either field.
+  - **Entity records deliberately drop it.** `climate` is in the record walk's skip list (`src/_elysia/app/src/sessions/records.ts:20-36`), so the "All records" desk cannot even show it accidentally.
+  - **The forecast strip contradicts the regime.** `WeatherView.days` calls `dailyWeather(seed, day)` with no climate state (`observation.ts:1118-1135`), so a wet regime can be displayed beside a dry-looking 7-day strip.
+  - **Persistence is invisible.** The player sees one year's weather and cannot tell whether last year's regime is still running, what its duration draw was, or that a whiplash triple was replaced by neutral.
+  - **History is bounded and unlabeled.** History is sliced to 12 (`weather.ts:1242`) and each record carries start/end years, severity and multipliers (`src/farmbench/engine/state/advanced-systems-state.ts:245-266`), but the only consumer is raw JSON.
+  - **No planning consequence.** There is no fit chip, no regime-aware planting window and no note when a crop is poorly matched to the baseline.
+  - **No recap lesson.** The year-end screen never says whether the baseline held, flipped or whiplashed, so the multi-year fantasy ends at day 365.
+  - **Naming burden.** `get_climate` returns keys such as `precipitationMultiplier`, `temperatureDeltaC` and `growingSeasonShiftDays` - exactly the jargon the lens warns against for Guided Farm.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

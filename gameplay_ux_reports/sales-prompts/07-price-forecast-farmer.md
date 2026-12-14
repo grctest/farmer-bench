@@ -131,3 +131,19 @@ Legend: **yes** = the mode shows or can do it today; **partial** = reachable but
 - The marketing plan record and its evaluation rules.
 - Forecast submission limits and retention (`FORECAST_SUBMISSION_LIMIT`, `marketing-plan.ts:41`).
 - Cancel or revise verbs, if the product wants them: they need engine support that does not exist.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: in-progress.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`.
+- **Delivered since the report:** market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - The quick action is labelled "Submit a price forecast" (`action-catalog.ts:592`) although the tool also accepts weather variables; there is no weather forecast path, so the label overpromises one kind and hides another.
+  - No subject picker: `priceForecastSubjects` (`marketing-plan.ts:84-94`) computes the valid crops and units but nothing shows them, so the player must know a crop id.
+  - The four-row marketing list truncates silently and shows no target day, range, unit or verdict; last week's forecast and today's look identical.
+  - Pending, scored and unscorable are indistinguishable because `FORECAST_KEYS` (`observation.ts:270-278`) has no status field.
+  - Calibration jargon lives in a tool envelope; the Info desk table shows a unitless mean error with no window and no "usually too low" sentence.
+  - No chart, so the player cannot see the forecast band against the realized close even though `recentCloses` is already projected (`observation.ts:1212`).
+  - No range coaching or preview: the form cannot say "your range is 8% wide; 30-day moves were 4-11%".
+  - No revise or cancel path exists in the engine either; the UI must not offer a verb the tools cannot perform.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

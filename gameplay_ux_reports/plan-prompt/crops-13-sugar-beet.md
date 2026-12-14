@@ -127,3 +127,20 @@ Legend: yes = the surface supports the requirement end to end; partial = some pr
 - Cooperative contract settlement and the value-factor cap.
 - Crop-scoped machine enforcement.
 - The mandatory next-season plow rule.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · open (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-06-crops-pests-and-perennials.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: field risk chips, crop-protection drawer, handling profile, planting preview, perennial hub fixes, weed screen, rotation timeline.
+- **Still open** (this report's own Gaps):
+  - The "one buyer" premise is contradicted by the catalog: sugar beet is listed at the spot elevator as well as the cooperative (`markets.json:20-32,43-63`), so the guide must either explain the coop as the premium contract or the outlet list must narrow. - still open
+  - The load's pay is invisible: sugar %, tare %, value factor and grade are settled in `crop-quality.ts:253-347` but never projected, so a student sees a cash number with no explanation. - still open
+  - The value-factor cap cannot be taught: no ticket line shows sugar × tare × factor beside the coop price, so "high factor, same check" is unexplainable (`crop-quality.ts:297-318`). - still open
+  - No clamp dashboard: `clampCondition` and its warm/wet/frozen loss multipliers exist in the engine (`crop-quality.ts:266-270,1444-1446,2506-2526`) but not in the wire contract (`protocol.ts:838-858`). - still open
+  - Frost protection is not an action or a costed choice; frost damage can only be discovered after delivery. - still open
+  - No defoliation step or sugar-build trade-off, so the timing lesson is absent from the verb set. - still open
+  - The lifter gate is silent until refusal; nothing in the equipment desk names the beet machine or offers a hire option. - still open
+  - No plow card: the duty exists only as an alert line (`observe-alerts.ts:1109-1126`), with no scheduled task or escalation in the autumn plan. - still open
+  - The coop delivery capacity is summed as bushels for every lot (`community.ts:625-650`), even though beet lots settle in tonnes (`crops/sugar_beet.json:59-67`), so the delivery screen's units are not trustworthy. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

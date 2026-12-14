@@ -134,3 +134,20 @@ Legend: yes = the flow exists and is legible end to end; partial = a generic or 
 - Expiry arithmetic and the year boundary are engine rules (`water-rights.ts:190-260`).
 - Feasibility gate order and rejection codes are engine rules (`water-rights.ts:643-780`); the UI maps them to sentences.
 - NAV treatment of rights is engine scoring.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-07-inputs-water-and-sensors.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: amendment profile drawer/picker, diesel depot, variety chooser, irrigation receipts, nutrient advice, water service in the wizard.
+- **Still open** (this report's own Gaps):
+  - The purchase form never shows a price: the three-part formula (annual limit x 2,500¢, flow x 100¢, acres x 1,000¢, all x years, `water.ts:375-380`) is only visible after a preview or a refusal. - still open
+  - `sourceId` is a text field; catalog source ids are not offered, so a typo yields `UNKNOWN_SOURCE` (`water.ts:320-330`) instead of a choice between Well and River cards. - still open
+  - `acres` is validated (`water.ts:326-340`) and then ignored: the right always covers the whole field (`acquireWaterRight` uses `field.acres`, `water-rights.ts:246-252`; `ignoredArgs` `water.ts:359-366`). The prompt's "covers 40 acres - the field is 55" can only come from a stale right, never from sizing. - still open
+  - `energyCostCentsPerKwh` passed by a player is ignored (`water.ts:359-366`); the tariff is fixed from the catalog at purchase (`water.ts:445-455`). - still open
+  - Re-purchasing replaces the right and resets `usedMl` to 0 with expiry `yearIndex + years` (`acquireWaterRight` filters by id, `water-rights.ts:258-270`; `expiresYearIndex` `252`). The UI calls this "Renew" nowhere and never warns that mid-year use resets. - still open
+  - Expiry silently disables irrigation: `ensureFieldWater` returns undefined for an expired right (`water-rights.ts:203-205`), and the order then fails with `WATER_RIGHT_EXPIRED` (`water-rights.ts:1720-1740`). The only advance notice is a days-left badge in a table. - still open
+  - No reminder: water rights are absent from named deadlines (`observe-alerts.ts:506-538`) and from alerts until an order fails. - still open
+  - The drought gate (`SOURCE_UNAVAILABLE_DROUGHT`, `water.ts:404-420`) is only discovered at purchase; source choice shows no drought state. - still open
+  - The insufficient-funds refusal names `borrow_operating_line` (`water.ts:382-390`) but not the gap or how many years are affordable. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

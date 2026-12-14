@@ -144,3 +144,20 @@ Legend: yes = reachable and complete for the requirement; partial = reachable bu
 - Forecast retention, deterministic close replay and calibration math are engine processes; forecasts never feed prices.
 - Sale quotes, grade, moisture, fees, delivery penalties, standing and collections are engine settlement.
 - Any value the engine does not publish (for example the future price, or a value-of-information figure) keeps an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-15-scenario-personas-business.md`): desk KPI chrome; inbox receipt with state hash/NAV/entity refs.
+- **Still open:**
+  - No Timing header: the first thing the prompt asks for has no component, and the bid/countdown/score/progress facts are never assembled (`market-desk.tsx:539-545`).
+  - No information shop: sensors and subscriptions are read on the Info desk but there is no cost/scope/expected-noise card, no value-of-information estimate and no advice-source comparison before spending (`info-desk.tsx:469-644`; `info-value.ts:80-217` is descriptive only).
+  - The forecast loop is a generic schema form (`action-catalog.ts:590-596`): no subject picker from `priceForecastSubjects`, no range coaching, no preview of what the range would have scored, no pending/scored/unscorable chip (`market-depth.tsx:526-541`, `protocol.ts:762-770`).
+  - Calibration exists only as an Info-desk count table with a unitless mean error; there is no MAE/RMSE/bias sentence, no coverage, no window and no chart against closes (`info-desk.tsx:734-790`, `sensor-plan.ts:377-425`).
+  - The plan is one line of status plus a target count (`market-depth.tsx:486-490`); there is no sheet, no revision history and no explanation of what the coherence grade measures.
+  - Report days are readable (`info-desk.tsx:695-733`) but not tied to a crop, a price step or a sale decision; the market rhythm can be enabled only through a tool form (`market-rhythm.ts:56-64`).
+  - The sale wizard (`grain-sale-wizard.tsx:35-39`) filters channels to `sell_spot|sell_direct|sell_product`, so a forward contract, delivery booking and haul are split across other desks and wizards with no single ticket.
+  - The receivables view is a records list; there is no tray with due dates and collections tied to a sale (`settlement-desk.tsx:183-330`).
+  - No season review reconciles information spend, forecast accuracy and realized timing; the recap is generic money rows (`season-recap.tsx:50-120`).
+  - `language.ts:3-46` has no market, forecast or information codes, so refusals fall back to underscored words (`language.ts:44-53`).
+- **Verification:** spot-checked in source: `MarketDesk` (`market-desk.tsx:577`) and `MarketBoard` (`common/game-flows.tsx`, used by `office-dialog.tsx`) are present.

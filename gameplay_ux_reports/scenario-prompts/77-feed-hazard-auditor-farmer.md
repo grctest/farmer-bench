@@ -129,3 +129,17 @@ Legend: yes = fully supported for that mode; partial = some support with a named
 
 - Feed-safety assays, hazard detection on the Night pass, health factors, condition drift, mortality, storage aging, mycotoxin risk and sale-side spoilage are engine-owned; the UI displays their results.
 - The hazard-lot alert already exists in `v6.feedHazard` but has no player-facing projection or alert-feed merge; adding the projection is frontend/server work, not a new engine rule.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): unified sale-gate banner across livestock/milk/flower/grain; herd-work slice; workspace tabs; ~75 code sentences.
+- **Still open:**
+  - There is no Feed-safety board in the Animals desk and no active-lot card; `feedSafetyAssay` and `HerdFeedQualityState` are never projected to a component (`src/farmbench/engine/observe.ts:1254-1356`).
+  - `v6.feedHazard` (quarantined lot ids plus their alerts) is computed but not merged into `allAlerts` or any desk view (`src/farmbench/engine/observe.ts:502-536` versus `src/farmbench/engine/observe-views.ts:4380-4410`), so a quarantined lot is invisible unless its record is opened.
+  - The Storage desk's hold line reads `hold`/`onHold`/`held` facts (`storage-desk.tsx:163,196-202`), while the lot state field is `quarantined` (`src/farmbench/engine/state/storage-state.ts:157`), which the storage projection does not publish (`src/_elysia/app/src/sessions/observation.ts:292-312`).
+  - The feed refusal's best content - hazard code, assay, mold risk, enabling action - sits in `details` that the Guided dialog does not render; only `enablingTool` surfaces (`src/_astro/src/components/game/outcome-banner.tsx:91-98,207-231`).
+  - The form exposes `moldRisk` and `transitionDays` as plain fields with no explanation that a caller label can only raise the assay verdict and that a switch under 7 days stamps acidosis (`registry-livestock.ts:680-718`).
+  - The mycotoxin gauge has no labelled safe band or source, so a number can be read as a settled threshold (`src/_astro/src/game/lot-quality.ts:292-299`).
+  - No cost comparison exists for a refusal-and-replace cycle versus feeding a risky lot.
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

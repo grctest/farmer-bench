@@ -134,3 +134,21 @@ Legend: yes = the mode exposes the task end to end; partial = something exists b
 - The 365-day calibration effect on base rotor loss is a core mechanic (`calibration.ts:55-110`).
 - Grain tank capacity, storage receiving and wet-holding clocks are server-side.
 - Starting-fleet condition, resale values and lead times are catalog facts (`equipment.json:196-222`).
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-08-equipment-fleet.md`):
+  - machine identity page
+  - calibration state
+- **Still open** (this report's own Gaps):
+  - There is no header-matching surface. `configure_machine` enforces `crop_scope` and raises `IMPLEMENT_INCOMPATIBLE` (`machinery-configure.ts:37-45`), but the dashboard never lists compatible headers, never shows a crop-scope checkmark and never states the mismatch loss, so the refusal arrives after the form. - still open
+  - No settings panel with windows or a live loss estimate. `headerLoss` merely prints reported concave/fan/rotor keys (`machine-dossier.ts:1117-1145`), while the engine derives real rotor loss and cracked-grain dockage from settings and calibration (`crop-completion-harvest.ts:790-846,1630-1642`). - _likely addressed - verify_ (wave: "calibration state")
+  - The grain tank is data without a surface: `grainTankBu` and capacity are projected (`protocol.ts:1047-1048`), but no fill bar, no 90% unload reminder and no receiving truck/bin capacity exist, and `unload_grain` is buried in the tool list (`machinery-logistics.ts:648`). - still open
+  - Harvest preview is absent: no expected bushels, loss, dock, fuel, hours or "tank fills before unload" before committing a pass. - still open
+  - The post-pass loss report is absent: the engine posts a `COMBINE_SETTINGS_LOSS` notice (`crop-completion-harvest.ts:1636-1642`) but nothing attributes rotor, header or cracked-grain rows back to the setting that caused them. - still open
+  - No "Harvest day" sequence and no Combine card in Holdings with 350 bu, 32 L/h, header installed and calibration chip; the Equipment desk is a fleet table plus a long dossier (`equipment-desk.tsx:640-1264`). - _likely addressed - verify_ (wave: "calibration state")
+  - Breakdown during harvest has no harvest-context recovery: the Down badge is generic (`equipment-desk.tsx:258-261`) and there is no "harvest is waiting" banner, contractor shortcut or readiness-days line. - still open
+  - Auction is blind to hammer, commission, transport, lien and NAV delta (`equipment-desk.tsx:1281-1322`), which matters most on a used asset this large. - still open
+  - Hints and tutorial do not cover header, settings, tank or unload: the harvest hint is one sentence (`hints.ts:13-14`) and objectives stop at "Harvest a crop" (`tutorial.ts:70-107`). - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

@@ -127,3 +127,20 @@ Partially supported - the Processing desk and batch wizard let the player pick a
 - Residue cleanup rules (if any) are engine-owned; the UI may only request an action the engine exposes.
 - Whether a processed lot is recognized as distinct from its source at sale time is an engine invariant; the UI can only label what the engine publishes.
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-04-information-integrity-interaction-validity.md`.
+- **Delivered since the report** (wave run, per the area plan): evidence drawer, release panel + `GET /release`, integrity and run-verify tabs (Boundaries/Records/Money), info workbench, scheduler fairness.
+- **Still open:**
+  - The Processing desk is a generic record browser: it groups records by kind and shows a hint list (`processing-desk.tsx:139-152`, `:95-132`), but it does not present a line with source lots, capacity today and a "what this becomes" arrow.
+  - The wizard preview stops at the lot's current fields; it never shows the source row shrinking or the product lot that will appear, so the "transfer not copy" lesson is not visible.
+  - Capacity is only a warning when a field name matches capacity (`processing-plan.ts:160-176`); there is no daily-capacity readout with used and remaining.
+  - Nothing reconciles a batch: no source-in, product-out, cash-posted columns from engine values. The only reconciliation in the product is the elevator ticket in the settlement desk (`ticket-reconcile.ts:40-70`).
+  - The sale picker cannot tell a raw lot from a processed one, and it does not show provenance even though the protocol carries `provenanceLotId` (`protocol.ts:674`).
+  - The inventory drawer has no residue filter and no clean-up action; a zero-quantity lot is hidden from sale by an engine-side filter (`observe-views.ts:868-871`) rather than shown and cleaned.
+  - The processing desk's "Held / withdrawal" badge (`processing-desk.tsx:192-194`) is the only safety state; there is no expiry or shelf-life board.
+  - The processing wizard picks the first matching action by sort order (`processing-batch-wizard.tsx:33-35`), so the player cannot see which of several lines will run or why one was chosen.
+  - There is no AI-cockpit transformation summary; the evidence transcript is grouped by tool domain (`decision-trace.ts:166-254`), not by batch.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

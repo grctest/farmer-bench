@@ -125,3 +125,19 @@ Legend: yes = dedicated player-facing surface; partial = reachable through a gen
 - Live WFPS at operation time and the zone infiltration modifier are engine-owned.
 - Trafficability gating and tillage policy multipliers are engine authority.
 - Harvest yield settlement remains engine authority.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
+- **Delivered since the report:** regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - The operation preview never shows the compaction debit or the yield-factor change, even though `compactionAfterPass` (`crop-operations.ts:451-480`) and `compactionUplift` (`soil-grading.ts:97-123`) compute exactly that.
+  - WFPS and the 0.85 activation line are invisible; the player sees soil water mm but cannot connect it to "this pass will smear".
+  - The 0.75 yield floor and the readout-to-settlement path (`soil-grading.ts:126-136,217-226`) are not explained anywhere.
+  - Relief is not a choice: there is no relief card, no freeze-thaw window, no rooting readout and no deep-rip order (`field-pass-planner.tsx:202-271`).
+  - The compaction chip has no word label (`crop-plan.ts:149-159` prints a percent), so "firm" versus "heavy" does not exist.
+  - History is absent: passes and relief cannot be told apart from a single current number.
+  - The harvest attribution misses the compaction factor (`harvest-attribution.ts:1-10`), so the loss is averaged away.
+  - A blocked pass shows the reason (`field-desk.tsx:172-180`) but not the next workable window or a lighter-implement alternative.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

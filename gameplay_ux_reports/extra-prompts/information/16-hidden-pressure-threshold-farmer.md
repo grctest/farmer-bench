@@ -130,3 +130,21 @@ Legend: yes = fully served; partial = some published data or a generic surface e
 - Treatment effects and their settlement are engine-owned; the UI shows the cost and the resulting sign.
 - A `get_scouting_history` tool and any per-season history retention need engine support before the drawer can promise them.
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-04-information-integrity-interaction-validity.md`.
+- **Delivered since the report** (wave run, per the area plan): evidence drawer, release panel + `GET /release`, integrity and run-verify tabs (Boundaries/Records/Money), info workbench, scheduler fairness.
+- **Still open:**
+  - The wildlife slice is untyped and unrendered: `protocol.ts:945-948` declares `ecology.wildlife` as `unknown`, so no component can promise a band, an age or a recommendation.
+  - The threshold meter is a bare ratio. `pest-plan.ts:145-190` compares numbers with no unit, no money, and no explanation that the line is economic rather than legal.
+  - `thresholdStatus` treats any field matching `/pressure|infestation|level|severity/` as pressure and `/threshold|limit/` as threshold (`pest-plan.ts:140-141`), so unrelated records can populate the meter with incomparable quantities.
+  - No confidence or age is shown as a chip; the engine ages observations out at 30 days (`wildlife.ts:146-154`) and publishes an age (`:594-630`), but the UI only shows whatever scalar fields happen to be on the record.
+  - There is no treatment dialog: no recommended action, no cost, no expected reduction, no withdrawal or safety note, and no "wait" recommendation when the threshold is not crossed.
+  - The economic threshold the engine computes (`wildlife.ts:320-331`, `:345-392`) appears only in tool output for controls (`tools/registry/wildlife.ts:115-160`), not on the desk.
+  - No history: the only timeline is resistance modes (`pest-desk.tsx:717-729`), so a treated field cannot be audited later.
+  - The estimate is not labelled. The tool calls the return a "seeded noisy per-species pressure estimate" (`tools/registry/wildlife.ts:31-78`), but the desk presents it like any other fact.
+  - The triage wizard repeats the same meter (`pest-triage-wizard.tsx:108`, `:250-256`) without the money explanation, so the concept is taught twice and explained never.
+  - No empty state offers the scout action, and no warning distinguishes an old sighting from a fresh one.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

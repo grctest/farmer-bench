@@ -124,3 +124,19 @@ Legend: yes = the mode has a dedicated, legible surface; partial = reachable but
 - Collateral valuation, advance rates, rating math, fee accrual, liquidation and NAV computation are engine-owned; the UI presents them and flags disagreements rather than resolving them.
 - The overnight compounding of distress fees is a core rule; the UI shows the accrued total it is given.
 - Warehouse receipts and commodity pricing belong to the storage and market systems; the lender reads them.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-11-finance-programs-land-and-competitors.md`):
+  - lender/tax cards
+- **Still open** (this report's own Gaps):
+  - There is no credit-health card: band, rate, borrowing base and line used are spread across separate panels, and no band or rate is shown at all in the main finance view. - still open
+  - The collateral table (`finance-desk.tsx:1173-1230`) lists value and lien but has no lock badge, no release conditions and no expandable underlying asset. - still open
+  - `release_lien` and `pay_off_lien` exist in the engine but not in the Guided catalog, so the recovery path is unreachable in the main mode. - still open
+  - A pledged lot carries no badge in the sale wizard or market desk; the lock is discovered only by attempting the sale and reading an inbox code. - still open
+  - No rating-event history or card exists; the player cannot see what changed the band, the rate or the base. - still open
+  - There is no distress panel: days negative, fees accrued per night and cure options are not shown anywhere. - still open
+  - The insolvency preview only exists after the event, so the gauge cannot warn before the threshold; nothing cross-checks it against NAV. - still open
+  - The pledge form does not show the real asset value, advance rate or resulting borrowing base before commit. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

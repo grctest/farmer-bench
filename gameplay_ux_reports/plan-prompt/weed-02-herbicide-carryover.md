@@ -123,3 +123,19 @@ Legend: yes = the mode exposes the task end to end; partial = something exists b
 - Residue decay rates, plant-back days per unit and crop tolerance lists are engine and catalog rules (`application-constraints.ts:428-445`; `soil.ts:1324-1340`).
 - Organic matter effects on decay are engine calibration (`soil.ts:1338`).
 - Injury to a planted crop from carryover is engine yield modelling (`crop-completion.ts:810-831`; `yield.ts:363-377`).
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-06-crops-pests-and-perennials.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: field risk chips, crop-protection drawer, handling profile, planting preview, perennial hub fixes, weed screen, rotation timeline.
+- **Still open** (this report's own Gaps):
+  - **The state is invisible.** `herbicideCarryover` is written on spray (`crop-operations.ts:1158-1160`) and decayed daily (`agronomy.ts:1465-1466`), but the only player-facing trace is an alert once it reaches 0.4 (`observe-alerts.ts:2328-2343`); below that the player cannot know it exists. - still open
+  - **The plant-back chip has no data.** `plantBackWindow` (`pest-plan.ts:583-630`) reads keys the field observation never emits, so the `Plant-back <field> day N` chip is effectively dead UI. - still open
+  - **The gate is discovered at the wrong time.** Action availability does not consider carryover; the player fills the planting form, opens the preview and only then meets `PLANT_BACK_RESIDUE` (`field-work.ts:318-359`). - still open
+  - **No crop guidance.** The required wait is derived from carryover at 30 days per unit (`application-constraints.ts:428-438`), but no screen says which crops are safe now, which are safe later, or which are not recommended. - still open
+  - **The spray source is untraceable.** The residue alert points at `get_crop_guide`, which has no residue content (`observability.ts:1676-1760`); the history list never links a residue value to the product and day that created it. - still open
+  - **The word "carryover" is overloaded.** The Finance desk's `carryover` is a work-order overdue/paused report (`observe.ts:3055-3076`; `finance-desk.tsx:809-908`), and `run_residue_test` is a grain-lot lab screen (`food-safety-residue-lab.ts:52-74`). Neither is herbicide residue in soil, and a player searching by name will land on the wrong one. - still open
+  - **No glossary anchor.** `plant-back`, `carryover` and `residue` are absent from `glossary.ts`; only PHI is defined (`glossary.ts:141-147`). - still open
+  - **Organic matter is hidden.** The prompt's lever (more OM, faster decay) cannot be taught when `organicMatterPct` is never shown. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

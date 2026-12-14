@@ -125,3 +125,18 @@ Legend: yes = dedicated player-facing surface; partial = reachable through a gen
 - The flood playbook definitions and their effects are engine authority.
 - Replant completion, write-off valuation and abandonment settlement remain engine authority.
 - Crop drowning tolerance and yield settlement remain engine authority.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
+- **Delivered since the report:** regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - **No Water tab on the Field desk.** The water workspace is a separate Office tab (`office-dialog.tsx:114-119` -> `WaterDesk`), while the field detail has only records, live scalars, hints and quick actions (`field-desk.tsx:345-399`).
+  - **Pond depth is a bare number.** `pondDepthMm` can be computed from pore space even without drainage (`observe-views.ts:2928-2936`), yet `pondedMm` only exists when a drainage record exists, so the two numbers disagree in coverage and nothing explains the difference.
+  - **No days underwater.** The engine does not persist a ponded-day counter; the crop-drowning gate reads depth (`crop-kill-gates.ts:222-223`, `DROWN_POND_MM`) but the UI cannot show how long a field has been wet.
+  - **No reopen estimate.** `effectiveDrainageMmPerDay` is available but no surface divides depth by rate or labels the result `est.`.
+  - **The incident is invisible.** The projection exists but is not in the typed context and no component reads it; the playbook's actions and previews are only reachable as raw tools.
+  - **No recovery comparison.** Terminate, replant and prevented planting are separate actions with no shared cost, window and expected-stand view.
+  - **The wait has no price.** Blocked work is scattered across machine status and alerts; the queue shows nothing.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

@@ -145,3 +145,19 @@ Legend: yes = reachable and complete for the requirement; partial = reachable bu
 - Frost-protection and burst-pipe outcomes are Night events.
 - Variable-rate settlement is engine authority; the UI must show charged and delivered water separately rather than promise they reconcile.
 - Water-right prices and source limits are catalog truth.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): field-card primitive; workspace tabs; ~75 code sentences.
+- **Still open:**
+  - The pass preview is honest about being an estimate (`irrigation-pass-wizard.tsx:325`) but cannot show charged vs delivered water; `IrrigationEstimate` (`water-plan.ts:243-248`) has no per-zone delivery, and no receipt component keeps a partial pass.
+  - `water-desk.tsx:872-930` watches frost but offers no *Arm frost protection* verb, no armed chip and no "what actually happened at Night" line, so the prompt's most tense decision has no closed loop.
+  - The rights card (`water-desk.tsx:694-731`) shows a cap and remaining volume but not the drought-adjusted flow, the price breakdown or the NAV effect, which the prompt lists under "before committing water".
+  - `water-plan.ts:770-818` shows sensor *confidence*, not sensor *advice*; there is no range, no p10/p90, and no freshness date, so the prompt's "noisy advice, not hidden truth" rule is only half met.
+  - Zone factors are read-only (`water-desk.tsx:1014-1081`); there is no VRI editor and no paired fertigation flow that shows both legs rolling back.
+  - `protocol.ts:934` types the infrastructure desk as `unknown`, so `winterisation`, `freezeRiskTonight`, `deadlineDay`, `dueCount` and `burstCostEstimateCents` are consumed through `asRecord` casts (`water-desk.tsx:350-356`) rather than a checked contract.
+  - `language.ts:3-30` has no irrigation, right, frost or pump codes; `hints.ts:15-16` gives one generic irrigate hint; `suggestions.ts:91-93` is the only water-aware card.
+  - `glossary.ts` defines setback and holding window but no water right, millimetre, ET, curtailment, VRI or fertigation, all of which the prompt wants explained on first use.
+  - `AIScreen.tsx:98-101` has no water view, so rejected irrigation calls are only raw log text.
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

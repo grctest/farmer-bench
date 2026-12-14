@@ -134,3 +134,20 @@ Legend: yes = the requirement is fully available in that surface; partial = a na
 - Operator skill, specialty and certification rules are engine authority (`:121-180`).
 - Welfare index, sale multiplier, treatment and withdrawal are engine rules (`livestock-welfare.ts:234-240`).
 - If the engine does not publish a complication outcome or a future welfare value, the UI shows an honest unavailable state rather than estimating one.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): welfare breakdown; unified sale-gate banner across livestock/milk/flower/grain; herd-work slice; workspace tabs; ~75 code sentences.
+- **Still open:**
+  - **No procedure surface in Guided Farm.** The action catalog's animal entries (`action-catalog.ts:208-410`) have no dehorn, castrate, tag, hoof-trim or dental verb, so the Guided care wizard (`animal-care-wizard.tsx:25-36`) and the herd card's action row (`animals-desk.tsx:976-990`) can never offer them. The player must find `manage_livestock action=dehorn` in the manual tool picker.
+  - **No skill badge or training path.** The specialty and certification live only in engine code (`routine-husbandry.ts:121-122`); the workforce panel and the care wizard do not mention them, so a `SKILL_TOO_LOW` or `OPERATOR_NOT_QUALIFIED` refusal (`:237`, `:243`) arrives without the training route the prompt requires.
+  - **No follow-up card.** A complication writes a treatment, a withdrawal and `followUpDueDay` (`routine-husbandry.ts:273-300`), but the herd detail projection omits procedures (`observe.ts:1364-1379`), so the only trace is a generic withdrawal row in the Health tab. Nothing shows "complication, treat or call the vet by day N".
+  - **No procedure history list.** The History tab dumps every linked record with all fields (`animals-desk.tsx:745-751`), so the record cap (`routine-husbandry.ts:183`) is never explained when the oldest record rolls off.
+  - **Welfare report unreachable.** `get_welfare_report` is filtered out of the Animals desk by its tool pattern (`animals-desk.tsx:46-49`) and only the certification desk mentions welfare (`certification-desk.tsx:15-18`); the herd page shows a condition gauge (`animals-desk.tsx:690`) that prefers health over the welfare score (`herd-plan.ts:486-521`). - likely addressed - verify
+  - **Procedure score and sale multiplier are published but invisible.** The observation builds a per-herd `procedureScore` and `procedureSaleMultiplier` (`observe.ts:518-529`, `:551`, `:632`), but no protocol view or desk consumes them. - likely addressed - verify
+  - **Complication chance is never labelled an estimate.** The rates are engine constants (`routine-husbandry.ts:46`, `:55`, `:64`, `:81`, `:90`) that the tool form does not project; the player sees only the deterministic cost.
+  - **Vet work is a generic form.** `call_vet`, `pregnancy_check` and `assist_birth` open in the same schema form as any other action, with no fee card, report or shared treatment state (`registry-livestock-husbandry.ts:1583-1592`).
+  - **Action crowding.** The herd card keeps only three actions (`animals-desk.tsx:802-805`) and the record page sixteen (`:899`), so husbandry verbs are buried behind herd-status and sale.
+  - **Glossary gap.** `withdrawal` is defined (`glossary.ts:149-155`) but castration, dehorning, welfare index and aftercare are not. - likely addressed - verify
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

@@ -133,3 +133,19 @@ Legend: yes = the mode exposes the task end to end; partial = something exists b
 - Control catalog entries, efficacy, cost, duration and habituation are engine and catalog values (`wildlife.ts:96-133`).
 - Observation noise and expiry are engine rules; the UI shows age and confidence (`wildlife.ts:234-271, 579-630`).
 - Crop loss reaching yield or lot quality is engine settlement (`wildlife.ts:506-532`).
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-05-livestock-and-wildlife.md`):
+  - pond/wildlife/beneficial cards
+- **Still open** (this report's own Gaps):
+  - **The species card does not exist.** `desks.ecology.wildlife` ships the control catalogue, but the dashboard has no Wildlife group, and the Pest desk is the only place a deer record can be seen (`observation.ts:646-651`; `pest-desk.tsx:673-715`). - _likely addressed - verify_ (wave: "pond/wildlife/beneficial cards")
+  - **The pressure read is invisible.** Scouting records a noisy per-species estimate (`wildlife.ts:234-271`), yet `field.wildlifeObservation` (`observe.ts:1087-1102`) is never rendered and the field card has no wildlife chip. - _likely addressed - verify_ (wave: "pond/wildlife/beneficial cards")
+  - **No threshold card.** The economic threshold is computed per species and control (`wildlife.ts:322-339, 345-404`), but the UI only compares raw record fields, and control records have none. - _likely addressed - verify_ (wave: "pond/wildlife/beneficial cards")
+  - **No season framing.** Peak day 210, the 150-day spread and the vulnerability window are engine constants (`wildlife.ts:34-44, 488-499`) with no wheel, band or text summary. - _likely addressed - verify_ (wave: "pond/wildlife/beneficial cards")
+  - **No damage card.** Damage reaches the yield factor (`wildlife.ts:506-532`) and the harvest attribution (`harvest-attribution.ts:8`; `crop-desk.tsx:569-733`), but the deer screen never shows the ¢ estimate, the share or the cap, and the prompt's 40% cap disagrees with the engine's 18%. - still open
+  - **Controls cannot be understood or removed.** No catalogue table, no cost/efficacy/duration before purchase, no habituation ladder and no Remove button (`pest-desk.tsx:636-666`). - _likely addressed - verify_ (wave: "pond/wildlife/beneficial cards")
+  - **Staleness is not protected.** A stale observation is labelled in the data but not in the UI, and installation can proceed on hidden pressure. - _likely addressed - verify_ (wave: "pond/wildlife/beneficial cards")
+  - **No deer suggestion or glossary anchor.** `suggestions.ts` has no wildlife branch and `glossary.ts` has no wildlife, threshold or habituation term. - _likely addressed - verify_ (wave: "pond/wildlife/beneficial cards")
+- **Verification:** 2026-12-13 wave audit; spot-checked in source: the Pest desk now has a Wildlife group with per-species cards from the published catalogue - season summary, economic-threshold line, control catalogue with cost/acre, efficacy and persistence, installed controls with habituation and a (disabled) Remove button, stale-field badges and field wildlife chips (`pest-desk.tsx:175-185,841-1070`; `pest-plan.ts:1005-1160`). A wildlife scouting suggestion exists (`suggestions.ts:264-270`) and the glossary has wildlife/threshold entries (`glossary.ts:304-315`). The damage-share card, removability and a pre-install pressure gate were not found fully addressed.

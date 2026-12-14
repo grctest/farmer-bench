@@ -130,3 +130,20 @@ Legend: yes = a dedicated, legible path in that mode; partial = raw data or a ge
 - Per-animal diet and forage share, persisted grazing-bout history, and a grazing move corroborating a certification record are engine record rules (`observe-views.ts:1212-1216`; `certifications.ts:538-561`).
 - Live-head auction and cull premium parity is not implemented; cull-cow, lamb and wool sales do not exercise the outlet rule today (`registry-livestock-sales.ts:925-940`).
 - Transition-year accounting, premium settlement and audit seeding stay core-owned; the UI displays them honestly (`certifications.ts:1043-1226`).
+
+## Progress (2026-12-13)
+
+
+- **Ledger:** Partially supported · open (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-11-finance-programs-land-and-competitors.md`):
+  - certification/program matching
+- **Still open** (this report's own Gaps):
+  - The card lives only in the Certification desk; the prompt asks for it in herd and pasture views, and the Animals desk shows welfare standing but never grass-fed (`animals-desk.tsx:2699-2716`). - _core-blocked_ (partial plan: Needs core work - livestock certification mapping and NPC market design)
+  - No season log of grazing bouts exists to audit: a herd keeps its last graze day and a paddock its rest, residual and parasite state, as the projection itself states (`observe-views.ts:1212-1216`). - still open
+  - A grazing move cannot corroborate a record; herd evidence needs a dated husbandry procedure (`certifications.ts:538-561`), so the log is filled by hand with no link from the paddock row. - _likely addressed - verify_ (wave: "certification/program matching")
+  - The premium is invisible at sale: the settlement multiplies the quote (`registry-livestock-sales.ts:1242-1245`) but no UI separates base price from the badge line, and the withheld reason is buried in the notices feed. - still open
+  - Processor-outlet withholding is only exercised for milk; cull-cow, lamb and wool sales pass `processorOutlet: true` unconditionally (`registry-livestock-sales.ts:925-940`), and the card lists no outlets at all. - still open
+  - No grazing-record reminder, no duplicate guard, no suspension/recovery banner on the card, and no map shading or text alternative. - still open
+  - The application wizard cannot teach an unenrolled program's terms because it reads existing program records (`program-application-wizard.tsx:52`). - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.
+- **Ledger/partial-plan mismatch (human decision):** `LEDGER.json` says Partially supported · open, while the partial plan lists this report under Needs core work (livestock certification mapping). Treat the core blocker as real until the ledger is regenerated.

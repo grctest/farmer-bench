@@ -138,3 +138,20 @@ Legend: yes = reachable and complete for the requirement; partial = reachable bu
 - Feed ingredient prices, nutrient composition and mineral toxicity limits are catalog and engine truth.
 - Night herd passes and the sale gate are engine rules; the UI surfaces the results and the reasons.
 - If the engine cannot produce a herd-level FCR or margin, the close-out shows an honest unavailable line instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): unified sale-gate banner across livestock/milk/flower/grain; herd-work slice; workspace tabs; ~75 code sentences.
+- **Still open:**
+  - No Feed Desk: `office-dialog.tsx:53-188` has an Animals tab but no Feed screen, and the herd page feed tab is two linked blocks (`animals-desk.tsx:701-710`).
+  - No bunk gauge: bunk adequacy and intake discount exist in the engine (`foundation.ts:379-386`) but are not shown as a gauge or as sorting waste.
+  - The feed form (`action-dialog.tsx:23+`) cannot show the lots it will consume, the bunk adequacy, the heat-adjusted intake or the switch penalty before confirming; the arguments exist (`livestock.ts:97`) but the preview is generic.
+  - `mix_tmr` (`inputs.ts:610`) has no interface: a player must know lot ids and kilogram amounts and cannot see an adequacy meter or a missing component.
+  - No water card: trough count, flow, temperature and frozen fraction are never assembled, and a failed system has no guided repair path.
+  - No growth curve: `growth_curve` is a tool action, average weight is a fact (`herd-plan.ts:332-341`), and no projection is labelled as an estimate.
+  - No hazards tab: minerals, mould risk and copper toxicity are tool arguments (`livestock.ts:97`) with no verdict chip that distinguishes clear, hazard and not assessed.
+  - No margin close-out or second-cycle reconciliation; FCR is never shown as either a number or a deliberate unavailable line.
+  - The herd feed suggestion (`suggestions.ts:152-161`) only counts herds; it never points at a short bunk or a reserve below three days.
+  - `language.ts:3-46` has no ration, bunk or mineral refusal codes, so rejections read mechanically.
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

@@ -125,3 +125,19 @@ Legend: yes = a dedicated, legible path in that mode; partial = the desk or raw 
 - Crew pools, quote curves, reputation and settlement are core-owned (`contractor-capacity.ts`, `coop-system.ts`); the UI reads the published market.
 - Label, residue, weather and pollinator rules are engine-owned (`crop-operations.ts`, `work-order-label-checks.ts`); the UI presents their decisions and never bypasses them.
 - Effective applicator certification rules are engine-owned; the UI can show the requirement and the worker's record but cannot waive it.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-10-people-and-contractors.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: crew readiness + worker cards, counterparty standing, contractor shelf/peak marker, consult reply card, delegation board.
+- **Still open** (this report's own Gaps):
+  - No two-step task: after booking a spray window the player receives no persistent "Apply spray" task, and the booking list's `nextAction` (`observe-views.ts:4978-4988`) is not rendered by the contractor desk. - still open
+  - The spray planner is a generic schema form. Product, rate and machine inputs are shown, but the gate state (label, PHI/REI, certification, calibration, wind, leaf wetness, pollinator) is computed inside `spray_field` and surfaced only as a refusal or dry-run result (`field-work.ts:369-465`). - still open
+  - Applicator certification and the `spray_hand` specialty are requirements in the tool copy (`field-work.ts:373-374`) but the form shows no certification line; the worker certification ledger exists in `crew-plan.ts:628-644`. - still open
+  - Hive proximity and bloom are not shown with the spray decision; the apiary drift readout (`observe-views.ts:3712-3737`) is only in the apiary desk, and the pest triage note is in another wizard (`pest-triage-wizard.tsx:188-207`). - still open
+  - The booking projection drops `enablingApplied` from the visible record (`observation.ts:517-534` keeps it, but `contractor-desk.tsx:160-212` filters it out of the hints), so the player cannot see whether the spray consumed the booking. - still open
+  - No double-booking check in the wizard; the overlap is refused only after submission. - still open
+  - No application receipt listing the gates that passed, the booking consumed, the pest/disease change, the residue note, the ledger line and the standing effect. - still open
+  - External-labour disallowed shows "Not available in this phase" rather than the labour rule, because `hire_contractor` has no `prerequisite` text (`action-catalog.ts:1225-1244`, `tools.ts:28-48`). - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

@@ -4,131 +4,161 @@
 
 ## Verdict
 
-**Needs core work** - `Apply lime` exists as a first-class action and the engine enforces the spreader-kit gate, but the dashboard never receives soil pH, has no lime recommendation, kit state, lime inventory or expected pH delta, so the player cannot see the problem, the fix or the reason a job was refused.
+**Partially supported** - the Field desk LimeCard now shows kit state, lime tons on hand, a pH verdict, the engine's tonnage recommendation and expected pH delta, with `apply_lime` prefilled, but the lime planner/preview, freshness and inventory detail, next-season response card, lime log and AI cockpit lime view are still absent.
 
 ## What the prompt asks for
 
-- Make soil pH and lime need visible and actionable: pH map, recommendation, a clear "lime here" state.
+- Make soil pH and lime need visible and actionable: a pH map, a recommendation, and a clear "lime here" state.
 - Teach that lime is slow and conditional: fresh lime, an acidic field and time to react; stale lime on a sweet field is wasted money.
 - Make the `lime_spreader_kit` requirement obvious - a kit-less spreader cannot claim lime capacity.
 - Show the expected pH change before tons are spent.
 - Respect the 7-day acquisition lead and the trafficability window.
-- Keep wear, service, breakdown, repair and lay-up on one asset page.
-- Trace every application to pH and the next crop.
-- Provide a Lime Planner, pH gauge, kit card, lime inventory, next-season response card and a lime log.
+- Keep wear, service, breakdown, repair and lay-up on the same spreader asset page.
+- Trace every application to pH and the next crop through a Lime Planner, pH gauge, kit card, lime inventory, next-season response card and lime log.
+- Give the AI cockpit a lime job view: field choice, tonnage, expected versus actual pH, kit status and cost.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| pH map, target band, lime-needed state | partial | partial | no | `Soil pH` section renders a gauge, target text and lag note (`crop-desk.tsx:388-398`) from `phStatus` (`input-plan.ts:263-350`); but the field projection publishes no pH key (`observe-views.ts:2729-2750`), so it reads "No pH reported" |
-| Tons recommendation | no | no | no | `limeRecommendationTonsPerAcre` is engine-only (`soil-variable-rate.ts:153-190`; `registry-work-order-lime.ts:396`); nothing is projected |
-| Expected pH delta before spend | no | no | no | Computed after the order is created (`registry-work-order-lime.ts:180-198`) and returned as a result detail, not a preview |
-| Lime kit state and one-click fix | no | no | no | Refusal is an error code (`LIME_SPREADER_REQUIRED`, `registry-work-order-lime.ts:113-167`); the kit is a factory option (`machinery-configure.ts:37-42`); `MachineView` has no option field (`protocol.ts:1017-1063`) |
-| 7-day lead visible and tracked | partial | partial | no | Delivery window on the machine dossier (`equipment-desk.tsx:901-931`); catalog lead is 7 days (`equipment.json:658`) |
-| Lime inventory | partial | partial | no | Lime appears as an input product (`market-desk.tsx:100`) and in generic inventory; no tons-on-hand or freshness panel |
-| `apply_lime` action with field/rate | yes | partial | partial | `lime` action -> `apply_lime` (`action-catalog.ts:171-179`); Manual reaches it through the generic tool form (`field-work.ts:607-640`) |
-| Spreader asset page (condition, hours, service, kit, tractor) | partial | partial | partial | Generic dossier (`equipment-desk.tsx:758-1261`); no kit or lime-specific line |
-| Lime log and pH response | no | no | no | Records is a generic id index (`records-dialog.tsx:38-60`) |
+| pH per field, target band, "lime here" map | partial | no | no | LimeCard draws a gauge with a target marker and a verdict badge (`lime-card.tsx:320-334`, `129-149`); no band is drawn and no map layer consumes `ph`; Manual's FarmMap has no pH (`farm-map.tsx:74-105`), though the Crop desk reads pH and target through `phStatus` (`input-plan.ts:263-274`) |
+| Tons recommendation and total tons | yes | no | no | `lime-card.tsx:336-345` renders `tonsPerAcre` and `totalTons` from the published advisory (`observe-alerts.ts:3504-3514`) |
+| Expected pH delta before spend | partial | no | no | `lime-card.tsx:346-350` shows the full-rate delta; the confirm dialog has no delta and the tool returns it only after booking (`registry-work-order-lime.ts:201-207`, `250-259`) |
+| Lime kit state and one-click fix | yes | partial | no | kit badge and tractor line (`lime-card.tsx:233-247`), `Add lime kit` button (`lime-card.tsx:362-377`); `MachineView.installedOptions` (`protocol.ts:2727-2728`); Manual reaches the generic configure form (`PlayScreen.tsx:805`) |
+| Lime inventory and freshness | partial | no | no | tons on hand and `Buy lime` (`lime-card.tsx:248-262`); no freshness date or source; inventory aggregate is product/unit/quantity only (`observation.ts:4324-4362`); PlayScreen renders no inventory |
+| Lime Planner: rate stepper, trafficability, hopper loads, cost | no | partial | no | `apply_lime` schema exposes tons, spreader and incorporation (`field-work.ts:613-643`); LimeCard has no stepper, trafficability, hopper-load or cost line |
+| Pre-confirm warnings: stale, in-band, wet | partial | no | no | stale badge and in-band verdict (`lime-card.tsx:286-294`); sufficiency and staleness warnings are only in the booking result (`registry-work-order-lime.ts:210-237`); no wet/frozen line |
+| 7-day lead visible and tracked | partial | no | no | shop lead (`shop-dialog.tsx:275-277`) and delivery ladder (`equipment-desk.tsx:877-880`); catalog lead is 7 days (`equipment.json:659`) |
+| Spreader asset page: kit, condition, hours, service, tractor | partial | no | no | generic equipment dossier shows condition, hours, service, repair and winter lay-up (`equipment-desk.tsx:250-267`, `331-338`, `649-661`); kit state lives only in LimeCard, not on the asset page |
+| Next-season response card | no | no | no | `limeStatusAtHarvest` is persisted (`crop-completion-harvest.ts:1460`) but never projected to a card |
+| Lime log per field with pH response | no | no | no | no lime record projection; Records is an id index for forms (`records-dialog.tsx:48-50`) |
+| `apply_lime` action with field/rate/spreader prefill | yes | yes | partial | action catalog (`action-catalog.ts:293-302`), prefill (`lime-card.tsx:152-171`), Manual schema form (`PlayScreen.tsx:805`), AI log lines (`AIScreen.tsx:184-190`) |
+| AI lime job view: field, tons, expected vs actual, kit, cost | no | no | no | decision trace groups only tool names and error codes (`decision-trace.ts:194-215`) |
 
-Legend: yes = a dedicated player-facing surface; partial = reachable through a generic form, list or log; no = absent.
+Legend: yes = a dedicated player-facing surface; partial = reachable through a generic form, list or log, or present without the full decision context; no = absent.
 
 ## Gaps
 
-- **The pH signal never reaches the screen.** `phStatus` is ready to read `soil.ph` or `phStatus` (`input-plan.ts:269`), but the field view carries neither, so the central gauge is permanently empty; this is a projection gap, not a styling gap.
-- **The gauge cannot show a target band.** It is a bare `MetricGauge label="pH" max={14}` (`crop-desk.tsx:392`), so even when pH exists, 5.6 versus a 6.8 target is a few pixels of arc; the target is only a text line.
-- **No "lime here" verdict.** Nothing maps pH plus target to `Acidic - lime will help`, `In band - skip` or `At ceiling - cannot lime`.
-- **The kit gate is discovered by failure.** The refusal arrives after a full form submission (`registry-work-order-lime.ts:160-167`), and the fix (`configure_machine` with `lime_spreader_kit`) is buried in a generic options list.
-- **The tons number is missing.** The engine can compute it from the VRA target of 6.8 (`registry-work-order-lime.ts:25`, `396`), but the player types a rate blind, bounded only by the schema maximum of 10 t/ac (`field-work.ts:615-621`).
-- **Incorporation is a hidden toggle with a 3x effect.** The boolean lives under `More options` and the engine credits only ~30% of the pH correction without it (`registry-work-order-lime.ts:180-186`).
-- **Warnings arrive after the booking.** Sufficiency (`pH >= 6`) and staleness are advisory result text (`registry-work-order-lime.ts:200-220`), not pre-confirm lines.
-- **No lime inventory or freshness surface**, no hopper-load display (`LIME_HOPPER_CAPACITY_KG`, `registry-work-order-lime.ts:22`), and no lime log.
+- **The gauge has no band.** `MetricGauge` supports only a minimum and a target marker (`game-ui.tsx:151-170`); LimeCard passes `target` but not `bandMin`/`bandMax` (`lime-card.tsx:320-334`) even though the band is published (`observe-alerts.ts:3512`).
+- **There is no pH map or field-card "lime here" chip.** The pH surfaces are the Field desk LimeCard (`field-desk.tsx:1242-1246`) and the Crop desk gauge (`crop-desk.tsx:974-993`); the field stand card prints pH as text only (`field-stand-card.tsx:323-330`).
+- **The card's delta is not the delta a default booking gets.** LimeCard shows `expectedPhDelta` computed from the full recommended rate (`lime-card.tsx:346-350`; `observe-alerts.ts:3508-3518`), while `apply_lime` credits 30% unless incorporation is planned (`registry-work-order-lime.ts:176-207`).
+- **In-band fields contradict themselves.** The badge says `In band - lime is unlikely to pay` while the line still says `t/ac recommended` and `Spread lime` stays enabled (`lime-card.tsx:276-281`, `336-345`); the observation test enshrines a positive in-band rate (`lime-advice-observation.test.ts:69-74`).
+- **Disabled reasons are title-only.** The `Spread lime` button explains itself through `title` (`lime-card.tsx:301-308`), which keyboard and screen-reader users do not get reliably; at-ceiling collapses to `No lime rate is recommended`.
+- **The kit fix is narrow.** `Add lime kit` always targets the first spreader (`lime-card.tsx:362-377`), shows no kit price (`machinery.ts:1305-1310`), and offers no buy/lease path when no spreader exists.
+- **No pre-spend numbers.** Hopper loads are computed at booking (`registry-work-order-lime.ts:100-101`, `251-253`); hours, diesel, cash and the expected pH step have no preview payload before mutation.
+- **No trafficability or work-window line**, although `trafficable` is already published (`observe.ts:1048`) and consumed by the field stand card (`field-stand-card.tsx:301-307`).
+- **No lime freshness detail.** Only the stale boolean is shown (`observe-alerts.ts:3419-3434`; `lime-card.tsx:287-289`); the inventory aggregate carries no date or source (`observation.ts:4324-4362`).
+- **No ending.** The next-season response card and lime log are absent; the persisted `limeStatusAtHarvest` (`crop-completion-harvest.ts:1460`) has no player-facing projection.
+- **No AI lime view.** The cockpit can only show a tool name and error code in the decision trace (`decision-trace.ts:132-140`, `194-215`), not tonnage, expected versus actual pH, kit or cost.
+- **Manual has no lime context.** The schema form is the whole surface (`PlayScreen.tsx:805`); pH, recommendation, kit state and inventory are not shown beside it.
 
 ## Proposed UX
 
-- **Lime card** on the field: a banded pH gauge with the field marker, the target band 6.0-7.0, and a plain verdict - `Acidic - lime will help` / `In band - skip` / `Too fresh - wait` / `At ceiling - cannot lime`.
-- **Lime Planner** dialog: field picker showing pH, target, recommended tons, trafficability and lime freshness; a rate stepper pre-set to the recommendation; an `Incorporate after spreading` toggle with the sentence `Surface pass credits ~30% of the pH change; incorporation credits the full rate`.
-- **Preview block** before confirm: `Tons`, `Hopper loads`, `Hours`, `Diesel`, `Cost`, `Expected pH 5.6 -> 6.2 est.` and warning lines for stale lime, an already-sufficient field or a wet field.
-- **Kit card** in the spreader asset page and inside any refusal: `Lime kit not installed` with one button, `Add lime kit`, that opens the configure form prefilled.
-- **Lime inventory panel**: tons on hand, freshness date, source and `Buy lime`.
-- **Lead-time line**: `Spreader arrives day 9` on the shop and holdings, with a contractor alternative when one exists.
-- **Next-season response card**: `Lime applied 12 t on day 104 - pH response expected next season`.
-- **Records:** a lime log per field with tons, date, incorporation and pH response.
-- **Primary flow:** field card `pH 5.6 - below target` -> planner -> rate and incorporation -> preview with expected delta -> confirm -> inventory debited, field records the date, pH forecast moves -> next-season card.
-- **AI cockpit:** a lime group in the decision trace with field, tons, kit status, expected versus actual pH and cost (`decision-trace-panel.tsx:190-200`).
+- **Field row gauge:** draw the 6.0-7.0 target band, the target 6.8, the field marker and the numeric pH together, with the verdict badge; add the same band chip to the field stand card and a pH tint on the farm board tile.
+- **Lime Planner dialog** opened by `Spread lime`: field picker sorted acidic first, rate stepper defaulting to the recommendation, an `Incorporate after spreading` switch that shows both the surface estimate and the incorporated estimate, and trafficability, lime freshness and lead-time lines.
+- **Preview block before confirm:** `Tons`, `Hopper loads`, `Hours`, `Diesel`, `Cost`, `Expected pH 5.6 -> 6.2 est. (surface)` versus `-> 6.8 est. (incorporated)`, plus warning lines for stale lime, an in-band field and a wet window.
+- **Kit card** on the spreader asset page and inside any refusal: `Lime kit not installed - $600` with one `Add lime kit` button prefilled through `configure_machine`; when no spreader exists, `Buy spreader` with the 7-day delivery date.
+- **Lime inventory panel:** tons on hand, freshness date per lot, source and `Buy lime`; the stale chip turns amber with a `buy fresh` shortcut instead of the current destructive badge.
+- **Next-season response card:** `Lime applied 12 t on day 104 - pH 5.6 -> 6.1 expected; re-test before the next application`.
+- **Lime log per field:** date, tons, incorporation, pH before and after, and the observed next-season response.
+- **AI cockpit lime group:** field, tons, kit state, expected versus actual pH and cost inside the decision trace.
+- **Primary flow:** acidic field badge -> planner with band and rate -> preview with both deltas -> confirm -> inventory debited, date recorded, pH forecast moves -> response card next season.
 
 ## Data and server needs
 
-- Publish `ph` (and the target band) in the field observation built by `projectFieldBlocks` (`observe-views.ts:2729-2750`); `phStatus` already understands `soil.ph` and `phStatus` (`input-plan.ts:263-350`).
-- Publish a per-field lime recommendation in t/ac, or the target plus buffer the UI can show, from `limeRecommendationTonsPerAcre` (`soil-variable-rate.ts:153-190`).
-- Move the expected pH delta into preview details before mutation (`registry-work-order-lime.ts:180-198`; `PreviewResult.details` in `protocol.ts:1240-1248`).
-- Add a lime slice to `DeskViews` carrying spreader kit state, lime tons, freshness and delivery date (`protocol.ts:944-996`).
-- Extend `MachineView` with installed factory options so the kit is readable without attempting a job (`protocol.ts:1017-1063`).
-- Surface the hopper-load count and the hard pH ceiling reason in the typed response, not only as error data.
-- Emit a typed lime application record for the log.
+- The read path already exists: `ph`, `limeStale`, `limeStatus` and `limeAdvice` are on the field observation (`observe.ts:1281-1305`; `observe-alerts.ts:3491-3522`; `observe-views.ts:3636`), and `installedOptions` is on `MachineView` (`observation.ts:3574-3581`; `protocol.ts:2727-2728`).
+- Inventory already aggregates product, unit and quantity (`observation.ts:4324-4362`); it needs lime lot freshness and source fields for the inventory panel.
+- Add a preview payload for `apply_lime` with rate, hopper loads, hours, diesel, cash and the surface/incorporated pH estimates, using `PreviewResult.details` (`protocol.ts:3844-3856`).
+- Emit a lime application record per field for the log and the next-season response, reusing `field.lime` and `limeStatusAtHarvest` (`crop-completion-harvest.ts:1460`).
+- Project the kit price and fitment beside `installedOptions` so the card does not hardcode catalog economics (`machinery.ts:1305-1310`).
+- Include tool-result details in the cockpit trace, or a dedicated lime group, so tonnage, expected versus actual pH and cost are readable (`decision-trace.ts:132-140`).
 
 ## Accessibility
 
-- The pH gauge uses labeled bands, a text verdict and a numeric marker - never color alone; the target band is drawn, not only written.
-- The planner is fully keyboard operable; the kit card is a single focus target and the primary action follows the preview.
-- Reduced motion removes the gauge marker animation; the text verdict is identical.
-- Units shown everywhere: t, ac, h, L, hp, m; pH explained as a scale with a target band; money with separators.
-- Inventory and log tables have headers and readable row heights.
+- The pH gauge already pairs a text label, a numeric value, a target marker and a badge verdict (`lime-card.tsx:284-335`); adding the band must keep the text equivalent `target 6.0-7.0`.
+- Replace the `title`-only disabled reason with visible inline copy linked by `aria-describedby` (`lime-card.tsx:301-308`).
+- All lime actions are real buttons and the action dialog traps focus (`action-dialog.tsx:65`); keep the planner keyboard-operable with the primary action after the preview.
+- Reduced motion must remove any marker or number animation; the LimeCard is currently static, so the fallback is simply the final values.
+- Units are shown for tons and acres (`lime-card.tsx:341-345`); the card should also explain pH as a scale with a target band, not just `moves pH toward the target`.
+- The per-field list is semantic `ul`/`li`; a future lime log table needs headers and readable row heights.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** the student knows soil can be acidic or sweet and that crops prefer a pH band.
-- **Likely misconception:** lime fixes a field instantly, or any field benefits. Lime is slow, needs a genuinely acidic field, and stale lime reacts poorly, so the gauge must show the band before tons are spent.
-- **First success:** lime one deficient field at the guided rate and see the pH forecast move and the date recorded.
-- **Teaching order:** the pH gauge and target band, the tons recommendation, the lime kit requirement, lime freshness, then lead time.
-- **Safe practice:** a rejected job does not double-apply or double-charge, and stale-lime or sufficient-field warnings appear before confirm.
+- **Likely misconception:** lime fixes a field instantly, or any field benefits. The card's copy says lime moves pH slowly and a surface pass credits less (`lime-card.tsx:264-267`), but the full-rate delta undercuts the lesson.
+- **First success:** on an acidic field with a kitted spreader, press `Spread lime`, review the prefilled rate and confirm; after the pass completes the field shows its lime status badge (`lime-card.tsx:290-294`).
+- **Teaching order:** verdict and band, tonnage, kit requirement, freshness, then lead time; today the kit and pH arrive together with no band.
+- **Safe practice:** the engine refuses a missing kit or spreader before any inventory or ledger mutation (`registry-work-order-lime.ts:157-167`), and stale or in-band warnings are visible before confirm.
 
 ## Usability risks
 
-- **Spreading on a field already in band** - prevention: `In band - lime is unlikely to pay` before confirm; recovery: the planner suggests a different field.
-- **Missing the lime kit** - prevention: the kit state is shown on the spreader and the refusal contains the one-click fix; recovery: `Add lime kit` inside the refusal.
-- **Using stale lime** - prevention: an amber freshness chip with `buy fresh`; recovery: the inventory panel shows the freshness date.
-- **Trusting the gauge without pH (trust)** - prevention: the empty state says `No pH reported - run a soil test`; recovery: the soil-test action is linked, never a fake number.
+- **Trusting the delta (trust)** - prevention: label the surface and incorporated estimates side by side; recovery: show the actual credited delta in the booking result.
+- **Spreading on an in-band field** - prevention: suppress the recommendation or reword it when the verdict is in-band; recovery: point to the most acidic field.
+- **Missing the lime kit** - prevention: kit state, price and fitment on the spreader page; recovery: the refusal carries the prefilled `Add lime kit` action.
+- **Using stale lime** - prevention: an amber freshness chip with a date and `buy fresh`; recovery: the inventory panel shows the lot date.
+- **No lime on hand** - prevention: show tons against the recommended total; recovery: `Buy lime` is beside the spread button.
+- **Disabled button with no visible reason** - prevention: inline reason text; recovery: the reason names the next action.
 
 ## Emotional experience and pacing
 
-- **Before:** diagnosis - the crop is telling you the soil is sour.
-- **During:** measured, intentional spreading with a visible rate and delta.
-- **After:** patient hope - the response comes next season.
-- **Peak and ending:** the expected pH delta settling in the preview is the peak; the next-season response card is the ending. Remove the waste of liming a sweet field.
+- **Before:** diagnosis - the acidic badge and low marker make the sour field legible.
+- **During:** measured spreading with a prefilled rate, but the generic dialog hides the hopper, cost and incorporation choice.
+- **After:** patient hope - a lime status badge appears, yet nothing carries the story to next season.
+- **Peak and ending:** the delta line is the peak; the missing response card is the missing ending. Remove the waste of liming a sweet field.
 
 ## Juice and feedback moments
 
-- **Lime applies** (level 2): the tons counter falls and the pH marker nudges toward the band; reduced motion: final marker; sound: spreader fan, opt-in.
-- **pH verdict updates** (level 1): the marker and verdict text change; reduced motion: same; sound: none.
-- **Kit required card** (level 1): the one-click kit action is highlighted; reduced motion: same; sound: none.
-- **Stale lime warning** (level 1): the freshness chip turns amber; reduced motion: same; sound: none.
+- **Lime applies** (level 2): the tons badge settles down and the pH marker eases toward the expected value; reduced motion: final values; sound: spreader fan, opt-in.
+- **pH verdict updates** (level 1): the badge crossfades from `Acidic` to `In band`; reduced motion: instant; sound: none.
+- **Kit required** (level 1): the `Add lime kit` button gets a single focus ring; reduced motion: same; sound: none.
+- **Stale lime warning** (level 1): the freshness chip turns amber once; reduced motion: same; sound: none.
 
 ## Open questions
 
-- How quickly does pH respond, and will a student see the benefit in the same playthrough?
-- Is the lime kit requirement memorable, or does it feel like arbitrary friction?
-- Should the spreader serve other products too, and does that confuse lime?
+- Should incorporation default on, or should the card show both deltas until the student chooses?
+- Is an in-band field intentionally spreadable, or should the action be warned harder than a badge?
+- Will a student see the pH response in the same playthrough, or does it need a season-end recap to land?
+- Is the kit requirement memorable, or does it read as arbitrary friction without a price and a reason on screen?
 
 ## Acceptance criteria
 
 - [ ] A student can lime a deficient field without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and inspectable.
-- [ ] Soil pH and the target band are visible before any lime is purchased.
-- [ ] The tons recommendation is shown and the rate defaults to it.
-- [ ] The kit requirement is explained and fixable in one click.
-- [ ] The expected pH delta and the incorporation effect are shown before tons are spent.
-- [ ] Stale lime and an already-sufficient field produce plain pre-confirm warnings.
+- [ ] The pH gauge draws the target band and keeps a text verdict, never color alone.
+- [ ] The recommendation defaults the rate and the card distinguishes surface credit from incorporation.
+- [ ] The kit requirement is explained, priced and fixable in one click.
+- [ ] Stale lime and an in-band field produce plain pre-confirm warnings.
 - [ ] The 7-day lead is visible before purchase and tracked after.
+- [ ] The preview shows tons, hopper loads, hours, diesel, cash and expected pH before confirm.
 - [ ] Lime tons, hours, diesel and cash change exactly once.
-- [ ] The lime log and pH response are inspectable.
+- [ ] The lime log and next-season pH response are inspectable.
 - [ ] Retrying a rejected job does not double-charge or double-apply.
+- [ ] The AI cockpit shows a lime job's field, tons, kit, expected versus actual pH and cost.
+- [ ] Every expensive or irreversible action has a preview and a confirmation.
 
 ## Core dependencies (out of scope)
 
 - The pH buffering, lime dissolution, crop-response and staleness math are engine-owned.
-- Hopper capacity is a modeled weight; whether it caps per-pass tonnage is engine-dependent, and the UI must not draw a fill bar that pretends it binds.
-- Whether pH sufficiency or lime staleness is a hard booking gate is engine-dependent; the UI warns rather than promising a block it cannot enforce.
-- Working width, tractor requirement, kit terms and lead time come from the catalog.
+- Hopper capacity is a modeled 400 kg weight (`registry-work-order-lime.ts:22`); whether it caps per-pass tonnage is engine-dependent, and the UI must not draw a fill bar that pretends it binds.
+- Whether sufficiency or staleness is a hard booking gate is engine-dependent; only the pH ceiling is enforced today (`registry-work-order-lime.ts:169-174`), so the UI warns rather than promising a block.
+- Working width 12.2 m, the 75 hp tractor requirement, kit terms and the 7-day lead come from the catalog (`equipment.json:636-662`).
 - Repair quotes, downtime and auction economics are engine numbers.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · open (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-08-equipment-fleet.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: dealer browser/compare, machine identity page, calibration state, structure detail, loader bay, work-order receipt.
+- **Still open** (this report's own Gaps):
+  - **The gauge has no band.** `MetricGauge` supports only a minimum and a target marker (`game-ui.tsx:151-170`); LimeCard passes `target` but not `bandMin`/`bandMax` (`lime-card.tsx:320-334`) even though the band is published (`observe-alerts.ts:3512`). - _core-blocked_ (partial plan: Needs core work - soil pH projection)
+  - **There is no pH map or field-card "lime here" chip.** The pH surfaces are the Field desk LimeCard (`field-desk.tsx:1242-1246`) and the Crop desk gauge (`crop-desk.tsx:974-993`); the field stand card prints pH as text only (`field-stand-card.tsx:323-330`). - _core-blocked_ (partial plan: Needs core work - soil pH projection)
+  - **The card's delta is not the delta a default booking gets.** LimeCard shows `expectedPhDelta` computed from the full recommended rate (`lime-card.tsx:346-350`; `observe-alerts.ts:3508-3518`), while `apply_lime` credits 30% unless incorporation is planned (`registry-work-order-lime.ts:176-207`). - _core-blocked_ (partial plan: Needs core work - soil pH projection)
+  - **In-band fields contradict themselves.** The badge says `In band - lime is unlikely to pay` while the line still says `t/ac recommended` and `Spread lime` stays enabled (`lime-card.tsx:276-281`, `336-345`); the observation test enshrines a positive in-band rate (`lime-advice-observation.test.ts:69-74`). - _core-blocked_ (partial plan: Needs core work - soil pH projection)
+  - **Disabled reasons are title-only.** The `Spread lime` button explains itself through `title` (`lime-card.tsx:301-308`), which keyboard and screen-reader users do not get reliably; at-ceiling collapses to `No lime rate is recommended`. - still open
+  - **The kit fix is narrow.** `Add lime kit` always targets the first spreader (`lime-card.tsx:362-377`), shows no kit price (`machinery.ts:1305-1310`), and offers no buy/lease path when no spreader exists. - still open
+  - **No pre-spend numbers.** Hopper loads are computed at booking (`registry-work-order-lime.ts:100-101`, `251-253`); hours, diesel, cash and the expected pH step have no preview payload before mutation. - still open
+  - **No trafficability or work-window line**, although `trafficable` is already published (`observe.ts:1048`) and consumed by the field stand card (`field-stand-card.tsx:301-307`). - still open
+  - **No lime freshness detail.** Only the stale boolean is shown (`observe-alerts.ts:3419-3434`; `lime-card.tsx:287-289`); the inventory aggregate carries no date or source (`observation.ts:4324-4362`). - still open
+  - **No ending.** The next-season response card and lime log are absent; the persisted `limeStatusAtHarvest` (`crop-completion-harvest.ts:1460`) has no player-facing projection. - still open
+  - **No AI lime view.** The cockpit can only show a tool name and error code in the decision trace (`decision-trace.ts:132-140`, `194-215`), not tonnage, expected versus actual pH, kit or cost. - still open
+  - **Manual has no lime context.** The schema form is the whole surface (`PlayScreen.tsx:805`); pH, recommendation, kit state and inventory are not shown beside it. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

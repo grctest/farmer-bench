@@ -133,3 +133,21 @@ Legend: yes = a dedicated, legible path in that mode; partial = raw data or a ge
 - A standing-change history (only the latest cause is stored) and any rule that welfare records move standing are state/core decisions; the UI can show only the last change until then.
 - Auction premium parity and processor selection for deliveries are core sale-path work (`registry-livestock-depth.ts:410-413`; `markets.ts:1399`).
 - Transition-year accounting that can make the premium unreachable in a fresh run is core-owned; the UI must disclose it, not hide it.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · open (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-11-finance-programs-land-and-competitors.md`):
+  - certification/program matching
+- **Still open** (this report's own Gaps):
+  - Placement: the only welfare card lives in the Certification desk inside the Office dialog (`certification-desk.tsx:578`; `office-dialog.tsx:242`); the herd page has no welfare tab (`herd-plan.ts:916-930`), and no Guided Farm plan-queue or suggestion card mentions welfare (`suggestions.ts`, `plan-tray.tsx` have no welfare match). - _likely addressed - verify_ (wave: "certification/program matching")
+  - Published data is dropped in the client: the herd row carries `premiumMultiplier` (`observe-views.ts:912`) but `WelfareHerdRow` and its parser omit it (`certification-desk.tsx:186-193`, `229-249`); `welfareReadout` parses `eligible` (`herd-plan.ts:1575`, `1592`) and nothing renders it. - _likely addressed - verify_ (wave: "certification/program matching")
+  - The fee is shown as a rate only (`certification-desk.tsx:307-311`), while the charge is `fee_cents_per_acre × acres` (`certifications.ts:843-849`); the application still demands acres/field (`program-application-wizard.tsx:174-218`) and rejects a zero-acre farm before the herd check (`certification.ts:135-156` vs `certifications.ts:449-460`). - _likely addressed - verify_ (wave: "certification/program matching")
+  - Processor outlets are a static name list with no standing, product acceptance or history (`observe-views.ts:934-937`), and `send_to_processing` always uses `processors[0]` (`markets.ts:1399`) even though the card names both. - still open
+  - Standing causes are invisible on the dashboard: only the latest cause is stored (`reputation.ts:322-352`) and the projection drops it (`observe-views.ts:1449-1466`); no bounded change history exists, so "recent changes with dates" needs new state. - still open
+  - Logging a welfare record does not move processor standing: `recordWelfareReputation` runs only on processor delivery (`markets.ts:1920-1924`; `reputation.ts:438-456`), so the prompt's record → standing loop is not implemented. - still open
+  - Sale preview has no welfare line or reason row; alternate milk outlets are a raw `outlet` argument (`registry-livestock-sales.ts:925-940`) with no picker, and the UI never names the lost premium. - still open
+  - Audit surface is thin: the seeded schedule exists only in `get_certifications` (`certification.ts:476-481`), reinstatement days only in the reinstate tool (`compliance.ts:1079`, `1173`), and the card shows a status string and a 20% badge. - _likely addressed - verify_ (wave: "certification/program matching")
+  - Auction and cull paths diverge: live-head auction pays the score multiplier but not the badge (`registry-livestock-depth.ts:410-413`), while processor delivery pays both (`markets.ts:1804-1842`). - still open
+  - The Market credentials readout still prints welfare's grain `crop_ids` (`observe-views.ts:1348`; `market-desk.tsx:939`), reinforcing the organic-style misconception the prompt wants removed. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

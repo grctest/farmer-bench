@@ -130,3 +130,19 @@ Primary flow: Crop desk → stone survey → open harvest → preview dockage an
 - Soil maps and field conditions come from the environmental and crops systems.
 - Machine wear and downtime scheduling are machinery-system rules; the UI only presents them.
 - A rock-trap acquisition path needs equipment catalog support.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: in-progress.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`.
+- **Delivered since the report:** market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - The survey is the only stone surface. `stoneLoad`, `stoneCeiling`, `stoneBruiseRiskPct`, `stoneAfterPick` and the after-pick risk are projected (`observe-views.ts:2867-2878`) and rendered well (`field-pass-planner.tsx:53-113`), but nothing connects them to the harvest that will actually pay the dockage.
+  - The harvest decision lacks its key numbers. Bruise dockage is `4% per stone-load class` (`engine/soil-grading.ts:336-340`) scaled 0.5x-1.5x by crop (`:324-332`), and strike probability is `10% per class` (`:342-350`), yet the harvest form shows none of it.
+  - The rock trap is dead UX: the engine honors `rockTrap.engaged` (`crop-completion-harvest.ts:858-862`) but there is no tool to fit or engage one, and no machinery card ever shows it.
+  - Rock strikes produce real money and downtime (`crop-completion-harvest.ts:283-340`; `harvest.ts:517-535`), but the player sees at most a machine marked out of service, with no causal card, no repair bill line and no list of blocked orders.
+  - Bruise is priced into the lot and then hidden: `bruisePct` reaches the lot (`harvest.ts:952`) and settlement (`crop-completion-harvest.ts:1132-1170`) but not the sale view, so the "mystery haircut" the prompt warns about survives.
+  - Stone-pick is the one mitigation a player can take (`action-catalog.ts:64-72`; `crop-operations.ts:2030-2084`), and its payoff is only visible as a load meter before the pass - not as dockage avoided.
+  - There is no cause attribution on a stony lot: nothing says "this lot docked because the field was load 3 at 9 kph".
+  - No "what if" comparison exists, so the student cannot learn that a slower pass or a picked field would have paid more.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

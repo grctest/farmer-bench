@@ -135,3 +135,20 @@ Legend: yes = the mode supports it today; partial = a raw readout or one leg exi
 - Grading standards, dockage tables, moisture shrink, drying physics and handling fees are engine and catalog calibration (`elevator.ts:929-1040`).
 - Elevator capacity and queue behavior belong to the logistics system (`elevator.ts:563-700`).
 - The exact numeric bases are engine truth; the UI's job is to display and reconcile them.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: in-progress.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`.
+- **Delivered since the report:** market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - The final ticket is not a surface: after `settle_elevator` confirms, the wizard closes (`haul-settle-wizard.tsx:63-77`), the only repeatable view is the per-result details expander in the journal (`journal-panel.tsx:200-224`) or the raw inbox text (`manager.ts:186-190`), so the "ticket prints" moment has nowhere to print.
+  - The ticket board is fed only by a preview's `details` (`market-depth.tsx:397-457` via `MarketingSignals`), not by the persisted settlement record; the Settlement desk shows a receipt-shaped subset of fields instead (`settlement-desk.tsx:108-132`).
+  - Fields are truncated in the record browser: `MAX_FIELDS = 14` (`records.ts:151-152`), so a multi-line ticket loses lines if read through Records.
+  - Show-math is generic: `explainTicketLine` explains what a key means (`settlement-preview.ts:312-360`), not how it was computed; the prompt's worked example (over-standard points x shrink x bushels) is nowhere.
+  - Bin mixing is a sentence, not a decision: `mixingWarning` returns text (`lot-quality.ts:246-249`) and there is no `Split` verb in the action catalog or registry, so the player can only proceed or cancel.
+  - No cleaning path exists in the catalog beside `dry-grain` (`action-catalog.ts:582-587`), and the drying offer shows only the moisture discount, not a cost or an expected grade improvement (`haul-plan.ts:64-69`).
+  - The rejection/mismatch recovery is incomplete: the engine fails closed with `SETTLEMENT_RECONCILIATION_FAILED` (`logistics.ts:1995-2012`), which is right, but the UI's mismatch card has no `Request review` button and no locked state (`settlement-desk.tsx:518-568`).
+  - The Elevator card lacks posted bids and a settle-due badge; the queue numbers are present but the next obligation is not.
+  - Caller price fields (`priceCentsPerBu`, `basisCentsPerBu`, `premiumCentsPerBu`) are still rendered by the schema-driven form (`action-catalog.ts:1180-1234`) and are silently ignored by the lot path (`logistics.ts:2089-2092`); the player learns this only from the ignoredArgs list.
+- **Verification:** Wave audit 2026-12-13; spot-checked in source: the settlement desk, ticket board and the `MAX_FIELDS = 14` record cap exist (`records.ts:165`); line numbers drifted from the report.

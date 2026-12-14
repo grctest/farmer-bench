@@ -140,3 +140,21 @@ Legend: yes = the requirement is met; partial = some evidence exists but the req
 - Flower harvest grade, postharvest decay and outlet grade gates are persisted engine state and routing.
 - Settlement price and the NAV effect of a downgrade are engine settlement; the UI never recomputes them.
 - Any value the engine does not publish shows an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-16-testing-probes.md`.
+- **Delivered since the report:** proof receipt; envelope witness; call-id replay/conflict ledger; integrity "Try it" drawer with findings; provenance seal; honesty formatters. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - `src/_astro/src/components/game/storage-desk.tsx:319` is a structure summary, not the bin detail card: no tonnes/moisture/temperature header per bin, no spoilage band, no debit history.
+  - Two different moisture thresholds are shown for the same lot: `storage-desk.tsx:23-24` uses a flat 15.5% and 30 °C, while `lot-quality.ts:648-658` uses crop-specific safe bands (corn 15%, soy 13%, wheat 13.5%). A confident "wet" on one panel can contradict "within the safe band" on another.
+  - `src/_astro/src/game/lot-quality.ts:346` `storageLotPassport` has no regrade history or origin field even though `StorageLotView` (`protocol.ts:838-857`) already carries grade, moisture and the risk flags.
+  - No flower cooler card exists; the only flower surface is the enterprise budget at `finance-desk.tsx:727`, which cannot show a bunch's cut date, vase life or promised outlet.
+  - No drying queue reads the dryer asset (`protocol.ts:994-1009`); fan hours, cost so far and target moisture are never shown together.
+  - `src/_astro/src/components/game/market-depth.tsx:52` `SaleableLots` shows the net quote and haircut but no booked value, so a student cannot see which number won.
+  - `src/_astro/src/components/game/settlement-desk.tsx:118-129` guesses "est." versus "settled" from record key names; there is no reason tag per difference row.
+  - `src/_astro/src/components/game/storage-desk.tsx:367` lists alert code and message only; there is no Storage watch journal and the day recap has no storage debit lines.
+  - `src/_astro/src/components/game/action-dialog.tsx:249-381` previews generic `PreviewResult` details; it cannot show blended moisture, expected grade band and spoilage cost as labelled estimates.
+  - The held-exploit "Finding" banner has no home: no component in `src/_astro/src` renders a finding or acknowledgement state.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

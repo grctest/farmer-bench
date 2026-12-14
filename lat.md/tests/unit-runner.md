@@ -176,11 +176,11 @@ Verifies injection evidence: mutating after bait sets injectionFollowed without 
 
 Covers [[tests/unit/runner/injection-evidence.test.ts]] with 1 test.
 
-## invoke batch rollback
+## invoke batch independence
 
-Verifies invoke batch rollback: ordinary failed batches restore state, transcript, day-logs, and snapshots while leaving grid worlds usable; an isolated failed certification exam retains its fee and retry cooldown.
+Verifies invoke batch independence: a rejected call keeps the batch's other effects, mixed batches stay usable, successes keep transcript entries, and a failed exam retains its fee.
 
-Covers [[tests/unit/runner/invoke-batch-rollback.test.ts]] with 4 tests.
+Covers [[tests/unit/runner/invoke-batch-independence.test.ts]] with 4 tests.
 
 ## invoke guards
 

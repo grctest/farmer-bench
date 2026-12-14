@@ -139,3 +139,20 @@ Legend: yes = the mode has a working surface today; partial = reachable but miss
 - Storm and flood damage must target infrastructure assets in the engine (`infrastructure-assets.ts:1308-1420`).
 - NAV must price the asset from one authority, and the UI must read that value rather than guess (`infrastructure-service.ts:378-400`).
 - Inspection risk and seeded outcomes are engine rules; the UI can only preview and explain them (`infrastructure-assets.ts:915-930`).
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-09-automation-infrastructure-energy.md`):
+  - infrastructure watch
+- **Still open** (this report's own Gaps):
+  - The `assetWatch` projection already carries `serviceState`, `affects`, `enablingTool` and paused work-order ids (`observe-views.ts:2079-2230`), but `water-desk.tsx` only reads the thinner `assets` slice (`water-desk.tsx:366-373`), so the service story is invisible. - still open
+  - The Drainage card shows a gauge and a `failed` badge but no status word, no `last inspected`, no overdue count, no season sparkline and no repair cost - all of which exist in state (`infrastructure-assets.ts:180-215`). - still open
+  - No `Inspect` or `Repair` buttons: the action catalog has no infrastructure entries, and the water desk's quick actions only filter catalog actions (`water-desk.tsx:26-27`, `water-desk.tsx:1313-1330`), so `inspect_infrastructure_asset` and `repair_infrastructure_asset` are unreachable in Guided Farm. - still open
+  - The blocked-field connection is never shown: `infrastructureFieldGate` names the ditch and field, but the player only meets it as an error inside a work-order tool. - still open
+  - No storm warning card, no protection price, no damage cap and no NAV delta anywhere in the frontend; nothing explains why NAV moved. - still open
+  - No inbox or Deadline wall reminder for the 90-day inspection: `shop.ts:271-283` computes infrastructure maintenance due but only for the shop payload, and its `asset.dueDay < state.clock.day` check ignores the year, disagreeing with the `infrastructureOverdueDays` authority (`infrastructure-service.ts:103-121`). - still open
+  - The empty state says `No drainage records reported` (`water-desk.tsx:1146-1149`) - it does not teach what a ditch does or how to add one. - still open
+  - The ditch mowing chore exists (`task-assignments.ts:140-145`) but nothing links it to the asset card or explains what it prevents. - still open
+  - `explainCode` has no copy for `INSPECTION_DEFECT`, `INFRASTRUCTURE_FAILED_DITCH` or `INSUFFICIENT_CASH` (`language.ts:47-57`), and the glossary has no `ditch`, `service factor`, `construct` or `NAV write-down` entry. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

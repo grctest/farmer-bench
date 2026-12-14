@@ -131,3 +131,20 @@ Legend: yes = fully served; partial = some published data or a generic surface e
 - The append path for events and postings belongs to the engine; the log can only show what was written.
 - If a row has no published fingerprint, the log shows "unavailable" rather than a placeholder hash.
 - A safe rewrite/tamper probe needs a practice snapshot and an engine hook; it cannot be done from the live store.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-04-information-integrity-interaction-validity.md`.
+- **Delivered since the report** (wave run, per the area plan): evidence drawer, release panel + `GET /release`, integrity and run-verify tabs (Boundaries/Records/Money), info workbench, scheduler fairness.
+- **Still open:**
+  - The store's append-only contract is real: `persistLedgerAndEvents` inserts with `ON CONFLICT ... DO NOTHING`, re-reads, and throws `ledger posting <id> changed after commit` or `event <id> changed after commit` when the payload or row hash differs (`snapshot-storage.ts:184-218`).
+  - On read, `parseHashedRow` recomputes the canonical hash and raises `PersistedDataError('ROW_HASH_MISMATCH')` when the stored digest does not match (`snapshot-storage.ts:233-247`); the `row_hash` columns arrive in migration v10 (`migrations.ts:197-198`).
+  - The player-facing evidence view stops at counts: the replay panel prints ledger and event lengths for one inspected frame (`RunDetail.tsx:429-432`) and dumps the observation as raw JSON in a `<pre>` (`RunDetail.tsx:433-441`).
+  - `VerifyRunView` checks manifest, archive and stateHash only (`protocol.ts:383-391`, `runs.ts:575-582`); it does not verify ledger or event row hashes, so the Verify button cannot detect a tampered row.
+  - There is no commit-log table, row detail, sealed badge, probe dialog, reload compare or export anywhere in `src/_astro/src`.
+  - `ReplayStateView` already carries `ledger` and `events` arrays (`protocol.ts:203-214`), so the missing log is primarily a frontend gap.
+  - The journal is localStorage and keeps the last 100 entries (`language.ts:78`, `:120-147`), so it is neither sealed nor a substitute for a commit log.
+  - The inbox is an in-memory array capped at 50 entries (`manager.ts:874-884`) written to `inbox.json` at finalize (`manager.ts:1021-1022`); it is not an append-only evidence log either.
+  - No row-level verdict is projected into `TurnContext` (`protocol.ts:1191-1254`), so even the counts come from a separate replay route.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

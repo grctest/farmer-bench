@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type {
+  DomainCoverageView,
   EntityRecordView,
   LedgerDeskView,
   LenderDeskView,
@@ -55,6 +56,7 @@ import { liveMetricsFor } from '@/game/record-context';
 import type { GameActionView } from '@/game/types';
 import { money, titleCase } from '@/lib/format';
 import type { DeskProps } from './desk-types';
+import { LensLibrary } from './lens-library';
 
 type Scalar = string | number | boolean;
 type Entry = { readonly label: string; readonly value: Scalar };
@@ -317,6 +319,135 @@ function BoundaryCard() {
           server-side dry run submits an intentionally invalid order without
           changing state.
         </p>
+      </CardContent>
+    </Card>
+  );
+}
+
+/**
+ * Enterprise coverage: one row per real enterprise from the server's capability
+ * report, each cell a published engine state or an explicit not-published word.
+ * The opportunity list below is the engine's own ranked slice.
+ */
+function DomainCoverageCard({
+  coverage,
+  opportunities,
+  opportunityCandidates,
+  opportunityCatalog,
+}: {
+  readonly coverage: DomainCoverageView | undefined;
+  readonly opportunities: DeskProps['context']['opportunities'];
+  readonly opportunityCandidates: number | undefined;
+  readonly opportunityCatalog: number | undefined;
+}) {
+  return (
+    <Card size="sm">
+      <CardContent className="space-y-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <h3 className="text-sm font-medium">Enterprise coverage</h3>
+          {coverage === undefined ? null : (
+            <Badge variant="outline">{coverage.activeCount} active</Badge>
+          )}
+        </div>
+        {coverage === undefined ? (
+          <p className={`text-sm ${MUTED}`}>
+            Not published - this observation carries no domain capability slice.
+          </p>
+        ) : (
+          <>
+            <table className="w-full text-xs">
+              <caption className="pb-1 text-left text-[10px] uppercase tracking-wide text-muted-foreground">
+                Coverage comes from the engine, never from the act of activating
+                an enterprise
+              </caption>
+              <thead>
+                <tr className="border-b text-left text-muted-foreground">
+                  <th scope="col" className="py-1 font-medium">
+                    Enterprise
+                  </th>
+                  <th scope="col" className="py-1 font-medium">
+                    Active
+                  </th>
+                  <th scope="col" className="py-1 font-medium">
+                    State
+                  </th>
+                  <th scope="col" className="py-1 text-right font-medium">
+                    Tools
+                  </th>
+                  <th scope="col" className="py-1 text-right font-medium">
+                    Levers
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {coverage.rows.map((row) => (
+                  <tr key={row.domain} className="border-t border-border/50">
+                    <th scope="row" className="py-1 text-left font-normal">
+                      {titleCase(row.domain)}
+                    </th>
+                    <td className="py-1">{row.active ? 'yes' : 'no'}</td>
+                    <td className="py-1">
+                      {row.state === 'present' ? (
+                        'present'
+                      ) : row.state === 'missing' ? (
+                        <span className="text-warning">missing</span>
+                      ) : (
+                        'not active'
+                      )}
+                      <span className={`ml-1 ${MUTED}`}>{row.note}</span>
+                    </td>
+                    <td className="py-1 text-right tabular-nums">
+                      {row.tools === 0 ? 'none' : row.tools}
+                    </td>
+                    <td className="py-1 text-right tabular-nums">
+                      {row.opportunities === 0 ? 'none' : row.opportunities}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <p className={`text-[11px] ${MUTED}`}>
+              Tools are counted from {coverage.toolsBasis}; a shared tool serves
+              an enterprise without carrying its tag.{' '}
+              {coverage.unpublished
+                .map((entry) => `${titleCase(entry.field)}: ${entry.reason}.`)
+                .join(' ')}
+            </p>
+          </>
+        )}
+        <div>
+          <h4 className={HEADING}>Chances to profit</h4>
+          {opportunities === undefined || opportunities.length === 0 ? (
+            <p className={`text-xs ${MUTED}`}>
+              The engine published no opportunity for this farm yet.
+            </p>
+          ) : (
+            <ul className="space-y-1 text-xs">
+              {opportunities.map((entry) => (
+                <li key={entry.id} className="rounded border px-2 py-1">
+                  <div className="flex flex-wrap items-baseline gap-1.5">
+                    <span className="font-medium">{entry.label}</span>
+                    <Badge variant="outline">{entry.tool}</Badge>
+                    <span className={`ml-auto ${MUTED}`}>#{entry.rank}</span>
+                  </div>
+                  <p className={MUTED}>
+                    Needs {entry.requires}
+                    {entry.enablingTool === undefined
+                      ? ''
+                      : ` · try ${entry.enablingTool}`}{' '}
+                    · {entry.available ? 'available now' : 'not available'}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className={`mt-1 text-[10px] ${MUTED}`}>
+            {opportunityCandidates === undefined ||
+            opportunityCatalog === undefined
+              ? 'The engine totals are not published.'
+              : `${opportunityCandidates} of ${opportunityCatalog} levers available; the engine ranks newly active enterprises first.`}
+          </p>
+        </div>
       </CardContent>
     </Card>
   );
@@ -1100,7 +1231,7 @@ export function IntegrityDesk({
   onOpenAction,
   defaultTab = 'boundaries',
 }: DeskProps & {
-  readonly defaultTab?: 'boundaries' | 'records' | 'money';
+  readonly defaultTab?: 'boundaries' | 'records' | 'money' | 'lens';
 }) {
   const [query, setQuery] = useState('');
   const [picked, setPicked] = useState('');
@@ -1217,6 +1348,7 @@ export function IntegrityDesk({
           <TabsTrigger value="boundaries">Boundaries</TabsTrigger>
           <TabsTrigger value="records">Records</TabsTrigger>
           <TabsTrigger value="money">Money</TabsTrigger>
+          <TabsTrigger value="lens">Lens library</TabsTrigger>
         </TabsList>
         <TabsContent value="boundaries" className="space-y-3">
       <Card size="sm">
@@ -1244,6 +1376,12 @@ export function IntegrityDesk({
         </CardContent>
       </Card>
       <GuardSummary guards={context.guards} />
+      <DomainCoverageCard
+        coverage={context.desks?.domainCoverage}
+        opportunities={context.opportunities}
+        opportunityCandidates={context.opportunityCandidates}
+        opportunityCatalog={context.opportunityCatalog}
+      />
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
         {views.map((view) => (
           <ChainCard
@@ -1731,6 +1869,9 @@ export function IntegrityDesk({
               }
         }
       />
+        </TabsContent>
+        <TabsContent value="lens" className="space-y-3">
+          <LensLibrary />
         </TabsContent>
       </Tabs>
       <EvidenceDrawer

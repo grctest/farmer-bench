@@ -38,6 +38,16 @@ function availableTool(context: TurnContext, name: string): boolean {
   return context.tools.some((tool) => tool.name === name && tool.available);
 }
 
+/**
+ * Player-facing name for a read tool: `get_elevator_slots` becomes
+ * "elevator slots" so an alert suggestion reads "Check elevator slots"
+ * instead of exposing the raw engine name.
+ */
+function toolLabel(name: string): string {
+  const stripped = name.replace(/^(get|list|inspect|view|read)_/, '');
+  return stripped.replace(/_/g, ' ') || name;
+}
+
 function looksMature(stage: string): boolean {
   return /(matur|ready|harvest|ripe)/i.test(stage);
 }
@@ -109,6 +119,8 @@ export function buildSuggestions(
   const workers = (context.workers ?? []).map(asRecord);
   const lots = (context.desks?.storage?.lots ?? []).map(asRecord);
   const marketEvents = (context.desks?.market?.events ?? []).map(asRecord);
+  const sprayer = context.desks?.sprayerHygiene;
+  const seedLots = context.desks?.seed?.lots ?? [];
 
   const mature = fields.find((field) => {
     const stage = field['stage'] ?? field['growthStage'];
@@ -298,6 +310,80 @@ export function buildSuggestions(
     );
   }
 
+  const readyPond = (context.desks?.ponds ?? []).find(
+    (pond) => pond.harvestReady,
+  );
+  if (readyPond !== undefined && availableTool(context, 'harvest_fish_pond')) {
+    suggestions.push(
+      makeSuggestion({
+        id: 'pond-harvest',
+        title: 'Harvest the fish pond',
+        detail: `${readyPond.id} is harvest ready${
+          readyPond.grade === undefined ? '' : ` at grade ${readyPond.grade}`
+        }; open the harvest work order and bring the fish in.`,
+        actionId: 'harvest-fish-pond',
+        priority: PRIORITY.opportunity,
+      }),
+    );
+  }
+
+  const dirtySprayer = sprayer?.machines.find(
+    (machine) => machine.residueProductId !== undefined,
+  );
+  if (dirtySprayer !== undefined && availableTool(context, 'manage_sprayer')) {
+    suggestions.push(
+      makeSuggestion({
+        id: 'sprayer-residue',
+        title: 'Clean the sprayer',
+        detail: `${dirtySprayer.machineId} carries ${dirtySprayer.residueProductId ?? 'chemical'} residue; clean before the next load.`,
+        actionId: 'tool:manage_sprayer',
+        priority: PRIORITY.risk,
+      }),
+    );
+  }
+
+  const expiredNotice = sprayer?.notices.find((notice) => notice.expired);
+  if (expiredNotice !== undefined && availableTool(context, 'manage_sprayer')) {
+    suggestions.push(
+      makeSuggestion({
+        id: 'pollinator-notice-expired',
+        title: 'Renotify the apiary',
+        detail: `${expiredNotice.fieldId} has an expired notice; notify again before a bloom spray.`,
+        actionId: 'tool:manage_sprayer',
+        priority: PRIORITY.risk,
+      }),
+    );
+  }
+
+  const savedSeedLot = seedLots.find((lot) => lot.savedSeed);
+  if (savedSeedLot !== undefined && availableTool(context, 'relicense_seed')) {
+    suggestions.push(
+      makeSuggestion({
+        id: 'saved-seed',
+        title: 'Saved seed is licence-blocked',
+        detail: `${savedSeedLot.lotId}: planting is refused until the lot is relicensed or certified seed is bought.`,
+        actionId: 'tool:relicense_seed',
+        priority: PRIORITY.risk,
+      }),
+    );
+  }
+
+  const shortIsolation = seedLots.find((lot) => lot.isolationMet === false);
+  if (
+    shortIsolation !== undefined &&
+    availableTool(context, 'record_isolation')
+  ) {
+    suggestions.push(
+      makeSuggestion({
+        id: 'seed-isolation-short',
+        title: 'Isolation is short',
+        detail: `${shortIsolation.lotId}: ${shortIsolation.isolationMeasuredM ?? '?'} m of ${shortIsolation.isolationRequiredM ?? '?'} m; file evidence or move the block.`,
+        actionId: 'tool:record_isolation',
+        priority: PRIORITY.timely,
+      }),
+    );
+  }
+
   const marketEvent = marketEvents[0];
   if (marketEvent !== undefined) {
     const name =
@@ -329,16 +415,19 @@ export function buildSuggestions(
     );
   }
 
+  const seenAlertTools = new Set<string>();
   alerts.forEach((alert, index) => {
     const message = alert['message'];
     const enabling = alert['enablingTool'];
     if (typeof message !== 'string' || typeof enabling !== 'string') return;
     const tool = enabling.split(/\s/)[0] ?? enabling;
     if (!availableTool(context, tool)) return;
+    if (seenAlertTools.has(tool)) return;
+    seenAlertTools.add(tool);
     suggestions.push(
       makeSuggestion({
         id: `alert-${index}`,
-        title: `Handle ${tool}`,
+        title: `Check ${toolLabel(tool)}`,
         detail: message.slice(0, 140),
         priority: PRIORITY.timely,
       }),

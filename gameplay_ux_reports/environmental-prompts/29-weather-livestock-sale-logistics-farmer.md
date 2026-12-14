@@ -126,3 +126,19 @@ Primary flow: a lot becomes sale-ready -> market card -> sale wizard -> review t
 - Inventory mutation and revenue settlement are engine authority; the UI shows the result.
 - Weather generation decides rain and heat; the UI attributes pickup risk to it, and may only show a forecast until the engine owns the outcome.
 - Scheduled-pickup persistence is engine state; the UI needs a projection of it before it can show a calendar.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
+- **Delivered since the report:** regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - Pickup scheduling exists only as hidden form fields: `schedulePickup` and `pickupDay` (`registry-livestock-sales.ts:552-565`) are not in the action catalog, so a student cannot deliberately choose a date.
+  - The scheduled pickup receivable is created (`:1470-1550`) and returned in the tool result (`:1653-1660`), but nothing in `TurnContext` or `DeskViews` (`protocol.ts:931-962`) lists scheduled items; the player cannot see what is booked.
+  - There is no weather input to pickup outcomes anywhere in the sales engine; the prompt's risk strip would currently be pure UI projection over `context.weather.days` - honest only if labeled as such.
+  - The livestock sale ticket does not exist. `SaleableLotView` (`protocol.ts:647-680`) covers crop lots, and the receipt reconciliation helpers (`ticket-reconcile.ts`) are wired to grain channels.
+  - No weight or readiness figures are shown for a herd before selling; `herd-plan.ts:206-216` shows average weight on the herd page only.
+  - No discount rows with causes for livestock: weight, quality, delay and heat shrink are engine concepts with no player-facing breakdown.
+  - `haul-plan.ts` only handles the grain delivery stages; there is no truck, crew or loading phase row for a livestock pickup.
+  - No recap of timed versus missed pickups.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

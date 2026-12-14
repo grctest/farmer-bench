@@ -6,12 +6,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
-import {
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
-} from '@/components/ui/tabs';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { fieldRisk, type RiskChip } from '@/game/crop-plan';
 import { asRecord } from '@/game/format';
 import { liveMetricsFor, type RecordMetric } from '@/game/record-context';
@@ -418,8 +413,7 @@ function adviceSummaries(
         ...(typeof expiresAt['day'] === 'number'
           ? { expiresDay: expiresAt['day'] }
           : {}),
-        ...(typeof read['ageDays'] === 'number' ||
-        read['ageDays'] === null
+        ...(typeof read['ageDays'] === 'number' || read['ageDays'] === null
           ? { ageDays: read['ageDays'] as number | null }
           : {}),
         ...(typeof confidence['label'] === 'string'
@@ -710,15 +704,22 @@ function fieldRiskRows(fields: readonly unknown[]): FieldRiskRow[] {
 function TownBoard({
   information,
   fields,
+  session,
   actions,
   onOpenAction,
 }: {
   readonly information: Record<string, unknown>;
   readonly fields: readonly unknown[];
+  readonly session: {
+    readonly day: number;
+    readonly phase: string;
+    readonly cashCents: number;
+  };
   readonly actions: DeskProps['actions'];
   readonly onOpenAction: DeskProps['onOpenAction'];
 }) {
   const [showAll, setShowAll] = useState(false);
+  const [order, setOrder] = useState<'band' | 'briefing'>('band');
   const town = townRumourRows(information);
   const flags = flagRows(information);
   const events = eventRows(information);
@@ -726,7 +727,19 @@ function TownBoard({
   const attendAction = actions.find(
     (action) => action.toolName === 'attend_event',
   );
-  const visibleTown = showAll ? town : town.slice(0, 3);
+  const sortedTown =
+    order === 'briefing'
+      ? town
+      : [...town].sort(
+          (left, right) => (right.reliability ?? -1) - (left.reliability ?? -1),
+        );
+  const visibleTown = showAll ? sortedTown : sortedTown.slice(0, 3);
+  const speakers = new Map<string, TownRumourRow[]>();
+  for (const row of town) {
+    const list = speakers.get(row.sourceTag) ?? [];
+    list.push(row);
+    speakers.set(row.sourceTag, list);
+  }
   return (
     <Card>
       <CardHeader>
@@ -737,6 +750,28 @@ function TownBoard({
           Reliability is based on past rumours for this kind of tip, not a
           promise. Tags are published bands, never a hidden draw.
         </p>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className={HEADING}>Order</span>
+          <Button
+            size="sm"
+            variant={order === 'band' ? 'secondary' : 'outline'}
+            aria-pressed={order === 'band'}
+            onClick={() => setOrder('band')}
+          >
+            Most reliable first
+          </Button>
+          <Button
+            size="sm"
+            variant={order === 'briefing' ? 'secondary' : 'outline'}
+            aria-pressed={order === 'briefing'}
+            onClick={() => setOrder('briefing')}
+          >
+            Board order
+          </Button>
+          <span className="text-[10px] text-muted-foreground">
+            The order is the published band, not a measured hit rate.
+          </span>
+        </div>
         {town.length === 0 ? (
           <p className="text-sm text-muted-foreground">
             The town is quiet today. Check the event calendar, or read the board
@@ -805,9 +840,12 @@ function TownBoard({
                   <div className="mt-1 flex flex-wrap items-center gap-2 text-muted-foreground">
                     <span>
                       {row.trackRecord === 'not-recorded'
-                        ? 'No track record is recorded yet: the tag is the published band for this kind of tip.'
-                        : 'Track record published by the engine.'}
+                        ? 'No outcome has been recorded for this speaker yet, so there is no hit rate to show - the tag is the published band for this kind of tip.'
+                        : `Track record published by the engine: ${row.trackRecord}.`}
                     </span>
+                    {row.trackRecord === 'not-recorded' ? (
+                      <Badge variant="outline">hit rate not published</Badge>
+                    ) : null}
                     {route === undefined || routeAction === undefined ? null : (
                       <Button
                         size="sm"
@@ -836,7 +874,47 @@ function TownBoard({
         ) : null}
 
         <div>
+          <h3 className={HEADING}>Speakers</h3>
+          {speakers.size === 0 ? (
+            <p className="text-xs text-muted-foreground">
+              No speaker is published on the board.
+            </p>
+          ) : speakers.size === 1 ? (
+            <p className="text-xs text-muted-foreground">
+              The whole town board is one voice today (
+              {titleCase([...speakers.keys()][0] ?? 'unknown')}), so independent
+              agreement between speakers cannot be shown.
+            </p>
+          ) : (
+            <ul className="space-y-1 text-xs">
+              {[...speakers.entries()].map(([speaker, rows]) => (
+                <li
+                  key={speaker}
+                  className="flex flex-wrap items-baseline gap-2"
+                >
+                  <span className="font-medium">{titleCase(speaker)}</span>
+                  {rows.map((row) => (
+                    <span key={row.id} className="text-muted-foreground">
+                      {titleCase(row.tag)}
+                      {row.reliability === undefined
+                        ? ' - band not published'
+                        : ` - ${reliabilityBand(row.reliability).word}`}
+                    </span>
+                  ))}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+
+        <div>
           <h3 className={HEADING}>Event calendar</h3>
+          <p className="mb-1 text-xs">
+            What you already know:{' '}
+            {flags.length === 0
+              ? 'no knowledge flags yet.'
+              : `${flags.length} flag${flags.length === 1 ? '' : 's'} - ${flags.map((flag) => titleCase(flag.flagId)).join(', ')}.`}
+          </p>
           {events.length === 0 ? (
             <p className="text-xs text-muted-foreground">
               No events are published for this town.
@@ -847,6 +925,18 @@ function TownBoard({
                 const eventKey = attendAction?.propertyKeys.find((entry) =>
                   /event/i.test(entry),
                 );
+                const phaseMismatch =
+                  event.phase !== undefined && event.phase !== session.phase;
+                const shortCash =
+                  event.feeCents !== undefined &&
+                  event.feeCents > session.cashCents;
+                const blockedReason = event.alreadyAttended
+                  ? 'already attended'
+                  : phaseMismatch
+                    ? `needs the ${event.phase} phase - this session is in ${session.phase}`
+                    : shortCash
+                      ? `fee ${money(event.feeCents ?? 0)} is more than cash on hand ${money(session.cashCents)}`
+                      : undefined;
                 return (
                   <li
                     key={event.eventId}
@@ -874,6 +964,13 @@ function TownBoard({
                       {event.alreadyAttended ? (
                         <Badge variant="secondary">attended</Badge>
                       ) : null}
+                      {blockedReason === undefined ? (
+                        <Badge variant="outline">phase and fee check out</Badge>
+                      ) : (
+                        <Badge variant="destructive">
+                          cannot attend: {blockedReason}
+                        </Badge>
+                      )}
                     </div>
                     <p className="text-muted-foreground">
                       {event.flagId === undefined
@@ -890,9 +987,15 @@ function TownBoard({
                         variant="outline"
                         className="mt-1"
                         disabled={
-                          event.alreadyAttended || !attendAction.available
+                          event.alreadyAttended ||
+                          blockedReason !== undefined ||
+                          !attendAction.available
                         }
-                        title={attendAction.reason ?? attendAction.description}
+                        title={
+                          blockedReason ??
+                          attendAction.reason ??
+                          attendAction.description
+                        }
                         onClick={() =>
                           onOpenAction(
                             attendAction.id,
@@ -911,8 +1014,10 @@ function TownBoard({
             </ul>
           )}
           <p className="mt-1 text-[10px] text-muted-foreground">
-            Hours and fee are shown before you commit; the exact flag is the
-            event's published grant, not a guarantee about a specific number.
+            Phase and fee are checked against this session before you commit.
+            Owner hours left are not published, so an event is never blocked on
+            hours here. The exact flag is the event&apos;s published grant, not
+            a guarantee about a specific number.
           </p>
         </div>
 
@@ -992,9 +1097,9 @@ function TownBoard({
             </ul>
           )}
           <p className="mt-1 text-[10px] text-muted-foreground">
-            No knowledge flag changes these bands today: flags tighten the
-            published error band of advice reads only. A flag-adjusted field
-            risk is not published.
+            Flags that could apply to a field: none published. No knowledge flag
+            changes these bands today: flags tighten the published error band of
+            advice reads only. A flag-adjusted field risk is not published.
           </p>
         </div>
       </CardContent>
@@ -1039,7 +1144,10 @@ export function InfoDesk({
     selected === undefined ? [] : liveMetricsFor(selected, context);
   const hints = selected === undefined ? [] : infoHints(selected, liveMetrics);
   const currentDay = context.session.day;
-  const sensors = sensorRows(context.records);
+  const sensors = sensorRows(context.records, {
+    yearIndex: context.session.yearIndex,
+    day: currentDay,
+  });
   const coverage = coverageMatrix(sensors, context.fields);
   const information = asRecord(context.desks?.information);
   const plans = subscriptionPlans(information);
@@ -1107,6 +1215,7 @@ export function InfoDesk({
       <TownBoard
         information={information}
         fields={context.fields}
+        session={context.session}
         actions={actions}
         onOpenAction={onOpenAction}
       />
@@ -1204,8 +1313,8 @@ export function InfoDesk({
           <CardContent>
             {selected === undefined ? (
               <p className="text-sm text-muted-foreground">
-                Select a sensor, subscription, forecast, trial or consultation
-                on the left to see its details.
+                    Select a sensor, subscription, forecast, trial or
+                    consultation on the left to see its details.
               </p>
             ) : (
               <div className="space-y-3">
@@ -1320,8 +1429,8 @@ export function InfoDesk({
           <CardContent className="space-y-3">
             {sensors.length === 0 ? (
               <p className="text-sm text-muted-foreground">
-                No sensors installed. Buy one from the Shop when a read needs to
-                be tighter.
+                    No sensors installed. Buy one from the Shop when a read
+                    needs to be tighter.
               </p>
             ) : (
               <div className="max-h-64 overflow-auto">
@@ -1343,8 +1452,11 @@ export function InfoDesk({
                       <th scope="col" className="py-1 font-medium">
                         Last read
                       </th>
-                      <th scope="col" className="py-1 text-right font-medium">
-                        Lifetime
+                          <th
+                            scope="col"
+                            className="py-1 text-right font-medium"
+                          >
+                        Life left
                       </th>
                     </tr>
                   </thead>
@@ -1354,21 +1466,29 @@ export function InfoDesk({
                         key={`${row.kind}:${row.id}`}
                         className="border-t border-border/50"
                       >
-                        <td className="py-1">{row.fieldId ?? 'farm-wide'}</td>
+                            <td className="py-1">
+                              {row.fieldId ?? 'farm-wide'}
+                            </td>
                         <td className="py-1">
                           <Badge variant="outline">{row.kind}</Badge>
                           <span className="ml-1 font-mono text-[10px] text-muted-foreground">
                             {row.id}
                           </span>
                         </td>
-                        <td className="py-1">{row.status ?? 'not reported'}</td>
+                            <td className="py-1">
+                              {row.status ?? 'not reported'}
+                            </td>
                         <td className="py-1 tabular-nums">
                           {row.lastRead ?? 'not published'}
                         </td>
                         <td className="py-1 text-right tabular-nums">
-                          {row.lifetimeDays === undefined
-                            ? 'not published'
-                            : `${row.lifetimeDays} days`}
+                          {row.expired === true
+                            ? 'expired'
+                            : row.daysLeft === undefined
+                              ? row.lifetimeDays === undefined
+                                ? 'not published'
+                                : `${row.lifetimeDays} days`
+                              : `${row.daysLeft} days`}
                         </td>
                       </tr>
                     ))}
@@ -1409,7 +1529,10 @@ export function InfoDesk({
                         key={row.fieldId}
                         className="border-t border-border/50"
                       >
-                        <th scope="row" className="py-1 text-left font-normal">
+                            <th
+                              scope="row"
+                              className="py-1 text-left font-normal"
+                            >
                           {row.fieldId}
                         </th>
                         <td className="py-1">
@@ -1481,9 +1604,7 @@ export function InfoDesk({
                               );
                               onOpenAction(
                                 subscribeAction.id,
-                                key === undefined
-                                  ? {}
-                                  : { [key]: plan.id },
+                                    key === undefined ? {} : { [key]: plan.id },
                               );
                             }}
                           >
@@ -1498,8 +1619,8 @@ export function InfoDesk({
               <h3 className={HEADING}>Your subscriptions</h3>
               {subscriptions.length === 0 ? (
                 <p className="text-xs text-muted-foreground">
-                  No subscriptions on record. A plan waives covered visit fees
-                  and shortens advice lag while it lasts.
+                      No subscriptions on record. A plan waives covered visit
+                      fees and shortens advice lag while it lasts.
                 </p>
               ) : (
                 <>
@@ -1580,24 +1701,39 @@ export function InfoDesk({
                       <th scope="col" className="py-1 font-medium">
                         Source
                       </th>
-                      <th scope="col" className="py-1 text-right font-medium">
+                          <th
+                            scope="col"
+                            className="py-1 text-right font-medium"
+                          >
                         Accuracy
                       </th>
                       <th scope="col" className="py-1 font-medium">
                         Bias
                       </th>
-                      <th scope="col" className="py-1 text-right font-medium">
+                          <th
+                            scope="col"
+                            className="py-1 text-right font-medium"
+                          >
                         Cost
                       </th>
-                      <th scope="col" className="py-1 text-right font-medium">
+                          <th
+                            scope="col"
+                            className="py-1 text-right font-medium"
+                          >
                         Lag
                       </th>
                     </tr>
                   </thead>
                   <tbody>
                     {adviceSources.map((source) => (
-                      <tr key={source.id} className="border-t border-border/50">
-                        <th scope="row" className="py-1 text-left font-normal">
+                          <tr
+                            key={source.id}
+                            className="border-t border-border/50"
+                          >
+                            <th
+                              scope="row"
+                              className="py-1 text-left font-normal"
+                            >
                           {titleCase(source.id)}{' '}
                           <span className="text-muted-foreground">
                             ({source.kind})
@@ -1698,7 +1834,9 @@ export function InfoDesk({
                         <span className="font-mono">
                           {row.sourceId ?? 'unknown source'}
                         </span>
-                        <Badge variant="outline">{row.topic ?? 'advice'}</Badge>
+                          <Badge variant="outline">
+                            {row.topic ?? 'advice'}
+                          </Badge>
                         {row.confidenceLabel === undefined ? null : (
                           <Badge variant="secondary">
                             {row.confidenceLabel} confidence
@@ -1772,9 +1910,7 @@ export function InfoDesk({
                               ? 'not published'
                               : money(row.costCents)}
                           </dd>
-                          <dt className="text-muted-foreground">
-                            Accuracy
-                          </dt>
+                            <dt className="text-muted-foreground">Accuracy</dt>
                           <dd className="text-right tabular-nums">
                             {row.accuracy === undefined
                               ? 'not published'
@@ -1798,7 +1934,8 @@ export function InfoDesk({
                         </p>
                         {row.outcome === undefined ? (
                           <p className="mt-1 text-muted-foreground">
-                            Settlement: no resolved outcome for this topic yet.
+                              Settlement: no resolved outcome for this topic
+                              yet.
                           </p>
                         ) : (
                           <div className="mt-1 rounded border border-border/60 px-1.5 py-1">
@@ -1899,7 +2036,9 @@ export function InfoDesk({
                       .map(([day, label]) => (
                         <li key={day} className="flex flex-wrap gap-2">
                           <span className="tabular-nums">Day {day}</span>
-                          <span className="text-muted-foreground">{label}</span>
+                            <span className="text-muted-foreground">
+                              {label}
+                            </span>
                         </li>
                       ))}
                   </ul>
@@ -1923,13 +2062,22 @@ export function InfoDesk({
                         <th scope="col" className="py-1 font-medium">
                           Topic
                         </th>
-                        <th scope="col" className="py-1 text-right font-medium">
+                          <th
+                            scope="col"
+                            className="py-1 text-right font-medium"
+                          >
                           Forecasts
                         </th>
-                        <th scope="col" className="py-1 text-right font-medium">
+                          <th
+                            scope="col"
+                            className="py-1 text-right font-medium"
+                          >
                           Resolved
                         </th>
-                        <th scope="col" className="py-1 text-right font-medium">
+                          <th
+                            scope="col"
+                            className="py-1 text-right font-medium"
+                          >
                           Mean error
                         </th>
                       </tr>
@@ -1953,7 +2101,9 @@ export function InfoDesk({
                             {row.resolved}
                           </td>
                           <td className="py-1 text-right tabular-nums">
-                            {row.error === undefined ? 'not scored' : row.error}
+                              {row.error === undefined
+                                ? 'not scored'
+                                : row.error}
                           </td>
                         </tr>
                       ))}
@@ -1996,7 +2146,10 @@ export function InfoDesk({
                   <tbody>
                     {trials.map((row) => (
                       <tr key={row.id} className="border-t border-border/50">
-                        <th scope="row" className="py-1 text-left font-normal">
+                          <th
+                            scope="row"
+                            className="py-1 text-left font-normal"
+                          >
                           {row.subject}
                         </th>
                         <td className="py-1 text-right tabular-nums">
@@ -2159,8 +2312,7 @@ export function InfoDesk({
                 },
                 {
                   heading: 'Withheld',
-                  note:
-                    'The field truth behind this tip is not published. Only the estimate, its band, its age and its confidence are shown; the withheld value cannot be solved from this drawer.',
+                  note: 'The field truth behind this tip is not published. Only the estimate, its band, its age and its confidence are shown; the withheld value cannot be solved from this drawer.',
                 },
                 {
                   heading: 'Settlement check',

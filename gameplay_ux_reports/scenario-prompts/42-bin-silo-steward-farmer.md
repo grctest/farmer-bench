@@ -133,3 +133,20 @@ Legend: yes = the requirement is fully available in that surface; partial = a na
 - Prep multipliers, aeration equilibrium, wet-holding clocks and failed-asset factors are engine models.
 - Elevator grading, dockage and settlement are engine truth; the UI never recomputes them.
 - Bin capacity and infrastructure condition are engine state.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): unified sale-gate banner across livestock/milk/flower/grain; ~75 code sentences.
+- **Still open:**
+  - The structure grid is capped at six with no "show all" (`storage-desk.tsx:320`), so on a large farm most bins are invisible, and clicking a structure does not filter lots or offer actions.
+  - There is no Aerate panel: fan hours, energy cost, expected moisture drop and expected value change are never computed or shown; `aerate` exists only inside the Manual `manage_storage` form.
+  - `prepFreshDaysRemaining` is on the wire but unused, and there is no Prep drawer to consume it or to show the bait toggle, owner hours and multiplier.
+  - The Safety card is missing: risks are badges and a table row, and `StorageAlertView.enablingTool` (`protocol.ts:860-865`) is dropped by the UI.
+  - The wet-holding clock has no band names or countdown on the tile; it appears only as a number pair in a secondary table.
+  - There is no repair quote or idempotent repair card for a failed bin.
+  - Outlet comparison is absent: `HaulSettleWizard` estimates one elevator, `GrainSaleWizard` estimates one channel, and `MarketDesk` lists prices separately.
+  - The passport omits value and handling history, so "holding value" cannot be reconciled against the settlement ticket.
+  - `StorageHints` guidance is a UI heuristic that classifies a lot by product-name tokens and unit (`lot-quality.ts:598-633`, `:660-885`); a misnamed product gets the wrong curing or drying advice.
+  - There is no table-mode toggle for the bin strip and no per-lot action in the risk table.
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

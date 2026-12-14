@@ -130,3 +130,17 @@ Legend: yes = fully supported for that mode; partial = some support with a named
 
 - Movement caps and paging, certificate issuance, arrival standstill days, reportable-standstill days and their Night clocks, sale-gate authority and chain-audit recording are engine-owned; the UI displays their results.
 - No public verification action samples movement records against audit evidence (MV-02) is an engine gap; the UI must say so rather than imply verification.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): unified sale-gate banner across livestock/milk/flower/grain; herd-work slice; workspace tabs; ~75 code sentences.
+- **Still open:**
+  - There is no Movement log, Certificate card, Arrival checklist, Standstill banner or chain-audit panel in `programs-desk.tsx` or the herd page; the herd page has only Home, Feed, Health, Breeding, Sell and History tabs (`src/_astro/src/components/game/animals-desk.tsx:517-548`).
+  - `herdSections` never reads `standstill`, `disease`, `movements` or `certificate` (`src/_astro/src/game/herd-plan.ts:128-235`), so the sale block can say "no sale block" while the sale gate would refuse for standstill, quarantine or certificate. - likely addressed - verify
+  - `HerdDetailView` omits `standstill` even though `HerdObservation` carries it (`src/farmbench/engine/observe.ts:1345-1348` vs `:1366-1382`).
+  - The movement form exposes a `certificateId` text field, but the engine always ignores caller certificate ids and mints its own (`src/farmbench/tools/livestock/registry-livestock-followups.ts:155-160`); only the `ignoredArgs` echo reveals it after submit.
+  - `language.ts` has no entry for `STANDSTILL_BLOCK`, `QUARANTINE_BLOCK`, `CONTROL_ZONE_BLOCK`, `CERTIFICATE_REQUIRED` or `DEADSTOCK_NOT_SALEABLE` (`src/_astro/src/game/language.ts:3-30`), so the outcome banner explains none of them (`src/_astro/src/components/game/outcome-banner.tsx:179-191`).
+  - The Animals tab tool filter matches `get_livestock_movements` only through the word "livestock"; `get_chain_audit`, `assess_mineral_status` and `assess_copper_risk` match no tab and appear only in the all-tools dialog (`src/_astro/src/components/game/office-dialog.tsx:74-78`, `src/_astro/src/components/game/tool-index-dialog.tsx:86-110`).
+  - No surface states that the current chain audit does not sample movement records, so a green audit can be read as movement verification.
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

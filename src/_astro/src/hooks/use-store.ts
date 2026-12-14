@@ -1,10 +1,19 @@
 import type { ReadableAtom } from 'nanostores';
-import { useSyncExternalStore } from 'react';
+import { useCallback, useSyncExternalStore } from 'react';
 
+/**
+ * Subscribes a component to a nanostores atom through useSyncExternalStore.
+ *
+ * The subscribe and snapshot functions are memoized per store: a fresh
+ * function each render makes React resubscribe on every render, and fetcher
+ * stores notify plus refetch on subscribe, which would loop until React throws
+ * the maximum-update-depth error.
+ */
 export function useStore<T>(store: ReadableAtom<T>): T {
-  return useSyncExternalStore(
-    (listener) => store.subscribe(listener),
-    () => store.get(),
-    () => store.get(),
+  const subscribe = useCallback(
+    (listener: () => void) => store.subscribe(listener),
+    [store],
   );
+  const getSnapshot = useCallback(() => store.get(), [store]);
+  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 }

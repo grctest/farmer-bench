@@ -132,3 +132,21 @@ Legend: yes = a dedicated surface exists today; partial = reachable through a ge
 - Feed inventory and herd capacity come from the livestock and storage systems.
 - Grid outage and generator behaviour come from the power system.
 - Labour-hour valuation is the worker/capacity system's truth.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-09-automation-infrastructure-energy.md`):
+  - power & backup card
+  - nightly log
+  - rule-bound state
+- **Still open** (this report's own Gaps):
+  - `action-catalog.ts` has no automation verbs; `buy_automation`, `set_automation`, `service_automation` and `sell_automation` are tool-index entries only, so Guided Farm reaches them through More tools. - still open
+  - The nightly outcome - the heart of the prompt - is written to `state.notices` (`automation.ts:131-180`) and is never rendered; a player cannot tell a fed herd from a no-op. - still open
+  - `get_automation_status` already returns assets with `wornOut`, `serviceDue`, `enablingTool`, `labour`, `totalLoadKw`, `backupCapacityKw` and `loadWithinBackup` (`operations.ts:779-830`), but the UI reads automation from generic records (`equipment-desk.tsx:332`) and drops all of it. - still open
+  - The rule drawer is a generic key/value list (`equipment-desk.tsx:1405-1435`) with no rule explainer, no target picker and no "what this rule needs" guidance. - still open
+  - Condition has no bar or 10% marker, and there is no per-asset card - only a list row plus a drawer. - still open
+  - `PowerPanel` derives power from machine fields (`power-plan.ts:112-180`) and ignores the observation's authoritative `power.gridUp`, `cause`, `outageDaysRemaining` and `generatorFuelL` (`observe-views.ts:2297-2306`) and the `automation.loadKw` / `withinBackup` seam (`observe-views.ts:1665-1667`). - still open
+  - `suggestions.ts:97-341` never nudges "bind the feeder" or "service automation"; `tutorial.ts:70-107` has no automation objective. - still open
+  - No autonomy label tells the player whether a model bound, serviced or sold the asset. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

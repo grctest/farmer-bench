@@ -132,3 +132,20 @@ Legend: yes = the requirement is fully available in that surface; partial = a na
 - Disposal methods, pathogen introduction and disease progression are engine models; burial exists only in the predation seam today (`lat.md/livestock-systems.md:201`) and the UI must not invent it for deadstock.
 - Waste duties, inspection sampling and notice fines are engine authority (`waste-system.ts:649-720`).
 - If the engine does not publish a compounding state or an inspection preview, the UI says so plainly instead of estimating one.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): unified sale-gate banner across livestock/milk/flower/grain; herd-work slice; workspace tabs; ~75 code sentences.
+- **Still open:**
+  - **No mortality surface.** The herd page tabs are Home, Feed, Health, Breeding, Sell and History (`animals-desk.tsx:517-548`); nothing lists deaths, undisposed head or a deadline. The only trace is the raw `Disposal` engine slice on the Market desk (`market-desk.tsx:726`), rendered as at most twelve unlabelled key/value pairs by `EngineSlice` (`market-depth.tsx:594-638`).
+  - **The deadline clock is invisible.** The engine publishes `deadlineHours` and `daysSinceDeath` (`observe-views.ts:1154-1186`) and fines at 15,000c after the window (`livestock-husbandry.ts:1453`), but no card shows hours remaining or the 24-hour and 6-hour warning bands.
+  - **The compounding gate is invisible.** The prompt asks whether compounding is active; in this source it is always on - the old `enableDisposalCompounding` flag is legacy and no longer read (`livestock-husbandry.ts:49-54`) - yet nothing tells the player, shows the nightly charge, the cap (30,000c) or the outbreak pressure (`:1644-1661`).
+  - **Method choice is a raw form.** `husbandry_task` accepts `task=dispose` with `method=render|compost` (`animal-care.ts:657-670`), but the action catalog has no dispose entry (`action-catalog.ts:354-392` lists only vaccinate, deworm, shear and bedding), so it is absent from the Guided care wizard (`animal-care-wizard.tsx:25-36`) and from the herd card.
+  - **Burial is promised by the prompt but not offered by the deadstock action.** Only the predation seam's `DISPOSAL_METHODS` includes bury; the care dispose action rejects anything but render/compost (`animal-care.ts:661-670`). The UI must show two methods and an honest "burial is not available on this farm" row instead of inventing a third.
+  - **Compost's hidden prerequisite bites late.** `COMPOST_COLD` is returned after the player commits the method (`animal-care.ts:693-708`); the bedding state is not shown on the method row.
+  - **No inspection notice.** The waste inspection charges missed duties and appends a notice (`waste-system.ts:649-720`), but the notice surfaces only as a generic alert/deadline count in the Manure desk (`manure-desk.tsx:209-268`), with no finding, evidence or response action.
+  - **The sale gate does not name deadstock.** `saleBlock` reads withdrawal clocks only (`herd-plan.ts:625-652`), so a herd with deadstock shows no block until the sale is refused with `DEADSTOCK_NOT_SALEABLE` (`livestock-sale-gate.ts:684-686`). - likely addressed - verify
+  - **Severity is never shown.** `deadStockConditionSeverity` derives 0..1 from health and disease (`waste-system.ts:341-356`) and scales the deadline from 24 to 72 hours (`:359-368`), but the player sees neither the severity word nor the resulting window.
+  - **Glossary gap.** `compost` exists (`glossary.ts:414-420`) but renderer, compounding and deadstock are not defined.
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import {
   bandFor,
   counterparties,
+  counterpartyCauses,
   counterpartyGroups,
   counterpartyHistory,
   counterpartyPlan,
@@ -281,5 +282,110 @@ describe('community neighbour rows', () => {
     expect(rows[0]?.kind).toBe('orchard');
     expect(rows[0]?.role).toBe('orchard');
     expect(rows[0]?.standing).toBe(72);
+  });
+});
+
+describe('counterparty reputation detail', () => {
+  test('carries the latest cause, day and counts from the reputation slice', () => {
+    const rows = counterparties([], {
+      reputation: [
+        {
+          counterpartyId: 'NPC-1',
+          score: 40,
+          band: 'neutral',
+          lastReason: 'forward contract defaulted',
+          lastUpdateDay: 12,
+          defaults: 1,
+          violations: 2,
+        },
+      ],
+    });
+    expect(rows[0]).toEqual({
+      id: 'NPC-1',
+      kind: 'community',
+      role: 'reputation',
+      band: 'neutral',
+      reputationScore: 40,
+      lastCause: 'forward contract defaulted',
+      lastCauseDay: 12,
+      defaults: 1,
+      violations: 2,
+    });
+  });
+
+  test('plans the latest cause and only non-zero counts', () => {
+    const plan = counterpartyPlan({
+      id: 'NPC-1',
+      kind: 'neighbour',
+      lastCause: 'sale settled',
+      lastCauseDay: 9,
+      defaults: 1,
+      violations: 0,
+    });
+    expect(
+      plan.lines.find((line) => line.label === 'Last standing cause')?.value,
+    ).toBe('sale settled (day 9)');
+    expect(plan.lines.some((line) => line.label === 'Defaults')).toBe(true);
+    expect(plan.lines.some((line) => line.label === 'Violations')).toBe(false);
+  });
+});
+
+describe('counterparty causes', () => {
+  const community = {
+    standing: {
+      complaintChain: [
+        {
+          id: 'C-1',
+          kind: 'drift',
+          neighbourId: 'NPC-1',
+          day: 4,
+          standingDelta: -6,
+        },
+        {
+          id: 'C-2',
+          kind: 'odour',
+          neighbourId: 'NPC-2',
+          day: 5,
+          standingDelta: -3,
+        },
+        { id: 'C-3', kind: 'noise', day: 6, standingDelta: -2 },
+      ],
+    },
+    neighbours: [
+      {
+        id: 'NPC-1',
+        donationHistory: [
+          { day: 8, standingGain: 2, amountCents: 1_500 },
+          { day: 2, standingGain: 1 },
+        ],
+      },
+    ],
+    reputation: [
+      {
+        counterpartyId: 'NPC-1',
+        lastReason: 'sale settled',
+        lastUpdateDay: 9,
+      },
+      { counterpartyId: 'NPC-1', lastReason: 'no history', lastUpdateDay: 1 },
+    ],
+  };
+
+  test('merges complaint, donation and reputation causes in day order', () => {
+    expect(counterpartyCauses(community, 'NPC-1')).toEqual([
+      { day: 2, kind: 'donation', delta: 1, source: 'donation' },
+      { day: 4, kind: 'drift', delta: -6, source: 'complaint' },
+      {
+        day: 8,
+        kind: 'donation',
+        delta: 2,
+        source: 'donation',
+        detail: '$15.00',
+      },
+      { day: 9, kind: 'sale settled', source: 'reputation' },
+    ]);
+  });
+
+  test('never attributes an unnamed notice to a counterparty', () => {
+    expect(counterpartyCauses(community, 'NPC-3')).toEqual([]);
   });
 });

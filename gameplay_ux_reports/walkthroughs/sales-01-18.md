@@ -278,3 +278,18 @@ Status: in-progress
 | 9 | Same seed produces the same components, SCC, settlement | met | dairy RNG stream (`RNG_STREAMS`); `enh-milk-shipment-pricing.test.ts` per-lot multiplier tests. |
 
 Notes: The dairy engine prices components, SCC and spoilage; the dashboard has no tank card, milk check, SCC trend or cold-chain alert.
+
+## Progress (2026-12-13)
+
+- **Ledger:** no `LEDGER.json` entry for this path (walkthroughs are not in the ledger).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`): market board v2; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell.
+- **Still open:**
+  - all 18 sub-reports remain open (18 in-progress); the walkthrough's own tables count 56 met, 69 partial and 26 unmet criteria.
+  - A sale surface and ticket primitives exist, but the seasonal lesson (board, band, delta, store-vs-sell) is absent.
+  - The rhythm engine is complete and tested, but the UI has no state pill, countdown, briefing or result attribution.
+  - The engine spike is real and tested, but the report's entire visual surface is missing.
+  - The engine exposes shock, rationing and substitute data; no shock surface exists in the UI.
+  - Forecast output is partly visible, but there is no studio, range feedback, per-forecast status or plan link.
+  - Signal safety is enforced in the engine, but the information desk, rumour feed and signal picker are absent.
+  - ...and 12 more per-report Notes lines in the walkthrough above.
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

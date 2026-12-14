@@ -130,3 +130,24 @@ Legend: yes = the mode exposes the task end to end; partial = something exists b
 - Line capital, throughput, yield, shelf-life and price tables.
 - Spoilage behaviour, lot minting and ids.
 - Sale gates, lien checks and NAV.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-12-processing-manure-and-logistics.md`):
+  - stable record kinds
+  - typed manure/value-added/postharvest slices
+  - line cards + aging ladder
+  - batch wizard
+- **Still open** (this report's own Gaps):
+  - The "recommended first line" framing has no home: nothing in the tutorial, the Processing desk or the Shop says canning is the forgiving entry point (`tutorial.ts:70-107`; `processing-desk.tsx`). - still open
+  - 90% and 365 days are invisible. The batch preview cannot compute `1,000 kg -> 900 kg` (`processing-plan.ts:142-147`) and the shelf line reads the raw lot's fields, not the 365-day clock (`processing-plan.ts:116-119`). - still open
+  - The $32,000, $12/kg and 240 kg/day figures never appear together before the build; the generic dialog shows only the `kind` input (`action-dialog.tsx:133-211`). - still open
+  - The wizard cannot pick the canning line: with cheese, butter and canning owned, the first available process action wins (`processing-batch-wizard.tsx:33-35`) and `line_id` is left empty (`61-72`). - still open
+  - The lot picker lists finished goods and unrelated lots because it matches record kinds broadly (`processing-plan.ts:42-109`); the refusal is a generic `UNKNOWN_PRODUCT` after commitment (`value-added-processing.ts:760-768`). - _likely addressed - verify_ (wave: "stable record kinds")
+  - The 365-day clock is treated like the 45-day one: a single 7-day alert (`observe-alerts.ts:2111-2133`) instead of the gentle amber-45/red-10 design, and nothing says "a year is still a clock". - still open
+  - The sale quote can disagree with the settlement price (`observe-views.ts:874-883` versus `markets.ts:171`), the worst case for a low-margin line where a one-cent quote would look like a loss. - still open
+  - No hold-versus-sell advice for canned stock, and no way to see that canning turns a glut into winter cash; the market `store or sell` card only covers futures curves (`market-desk.tsx:337-433`). - still open
+  - Quality carry-through is invisible: the engine books consumed value plus cost into the output (`value-added-processing.ts:930-950`) but the lot card shows raw fields with no `made from` link. - still open
+  - The canning-versus-freezing choice, which the prompt's open questions call the real lesson, has no comparison surface at all. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

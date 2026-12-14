@@ -133,3 +133,20 @@ Legend: yes = fully served today; partial = some of it is visible or doable, but
 - Bankruptcy determination belongs to the engine scoring path; the UI shows its verdict.
 - Transactional rollback is dispatcher behaviour; the UI can only compare the before and after witness.
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-16-testing-probes.md`.
+- **Delivered since the report:** proof receipt; envelope witness; call-id replay/conflict ledger; integrity "Try it" drawer with findings; provenance seal; honesty formatters. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - The winning code is shown alone: the banner renders one headline, one explanation and a code line (`outcome-banner.tsx:193-238`), while the guard order contract that decides the winner is documented only in source (`invoke-guards.ts:1-10`).
+  - Expected refusals are misclassified: `ROUND_BUDGET_EXHAUSTED`, `UNKNOWN_TOOL` and `BANKRUPT` are not in `HELD_CODES` (`outcome-banner.tsx:20-38`), so they read as "That did not go through" rather than "The guard held".
+  - The state witness is unavailable: `stateHash` and `navCents` are on the envelope (`dispatcher.ts:687-740`) but are stripped by the protocol summary (`protocol.ts:1221-1229`), so the dashboard cannot prove zero delta.
+  - Bankruptcy is unexplained: `BANKRUPT` is a code only (`dispatcher.ts:1205-1219`), `language.ts:3-30` has no entry for it, and `SessionView` carries no outcome field (`protocol.ts:572-600`).
+  - The lockout after three identical failing calls (`dispatcher.ts:1073-1088`) is invisible state; `LIMIT_REACHED` falls through to the generic "Limit reached." wording (`language.ts:32-38`).
+  - Both-door comparison is impossible from the UI: the direct core path is only reachable from scripted runs (`scripted.ts:1411`), and no route exposes a second call path.
+  - The round budget is visible (`GameScreen.tsx:763`; `office-dialog.tsx:506-513`), but the "one round left" advisory in the envelope (`dispatcher.ts:715-730`) is not rendered as a warning.
+  - The Integrity desk is a records viewer, not a probe: it has no setup controls, no receipts and no parity badge (`integrity-desk.tsx:190-677`).
+  - No drill state is persisted: a collision setup cannot be replayed or compared, and the recovery round is not recorded.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

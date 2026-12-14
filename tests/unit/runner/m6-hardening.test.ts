@@ -1,6 +1,10 @@
 /** Failure lockout. */
 import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
+import {
+  MAX_REFLECTION_ROUNDS,
+  PHASE_WINDOWS,
+} from '../../../src/farmbench/engine/clock.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import {
   createSession,
@@ -16,8 +20,8 @@ describe('failure lockout', () => {
     const first = await invokeTool(session, 'does_not_exist', {}, 'a');
     const second = await invokeTool(session, 'does_not_exist', {}, 'b');
     const third = await invokeTool(session, 'does_not_exist', {}, 'c');
-    expect(first.code).toBe('UNKNOWN_TOOL');
-    expect(second.code).toBe('UNKNOWN_TOOL');
+    expect(first.code).toBe('NOT_FOUND');
+    expect(second.code).toBe('NOT_FOUND');
     expect(third.code).toBe('LIMIT_REACHED');
     expect(third.data).toMatchObject({ lockedUntilPhase: 'next phase' });
     expect(session.roundsUsed).toBe(3);
@@ -52,7 +56,7 @@ describe('failure lockout', () => {
 
 // @lat: [[unit-runner#Runner unit tests#reflection and day end]]
 describe('reflection and day end', () => {
-  test('reflect is limited to three rounds', async () => {
+  test('reflect is limited to the reflection budget', async () => {
     const run = await createRun({ seed: 'reflect-test' });
     const session = createSession(run);
     await invokeTool(session, 'end_phase');
@@ -60,8 +64,9 @@ describe('reflection and day end', () => {
     await invokeTool(session, 'end_phase', { reflect: true });
     expect(session.reflectionPhase).toBe(true);
 
-    await invokeTool(session, 'reflect');
-    await invokeTool(session, 'reflect');
+    for (let round = 1; round < MAX_REFLECTION_ROUNDS; round += 1) {
+      await invokeTool(session, 'reflect');
+    }
     const third = await invokeTool(session, 'reflect');
     expect(third.phaseClosed).toMatchObject({
       reason: 'round_budget_exhausted',
@@ -94,7 +99,7 @@ describe('reflection and day end', () => {
     }
     expect(memory.code).toBe('OK');
     expect(memory.roundsUsed).toBe(1);
-    expect(memory.roundsLeft).toBe(2);
+    expect(memory.roundsLeft).toBe(MAX_REFLECTION_ROUNDS - 1);
     expect(session.reflectionRoundsUsed).toBe(1);
     expect(memory.availableTools).toContain('update_memory');
     expect(memory.availableTools).toContain('end_day');
@@ -143,12 +148,11 @@ describe('reflection and day end', () => {
       operation: 'till',
     });
     expect(proposed.code).toBe('OK');
-    for (let round = 0; round < 2; round += 1) {
-      await invokeTool(session, 'get_observation');
+    let exhausted: Awaited<ReturnType<typeof invokeTool>> | undefined;
+    for (let round = 1; round < PHASE_WINDOWS.evening.maxRounds; round += 1) {
+      exhausted = await invokeTool(session, 'get_observation');
     }
-
-    const exhausted = await invokeTool(session, 'get_observation');
-    expect(exhausted.phaseClosed).toMatchObject({
+    expect(exhausted?.phaseClosed).toMatchObject({
       phase: 'evening',
       nextPhase: 'reflection',
     });
@@ -169,7 +173,11 @@ describe('reflection and day end', () => {
   test('phase budget counts a tool batch as one round and closes on exhaustion', async () => {
     const run = await createRun({ seed: 'round-budget-test' });
     const session = createSession(run);
-    for (let round = 0; round < 4; round += 1) {
+    for (
+      let round = 0;
+      round < PHASE_WINDOWS.morning.maxRounds - 1;
+      round += 1
+    ) {
       expect((await invokeTool(session, 'get_observation')).code).toBe('OK');
     }
 
@@ -180,7 +188,7 @@ describe('reflection and day end', () => {
 
     expect(batch).toHaveLength(2);
     expect(batch.every((result) => result.code === 'OK')).toBe(true);
-    expect(batch[0]?.roundsUsed).toBe(5);
+    expect(batch[0]?.roundsUsed).toBe(PHASE_WINDOWS.morning.maxRounds);
     expect(batch[0]?.roundsLeft).toBe(0);
     expect(batch[0]?.phaseClosed).toMatchObject({
       reason: 'round_budget_exhausted',
@@ -201,13 +209,17 @@ describe('reflection and day end', () => {
       operation: 'till',
     });
     expect(proposed.code).toBe('OK');
-    for (let round = 0; round < 3; round += 1) {
+    for (
+      let round = 0;
+      round < PHASE_WINDOWS.morning.maxRounds - 2;
+      round += 1
+    ) {
       await invokeTool(session, 'get_observation');
     }
 
     const result = await invokeTool(session, 'does_not_exist');
 
-    expect(result.code).toBe('UNKNOWN_TOOL');
+    expect(result.code).toBe('NOT_FOUND');
     expect(result.phaseClosed).toMatchObject({
       reason: 'round_budget_exhausted',
       phase: 'morning',
@@ -218,24 +230,15 @@ describe('reflection and day end', () => {
     expect(session.roundsUsed).toBe(0);
   });
 
-  test('a batch cannot exceed the per-round tool-call cap', async () => {
+  test('a round batches as many tool calls as the model emits', async () => {
     const run = await createRun({ seed: 'round-call-cap-test' });
     const session = createSession(run);
-    const allowedCalls = Array.from({ length: 12 }, () => ({
-      name: 'get_observation',
-    }));
-    const allowed = await invokeBatch(session, allowedCalls);
-    expect(allowed).toHaveLength(12);
-    expect(allowed.every((result) => result.code === 'OK')).toBe(true);
-    expect(session.roundsUsed).toBe(1);
-
     const calls = Array.from({ length: 13 }, () => ({
       name: 'get_observation',
     }));
-
-    const rejected = await invokeBatch(session, calls);
-    expect(rejected).toHaveLength(1);
-    expect(rejected[0]?.code).toBe('BATCH_TOO_LARGE');
+    const results = await invokeBatch(session, calls);
+    expect(results).toHaveLength(13);
+    expect(results.every((result) => result.ok)).toBe(true);
     expect(session.roundsUsed).toBe(1);
   });
 

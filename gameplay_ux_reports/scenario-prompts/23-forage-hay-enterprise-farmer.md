@@ -140,3 +140,19 @@ Legend: yes = the requirement is directly supported; partial = the data or a fra
 - Hay pricing and the lien gate are engine and catalog truth.
 - Two distinct inventory lots for provenance and hay are engine lot-minting work; the UI can only display what is minted.
 - Certification coverage must read the lot's persisted crop identity; the UI must not offer a crop-id field.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): flower stand/lot detail; unified sale-gate banner across livestock/milk/flower/grain; herd-work slice; workspace tabs; ~75 code sentences.
+- **Still open:**
+  - `src/_astro/src/components/game/farm-board.tsx` has no Forage card and no windrow or lot representation.
+  - `office-dialog.tsx` has no Forage desk, so there is no home for Field, Windrows, Lots, Labs, Budget or Sell tabs.
+  - `action-catalog.ts` guides only `sell_forage`; mow, rake, bale, test and budget are schema fields of the specialist `manage_forage` tool.
+  - `equipment-desk.tsx:1488-1520` lists lots but shows no windrow moisture or curing state, no bale-ready chip, no rain exposure and no RFV (tested or pending).
+  - No lab panel: a test's ordered day, expected result day and arriving RFV are never rendered, and a lot cannot show pending versus tested.
+  - No head-day budget panel showing head count, daily allowance and cover days, even though `forageCoverDays` exists.
+  - `storage-desk.tsx` shows lot moisture and risk but no forage storage bands or stack capacity against the forage capacity table.
+  - No season view reconciling seed, work, storage, tests, feed and sales, and no spoilage reconciliation with causes.
+  - `suggestions.ts` cannot raise "Rain in 2 days - bale the curing windrow".
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

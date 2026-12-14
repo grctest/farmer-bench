@@ -121,3 +121,18 @@ Legend: yes = the surface supports it today; partial = an adjacent element exist
 - The nightly harness, its sample counts and the nightly artifact builder are validity authority.
 - Validity gate evaluation and the release workflow decide publication; the UI displays the result.
 - Baseline regression evidence is engine/validity authority; the UI shows whether it reached V1-V9.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Not supported** · status `triage` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-04-information-integrity-interaction-validity.md`.
+- **Delivered since the report** (wave run, per the area plan): evidence drawer, release panel + `GET /release`, integrity and run-verify tabs (Boundaries/Records/Money), info workbench, scheduler fairness.
+- **Still open:**
+  - The nightly report is CLI-only. `runNightly` (`scripts/validity-gates.ts:171-272`) prints the scope, `blocked`, `reportHash`, failure arrays and the artifact; the only persistent copy is `dist/nightly-report.json` written with `--out` from the release workflow (`scripts/release.ts:171-181`).
+  - Nothing serves `dist/` artifacts: the Elysia routes cover runs, seasons, jobs, sessions and config (`src/_elysia/app/src/routes/`), and no route reads the nightly artifact.
+  - The Jobs surface cannot show it: `JobKind` is `'run' | 'season'` (`src/_elysia/app/src/protocol.ts:403`) and `JobView` carries `argvSummary`, `lastLogLine` and a day/phase progress (`:412-430`), so a nightly run would appear as an opaque log at best.
+  - `--require-minimums` is not the default: a probe that only lowers sample counts leaves `blocked` false unless the flag is passed. The release step passes it (`release.ts:178`), so the probe card must show both the counts and the flag state or it teaches the wrong lesson.
+  - V11 is optional in the release report: a nightly artifact can be absent from the V1-V9 results while the separate release step still gates. That split is invisible to a player and makes "did the report reach the decision?" unanswerable from the dashboard.
+  - `release.json` records `nightly.blocked` as `nightly['blocked'] ?? true` (`release.ts:511`), so a missing artifact is recorded as blocked - honest for the file, but it means the artifact panel's "none" case is real.
+  - No probe, artifact consumer list, wiring panel or finding exists.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

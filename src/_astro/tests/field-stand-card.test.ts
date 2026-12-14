@@ -248,6 +248,55 @@ describe('FieldStandCard', () => {
     );
     expect(text).toContain('Target population not published.');
   });
+
+  test('reconciles a persisted establishment credit with the stand it produced', () => {
+    const text = textOf(
+      createElement(FieldStandCard, {
+        context: contextWith([
+          {
+            fieldId: 'F-1',
+            crop: { id: 'pumpkin' },
+            emergedPlantsPerAcre: 4_370,
+            targetPlantsPerAcre: 4_900,
+            populationBonusSplit: {
+              population: 4_370,
+              target: 4_900,
+              establishmentBonusPct: 2,
+              basis: 'emerged plants are population truth',
+              enablingTool: 'raise_transplants',
+            },
+          },
+        ]),
+      }),
+    );
+    expect(text).toContain('Establishment credit');
+    expect(text).toContain('2%');
+    expect(text).toContain('stand 4,370 of 4,900 target');
+    expect(text).toContain('next step raise_transplants');
+  });
+
+  test('hides a zero establishment credit instead of reconciling nothing', () => {
+    const text = textOf(
+      createElement(FieldStandCard, {
+        context: contextWith([
+          {
+            fieldId: 'F-1',
+            crop: { id: 'corn' },
+            emergedPlantsPerAcre: 24_000,
+            targetPlantsPerAcre: 30_000,
+            populationBonusSplit: {
+              population: 24_000,
+              target: 30_000,
+              establishmentBonusPct: 0,
+              basis: 'emerged plants are population truth',
+              enablingTool: 'get_field_status',
+            },
+          },
+        ]),
+      }),
+    );
+    expect(text).not.toContain('Establishment credit');
+  });
 });
 
 describe('FieldConditionCard', () => {

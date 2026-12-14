@@ -138,3 +138,20 @@ Legend: yes = the mode supports it today; partial = a raw readout or one leg exi
 - Daily capacity values and storage decay rates are engine truth.
 - The shelf-life spoilage share and write-down rules are engine rules.
 - Market report notice cadence is a market-system setting.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: in-progress.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`.
+- **Delivered since the report:** market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - There is no chart. The season position card prints `latest X (+Y from Z) · range · N points` (`market-desk.tsx:309-321`); nothing draws a line, a today marker or a holiday badge, even though the closes are on the wire (`protocol.ts:1099-1103`).
+  - Holiday knowledge is locked in the engine. The flower peaks are constants inside `DEFAULT_PRICE_PROFILES` (`markets.ts:441-455`); the UI has no calendar, no lead time and no `Mother's Day is 9 days out` suggestion.
+  - The forecast band is not a price band. The only band is the advisor `errorBand` on a marketing signal (`protocol.ts:745-758`), not a shaded path around the flower close, and it is not crop-specific in the UI.
+  - Capacity has no surface. `directCapacityRemaining` (`direct-channels.ts:115-127`) is only reachable through a tool result, and the sale wizard's channel list (`grain-sale-wizard.tsx:132-150`) shows no sold-today or limit number.
+  - Vase life is a notice, not a state. The expiry warning (`flower-enterprise.ts:951,988-994`) reaches the inbox, but the lot row shows no `2 vase days left` chip and `remainingVaseLifeDays` is not projected (`protocol.ts:647-677`).
+  - The held-stock panel does not exist; a player cannot see `worth $140 today, $60 after the holiday`.
+  - The sales planner does not exist; there is no expected-bunches-by-day view, no gap warning and no re-timing of a cut.
+  - The flower enterprise summary is one dense grid (`finance-desk.tsx:727-771`), far from the market where the decision is made, and it shows settled bunches against cap but not the holiday.
+  - There is no peak-sale celebration: `juiceClass` only knows `fb-rise` and `fb-pulse-dot` (`juice.ts:14-21`), so even a genuine peak sale is a plain number change.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

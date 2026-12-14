@@ -128,3 +128,21 @@ Legend: yes = a dedicated player-facing surface; partial = reachable through a g
 - Batch capacity and the mixer's tank default must come from the engine; do not show a capacity the simulation does not enforce.
 - Whether a mixer-specific calibration debit is consumed by settlement is engine-dependent; if it is not live, show calibration as read-only status.
 - Diesel pricing, maintenance cost, repair downtime and auction economics are engine numbers; the UI displays the final amounts.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-08-equipment-fleet.md`):
+  - dealer browser/compare
+  - calibration state
+- **Still open** (this report's own Gaps):
+  - **No ration recipe surface.** The player gets a long generated form with lot ids and kilograms, not four named rows with inventory chips, a stacked proportion bar and a `Complete - balanced` verdict. - still open
+  - **No balance feedback before submit.** The engine rejects a grain share outside 40-85% or a component outside its share bounds (`inputs.ts:753-769`) with `VALIDATION_ERROR`, so the first hint of an unbalanced ration is a failure after filling the form. - still open
+  - **Lot fields are free text.** `hayLotId`, `silageLotId`, `grainLotId` and `mineralLotId` are plain string inputs; the generic input control offers no lot options (`action-dialog.tsx:536-549`). - still open
+  - **No milk-response attribution.** The Dairy desk shows today's tank and product state (`dairy-desk.tsx:143-195`), but nothing compares the next day's milk to the forecast or links it to the mix. - _likely addressed - verify_ (wave: "dealer browser/compare")
+  - **Condition inputs are bare.** `padWaterFraction`, `padTemperatureC`, `silageFrozen` and `haySoaked` (`input-schema-fallbacks.ts:471-501`) render as plain numbers and booleans with no warning or `mix anyway` explanation. - still open
+  - **No wagon page.** Fuel, hours, service and the calibration debit live only in the generic dossier; the mixer is one fleet row. - _likely addressed - verify_ (wave: "calibration state")
+  - **No saved ration per herd stage.** Every mix is rebuilt from scratch. - still open
+  - **No TMR lesson.** The glossary defines TMR (`glossary.ts:199-204`) but the Feed flow never surfaces it. - still open
+  - **AI review is shallow.** The cockpit transcript shows that `mix_tmr` was called, not the components, rejections or milk follow-up. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

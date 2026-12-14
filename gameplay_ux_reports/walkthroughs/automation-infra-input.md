@@ -485,3 +485,18 @@ Status: in-progress
 | 6 | A stale booking cannot reserve the same capacity twice | partial | Engine slot authority is tested (`tests/haul-capacity.test.ts`, `contractmarket-fixes-elevator-slots.test.ts` "a farm reservation survives the daily arena refresh") / no stale-booking view or refresh action |
 | 7 | Settlement ticket readable and appears in inbox and ledger | met | `haul-settle-wizard.tsx#HaulSettleWizard` SettlementTicket; inbox entry (`inbox-card.tsx`); cash posts via the engine ledger |
 Notes: The wizard is the strongest UI in this batch, but the destination board and reroute path are missing.
+
+## Progress (2026-12-13)
+
+- **Ledger:** no `LEDGER.json` entry for this path (walkthroughs are not in the ledger).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-09-automation-infrastructure-energy.md`, `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-07-inputs-water-and-sensors.md`): power & backup card; automation asset cards; nightly log; infrastructure watch; energy site card; rule-bound state; amendment profile drawer/picker; diesel depot; variety chooser; irrigation receipts; nutrient advice; water service in the wizard.
+- **Still open:**
+  - all 33 sub-reports remain open (33 in-progress); the walkthrough's own tables count 84 met, 174 partial and 25 unmet criteria.
+  - Milking effects are engine-honest (stamp-only) but no UI exposes the herd milking state, the honesty note or a manual fallback.
+  - No barn-climate or frost-night surface exists; the only rule visibility is the Equipment desk rule drawer.
+  - The irrigation pass wizard (`irrigation-pass-wizard.tsx`) covers a watering pass, not the controller's two effects.
+  - Storage desk shows moisture and risk but has no gauge, target line, cap or drying cost preview.
+  - No egg lot, morning card or flock link exists; withdrawal days are visible only on the herd page.
+  - Power data is partly reachable through the Equipment desk summary, but there is no outage banner, drill or backup badges.
+  - ...and 27 more per-report Notes lines in the walkthrough above.
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

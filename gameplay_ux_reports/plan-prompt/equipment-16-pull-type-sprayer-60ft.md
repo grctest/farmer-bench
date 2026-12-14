@@ -142,3 +142,19 @@ Legend: yes = the mode exposes the task end to end; partial = an action exists b
 - Label data, PHI/REI/plant-back values and buffer rules come from the engine/catalog; the UI renders them rather than hard-coding.
 - Boom cleanout/drain behaviour and residual chemical handling are engine-owned; do not show a cleanout control that does not affect state.
 - Chemical prices, diesel pricing, repair quotes and auction economics are engine numbers.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-08-equipment-fleet.md`):
+  - calibration state
+- **Still open** (this report's own Gaps):
+  - The entry point is a generic action button, not a decision: `spray` sits in the Crops group with every other action (`GameScreen.tsx` action rendering), and the only pressure-driven suggestion is "Scout the field" (`suggestions.ts:158-173`). Nothing says "aphid pressure is rising - protect this crop". - still open
+  - The label is split across two desks and never in the dialog. Crop shows PHI/REI/buffer/resistance (`crop-desk.tsx:507-560`); Pest shows a window fact group and the earliest plant-back day (`pest-desk.tsx:148,225-228`). A player must hold both in memory while filling the spray form. - still open
+  - Weather is advisory text, not a gate: the only wind line in a decision surface is the triage wizard's `Wind X m/s` (`pest-triage-wizard.tsx:128-136`), and the Equipment dossier warning (`equipment-desk.tsx:866-899`) is three clicks away from the spray dialog. `workWindow.spray` status/code is never displayed. - still open
+  - Calibration is information without consequence. The dossier prints `Days since` (`equipment-desk.tsx:1010-1037`) but the 15% over-application and the fuel uplift (`calibration.ts:283,298`) are invisible; the `calibrate_equipment` form is a generic specialist action with no due chip. - _likely addressed - verify_ (wave: "calibration state")
+  - Pollinator exposure has no verb. The engine can flag bloom-time drift (`observe-alerts.ts:1466-1482`) and can price a `POLLINATOR` label cut, but the player cannot notify a beekeeper, and no checklist row flips. - still open
+  - Refusals are legible as codes, not as teaching: `LABEL_VIOLATION` is not in `HELD_CODES` (`outcome-banner.tsx:20-30`), so a guard reads as a failure, and `language.ts:3-30` has no plain sentence for it or for spray gate codes. - still open
+  - The after-state is thin: no pressure before/after, no PHI chip on the field, no residue timeline; the player's only trace is a journal line and a field fact. - still open
+  - The AI cockpit groups `spray_field` under the pest domain (`decision-trace.ts:17,55`) and lists the call, but a rejected spray shows only the error code and a one-line explanation (`decision-trace-panel.tsx:269-293`), not the failed gate, weather or product. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

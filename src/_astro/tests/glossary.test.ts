@@ -76,6 +76,32 @@ describe('glossary', () => {
       expect(glossaryMatch(query)).toBeDefined();
     }
   });
+
+  test('defines the spatial layer, strip and day-close terms', () => {
+    for (const query of [
+      'burn',
+      'day close',
+      'quality channel',
+      'sensitivity',
+      'layer',
+      'headland',
+      'zone strip',
+    ]) {
+      expect(glossaryMatch(query)).toBeDefined();
+    }
+  });
+
+  test('defines the town-board information terms', () => {
+    for (const query of [
+      'rumour',
+      'reliability band',
+      'knowledge flag',
+      'town event',
+    ]) {
+      expect(glossaryMatch(query)).toBeDefined();
+    }
+    expect(searchGlossary('', 'information').length).toBeGreaterThan(0);
+  });
 });
 
 describe('handbook dialog', () => {
@@ -113,5 +139,39 @@ describe('terms in hints', () => {
     expect(found.map((term) => term.id)).toContain('withdrawal');
     expect(found.length).toBeLessThanOrEqual(4);
     expect(glossaryTermsIn('')).toEqual([]);
+  });
+});
+
+describe('sprayer and seed production terms', () => {
+  test('defines the sprayer hygiene and seed identity vocabulary', () => {
+    for (const query of [
+      'rinsate',
+      'buffer',
+      'mode of action',
+      'seed SKU',
+      'isolation distance',
+      'refuge',
+      'seed purity',
+      'relicense seed',
+      'trait licence',
+    ]) {
+      expect(glossaryMatch(query)).toBeDefined();
+    }
+  });
+});
+
+describe('pasture terms', () => {
+  test('defines AUM, rest, residual and stocking density', () => {
+    for (const query of [
+      'AUM',
+      'animal-unit month',
+      'rest',
+      'rest days',
+      'residual',
+      'stocking density',
+      'AU per ha',
+    ]) {
+      expect(glossaryMatch(query)).toBeDefined();
+    }
   });
 });

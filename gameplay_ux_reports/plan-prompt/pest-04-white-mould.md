@@ -147,3 +147,23 @@ Legend: **yes** = the surface exposes the requirement with real state; **partial
 - How grade loss and mycotoxin-style quality settle at each outlet.
 - Whether soybean white mould should reuse the dry-bean Sclerotinia timing gate or its own harvest branch.
 - Season scoring and the price simulation behind the final sale.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-06-crops-pests-and-perennials.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: field risk chips, crop-protection drawer, handling profile, planting preview, perennial hub fixes, weed screen, rotation timeline.
+- **Still open** (this report's own Gaps):
+  - No field-card chip or canopy risk indicator for white mould; the player cannot see a cool-wet-spell problem without scouting and reading the Inbox. - still open
+  - Canopy density, wetness hours and the 16-hour wetting threshold are engine terms (`pests.ts:777-802`, `869-902`) but are never projected; the dashboard shows only raw temperature and rain. - still open
+  - No efficacy honesty panel anywhere: 55% is the lowest efficacy in the profile set (`pests.ts:403`), yet the UI never says that a treated field can still lose most of what the disease would take. - still open
+  - The treatment compare never shows $28/acre, 55%, 22% max loss or the residual-loss band; the wizard prints only the values that happen to be on records. - still open
+  - No harvest inspection card and no "found / not found" stem-symptom result; the harvest readiness card is about maturity and moisture, not disease. - still open
+  - The harvest-time disease path that does exist is the dry-bean/sunflower Sclerotinia timing gate (`crop-quality.ts:2054-2080`); soybean white mould is not wired to it, so the UI must not imply that the dry-bean card is the soybean card. - still open
+  - `explain.yieldLimiters` (including disease pressure) is published but unread, so a mouldy lot's settled cause never reaches the player. - still open
+  - The resistance meter cannot see modes stored in nested spray effect data (`records.ts:149-165`), and the tank-mix increment (`application-constraints.ts:1805-1826`) has no UI warning. - still open
+  - The 380-degree-day band is a caption at best; there is no advisory ghost on the gauge and no "not a promise" class. - still open
+  - No "treated - residual risk remains" copy after a spray; the outcome banner says only "Done" or the code (`outcome-banner.tsx:242-258`). - still open
+  - No white-mould empty state, no wetness alert subscription and no harvest-inspection reminder automation. - still open
+  - The AI cockpit has no white-mould attribution at harvest. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

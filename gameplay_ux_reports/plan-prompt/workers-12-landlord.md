@@ -144,3 +144,20 @@ Legend: yes = the surface does the job today; partial = some raw or adjacent sup
 - Negotiation profile values, concession schedule, relationship weight, reservation spread, expiry, rent settlement and clawback math live in the engine. The UX visualizes them.
 - A named landlord identity for the generic landlord key is not in the catalog today; presenting one requires catalog work. Named lessors are covered by their own prompt.
 - No home-life or social relationship with the landlord is simulated.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-10-people-and-contractors.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: crew readiness + worker cards, counterparty standing, contractor shelf/peak marker, consult reply card, delegation board.
+- **Still open** (this report's own Gaps):
+  - `src/_astro/src/components/game/lease-renewal-wizard.tsx:44-72` selects a lease and a term length, then opens whichever generic action matches; there is no offer, no form comparison and no counteroffer. - still open
+  - `src/_astro/src/components/game/land-desk.tsx:626-644` renders deadlines as a title line; `journal-panel.tsx:364-388` does the same, so no screen carries an "act by" date, urgency group or action link. - still open
+  - `src/_astro/src/game/lease-plan.ts:121-190` reads flat lease fields into lines and warnings; it has no concept of an offer, a round, a concession, a relationship weight or an expiry. - still open
+  - Negotiation sessions exist in state and are settled by `settle_negotiated_lease` (`leases.ts:550-699`) and reopened by `reopen_negotiation` (`:700`), but `protocol.ts` has no negotiation view and `observation.ts` does not project sessions. - still open
+  - `src/_astro/src/game/land-plan.ts:124-137` turns obligations into `"key: value"` strings; a conservation restriction never says what it forbids in plain words or how much clawback is at risk. - still open
+  - `get_lease_status` (`leases.ts:1912-1974`) already publishes structure, annual rent, installments, notice and renewal days, the next rent due date and pending settlements; the Land desk shows only acres, rent, term end and notice as chips (`land-desk.tsx:444-488`). - still open
+  - Landlord standing exists only as a generic counterparty field; `land-desk.tsx` has no standing band, effect sentence or history. - still open
+  - `src/_astro/src/game/action-catalog.ts` has no lease verbs; `create_lease`, `give_lease_notice`, `terminate_lease`, `settle_crop_share` and the negotiation tools are all specialist forms. - still open
+  - `src/_astro/src/components/game/finance-desk.tsx:1076-1082` marks capital calls and rent on a calendar strip, but the marker carries no amount, consequence or action. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

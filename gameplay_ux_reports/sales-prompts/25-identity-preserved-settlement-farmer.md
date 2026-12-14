@@ -127,3 +127,19 @@ Legend: yes = the surface exists and is named; partial = the capability exists o
 - Premium rates, the discount cap, failed-lot discounts, tolerance values and refuge requirements are catalog and engine calibration.
 - Which specialty products exist, their units and approved SKUs are catalog truth.
 - Buyer contract terms and delivery windows are marketing-channel rules.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: in-progress.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`.
+- **Delivered since the report:** market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - There is no specialty desk. The only dedicated player entry is "Deliver a specialty contract" (`src/_astro/src/game/action-catalog.ts:534-539`); signing, documenting, sampling and isolation are buried among specialist quick actions (`market-desk.tsx:827-847` shows up to 16).
+  - Gates are computed but never itemized: `specialtyIdentityGates` runs inside `sample_lot` and returns `gates` and `failed`, yet the result is reduced to primitives (`src/_elysia/app/src/sessions/manager.ts:272-286`), so nested gate rows never reach the receipt.
+  - No premium or discount cap line. The programme premium is fixed per bushel (`src/farmbench/engine/specialty-contracts.ts:669-760`, 50 c/bu for `ip_corn`) and the discount is capped at 40 c/bu (`specialty-contracts.ts:186-200`); neither appears beside an offer or a settlement.
+  - No conformance badge or fail-closed display: `identityPreservedSettlementCents` (`specialty-contracts.ts:358-377`) pays premium or failed-lot price, but the UI never shows which branch a lot is in before delivery.
+  - Cleanout evidence is invisible: `cleanoutEvidenceStatus` distinguishes `met` / `short` / `no_evidence` (`specialty-contracts.ts:264-286`), and nothing warns that `0/0` hours is missing, not met.
+  - No isolation readout: `IP_ISOLATION_REQUIRED_M` = 50 (`specialty-contracts.ts:303`) is never shown against a recorded distance, and there is no map of the buffer.
+  - No sample tolerance comparison: the 2% off-type tolerance (`specialty-contracts.ts:313-326`) has no measured-share bar or seed-purity derivation.
+  - The receipt heuristic (`settlement-desk.tsx:53-59`) cannot attribute premium or failed-lot discount lines, so the "every cent is attributed" promise fails at the last step.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

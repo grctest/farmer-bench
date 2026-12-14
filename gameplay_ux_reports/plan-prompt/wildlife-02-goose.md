@@ -131,3 +131,19 @@ Legend: yes = the mode exposes the task end to end; partial = something exists b
 - Control catalog values, habituation and duration are engine and catalog data (`wildlife.ts:96-133, 274-293`).
 - The active-days window and peak are profile values; the UI renders both (`wildlife.ts:34-54`).
 - Crop damage reaching the lot is engine settlement (`wildlife.ts:506-532`; `birdDamagePctForExposure` at `:449-462`).
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-05-livestock-and-wildlife.md`):
+  - pond/wildlife/beneficial cards
+- **Still open** (this report's own Gaps):
+  - **The spring window is not shown.** Geese are vulnerable days 0-150 with a peak at 120 (`wildlife.ts:45-54, 488-499`); a player sees nothing before or during the flock, so a deterrent is bought late or not at all. - _likely addressed - verify_ (wave: "pond/wildlife/beneficial cards")
+  - **No flock state.** `wildlifeVulnerableOnDay` knows whether the flock can be present (`wildlife.ts:488-499`), but neither the chip nor the Pest desk carries a `flock` badge. - _likely addressed - verify_ (wave: "pond/wildlife/beneficial cards")
+  - **No threshold or economics.** `economicThresholdForSpecies` and `wildlifeTreatmentDecision` (`wildlife.ts:322-339, 345-404`) are only reachable through `get_wildlife_status` output, which no desk renders (`registry/wildlife.ts:162-267`). - _likely addressed - verify_ (wave: "pond/wildlife/beneficial cards")
+  - **No damage readout.** The field observation carries `wildlifeObservation` including `birdDamagePct` (`observe.ts:1087-1102`), and no component shows it; the sunflower bird-damage model (`wildlife.ts:437-462`) has no player-facing line. - _likely addressed - verify_ (wave: "pond/wildlife/beneficial cards")
+  - **Controls are opaque.** Netting and repellent differ in cost, efficacy, duration and habituation by an order of magnitude (`wildlife.ts:96-133`), yet the purchase form shows none of that and the list cannot remove a wasted control. - _likely addressed - verify_ (wave: "pond/wildlife/beneficial cards")
+  - **Habituation never steps visibly.** Efficacy decays daily (`wildlife.ts:274-293`), but the UI has no `fresh/familiar/ignored` ladder. - _likely addressed - verify_ (wave: "pond/wildlife/beneficial cards")
+  - **Stale counts are not guarded.** The 30-day expiry (`wildlife.ts:144-148`) is invisible, and the install tool proceeds on a hidden pressure fallback. - _likely addressed - verify_ (wave: "pond/wildlife/beneficial cards")
+  - **No goose suggestion or glossary term.** `suggestions.ts` has no wildlife branch; `glossary.ts` has no wildlife, threshold or habituation entry. - _likely addressed - verify_ (wave: "pond/wildlife/beneficial cards")
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

@@ -125,3 +125,18 @@ Legend: yes = present and complete; partial = present but incomplete, generic, o
 - The engine owns the paused TTL, the bump cap, the overdue horizon and the auto decision (`scheduler/carry-over.ts`); the UI displays them.
 - Night-pass scheduling of bumps and cancels is engine behaviour (`scheduler/index.ts`); the recap attributes it.
 - Repair and operator assignment are other systems (`repair_machine`, `delegate_work_order`); the card only shows their result.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-03-observability-operations-spatial.md`.
+- **Delivered since the report** (wave run, per the area plan): notices/domains/capacity/cash-flow/spatial projections, Farm Desk shell, Zone Board with quality, Work Orders desk with coverage receipt, Grid telemetry drawer, Day Clock/sleep dialog, Night desk, spatial evidence card.
+- **Still open:**
+  - The counters live in the wrong room: `desks.carryover` is rendered by the Finance desk under the heading "Year boundary" (`finance-desk.tsx:808-835`), which misdescribes work-order pauses as a financial opening balance.
+  - There is no Paused/Overdue rail in Work Orders. The only order surface is the per-machine booking board (`equipment-desk.tsx:1145-1160`) and its resume rows (`machine-dossier.ts:543-585`).
+  - `overdueBumps` and `bumpCap` are published (`observe.ts:3061-3065`) but no UI compares them or says "cap reached".
+  - The TTL bound is never shown as a countdown; the player cannot see that a paused order is 3 days from cancellation.
+  - Auto-cancel and bump notices are written to `state.notices` (`scheduler/index.ts:2288-2294,2349-2363`) but `TurnContext` exposes no notices and the journal has no notices tab (`journal-panel.tsx:30-125`), so the recap requirement is unmet.
+  - `get_work_order_resume`, `set_resume_conditions` and `get_night_resume_plan` are specialist tools (`action-catalog.ts:1250-1265`), reachable only through "More chores" (`GameScreen.tsx:865-880`).
+  - No receipt preserves partial work and costs after an auto-cancel; the cancelled order's record is only in the raw journal turn text.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

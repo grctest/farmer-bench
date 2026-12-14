@@ -138,3 +138,21 @@ Legend: yes = fully served today; partial = some of it is visible or doable, but
 - Quote authority belongs to the market engine; the UI can only show which price was used.
 - Ledger balance is engine authority; the UI shows the reconciliation and cannot repair it.
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-16-testing-probes.md`.
+- **Delivered since the report:** proof receipt; envelope witness; call-id replay/conflict ledger; integrity "Try it" drawer with findings; provenance seal; honesty formatters. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - The forced-liquidation basis is dropped from the wire: `scoreFarmRun` returns `openingBases` and `terminalBases` (`scoring.ts:1389-1397`), `DualBasisNav` defines both (`:1209-1215`), and `FarmScoreView` keeps only `opening` and `terminal` (`protocol.ts:148-154`).
+  - The haircut is invisible: `FORCED_LIQUIDATION_HAIRCUTS` (`scoring.ts:1084-1110`) and the deferred-sale clawback in `terminalNavAssessment` (`scoring.ts:1687-1712`) never appear on a player surface.
+  - There is no flipped-versus-held comparison; the recap's single terminal row is described as "the ranking basis" (`season-recap.ts:166-176`).
+  - The caller price is only half-visible: `sell_spot` reports ignored price args (`markets-tool-sell-spot.ts:256`), but the form never labels the price field as a request and the result banner omits `ignoredArgs` (`outcome-banner.tsx:193-238`).
+  - There is no stale-quote guard on the saleable-lot quote: `SaleableLotView` has no timestamp (`protocol.ts:646-666`), and the stale badge exists only for marketing advice (`market-depth.tsx:508-518`).
+  - No closing-window strip and no buy-then-resell form: the Market desk has price, inventory, store/sell advice and a guided sale (`market-desk.tsx:546-735`), but nothing about the last window.
+  - Futures forced liquidation exists in the engine (`market-system.ts:1258-1445`) but is only visible through a margin-call inbox notice, not as a drill.
+  - The two-column ticket and difference row have no component; `SettlementTicket` renders one receipt (`game-flows.tsx:102-136`).
+  - The forced-liquidation basis exists only behind a generic read tool: `get_insolvency_status` returns the forced-basis liquidation order, recovery, discharge and remaining debt with `advisoryOnly: true` (`finance.ts:1657-1697`), and no desk card reads it.
+  - Ledger posts are not inspectable in the game: the Settlement desk reconciles two numbers but does not show the debit/credit lines (`settlement-desk.tsx:518-570`).
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

@@ -135,3 +135,20 @@ Legend: yes = the mode has a working surface for this; partial = raw data or a g
 - Fuel gating in dispatch and fuel-cost posting are engine behaviours (`machinery-system.ts`); the UI mirrors the outcome.
 - Ledger postings for fuel, leaks and cleanout are the engine's authority; receipts cite them.
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-04-information-integrity-interaction-validity.md`.
+- **Delivered since the report** (wave run, per the area plan): evidence drawer, release panel + `GET /release`, integrity and run-verify tabs (Boundaries/Records/Money), info workbench, scheduler fairness.
+- **Still open:**
+  - The Equipment desk's only machine-fuel surface is the percent gauge in the dossier (`equipment-desk.tsx:775-787`); litres, capacity and reserve are dropped even though the protocol carries two of the three.
+  - `TurnContext.desks.equipment` carries the grain dryer's fuel rate and gallons (`protocol.ts:1003-1007`) but nothing for machines or the yard tank, so diesel is the one fuel system with no desk.
+  - The `refuel` tool quotes tiers, delivery fee and arrival day only in its result (`machinery-logistics.ts:1276-1364`, `1416-1444`); it has no dry run, unlike finance tools that accept `dry_run` (`finance.ts:1024-1030`).
+  - A dry-tank pause is mis-explained: `paused_operator` reads "resumes automatically after repair" (`machine-dossier.ts:514-516`) even when the pause reason is `machine refuel - tank dry` (`machinery-system.ts:604`).
+  - `FUEL_RESERVE_LOW` is published as a notice (`machinery-system.ts:2344-2371`) but no dashboard surface renders notices, so the reserve warning is silent.
+  - The helper `fuelLadder` (`input-plan.ts:609-680`) is defined and never called, so the diesel price ladder is dead code.
+  - The Power panel's fuel line (`equipment-desk.tsx:1537-1555`) is generator reserve, not machine diesel; without a Fuel card the two read as the same number.
+  - Tank leaks are settled at 850c/L containment plus 1,200c/L cleanup (`fuel-pricing.ts:191-237`) but no journal line, receipt or tank condition explains the cash drop.
+  - Inbox entries are capped at 50 (`manager.ts:883`), so an old refuel receipt - the only record of a delivery - disappears.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

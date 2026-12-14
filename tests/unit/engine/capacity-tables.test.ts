@@ -28,19 +28,19 @@ describe('phase capacity tables against Plan 01 and 09', () => {
         startHour: 6,
         endHour: 12,
         interactive: true,
-        maxRounds: 5,
+        maxRounds: 10,
       },
       afternoon: {
         startHour: 12,
         endHour: 17,
         interactive: true,
-        maxRounds: 4,
+        maxRounds: 10,
       },
       evening: {
         startHour: 17,
         endHour: 21,
         interactive: true,
-        maxRounds: 4,
+        maxRounds: 10,
       },
       night: {
         startHour: 21,

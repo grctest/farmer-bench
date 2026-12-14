@@ -134,3 +134,19 @@ Legend: yes = surfaced and usable; partial = exists but incomplete, buried or re
 - Manure nutrient content, volatilization, setback metres and winter-ban dates are engine models.
 - Storage inflow, overflow accounting and compost curing are engine rules run at Night.
 - Field nutrient uptake and yield response flow through the general soil engine.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): unified sale-gate banner across livestock/milk/flower/grain; herd-work slice; workspace tabs; ~75 code sentences.
+- **Still open:**
+  - The guided spread previews setback and winter risk, then the confirm path forgets them: `manure-spread-wizard.tsx:98-110` prefills only `field_id`, `herd_id`, `manure_kg` and the fixed method, while `apply_manure` (`manure.ts:844-855`) accepts `hours_to_incorporation`, `water_class`, buffers, `snow_cover_cm` and `ground_frozen`.
+  - Storage is read from generic records, not from the authoritative status: inflow, freeboard and per-facility days to full are returned by `manage_manure status` (`manure-storage.ts:124-174`) and the desk shows only summed badges (`manure-desk.tsx:255-278`).
+  - The two plan surfaces are not separated: the mandatory MMP and the voluntary synthetic NMP are both tools (`compliance.ts:698-803`) but the desk has one ambiguous MMP badge and no "simulation only" note.
+  - No penalty row: `mmpCadenceView` computes overdue years and `overduePenaltyCents` (`manure-storage.ts:1289-1360`), and `MMP_LATE_PENALTY_PCT`/`CAP` are constants (`compliance.ts:566-569`), yet no screen states the percentage or cap in words.
+  - No compost workflow: pile, turn and apply are engine actions with no button, and the apply path requires `cured` (`manure-storage.ts:861-1040`).
+  - No application map or history: past applications are only rows in the generic records list (`manure-desk.tsx:316-355`).
+  - Winter ban dates and water-class setbacks are not shown; the preview's rules are a simplified frontend copy (`manure-plan.ts:187-221`). - likely addressed - verify
+  - The empty state does not teach: no "Register a facility to track fill and spreading".
+  - No manure suggestion cards; `suggestions.ts` has no manure nudge.
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

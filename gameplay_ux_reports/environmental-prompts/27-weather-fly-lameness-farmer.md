@@ -127,3 +127,19 @@ Primary flow: month turns warm and wet -> health card meters rise -> husbandry p
 - The nightly herd pass owns pressure, penalties and condition; the UI previews and reports.
 - Weather decides the hot and wet months; the UI attributes them.
 - The programme membership rules and the fly window are engine constants; the UI shows their consequences, not their math.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
+- **Delivered since the report:** regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - `flyRiskBand` is computed per herd (`observe-views.ts:3674-3682`) from `isFlySeason` (`livestock-husbandry.ts:839`) and a 90-day fly window (`:833`), but no dashboard module reads it; the player learns nothing from a field the engine already publishes.
+  - The lameness score is computed nightly (`livestock-husbandry.ts:2131-2140`) with a cull threshold of 2 (`:2124`) and a 0.25 health penalty (`:2128`), yet the herd page shows only a single health percentage.
+  - `dip_footbath` exists as a tool (`animal-care.ts:1850`) but is absent from `action-catalog.ts`, so it appears only under "More tools" with a generated form; a student will never find it from the Animals desk.
+  - No relief countdown: the 21-day footbath stamp and the 90-day fly window are engine constants with no countdown in the UI.
+  - The footbath programme membership (`parasiteProgramme.footbathRotationId`) is never listed, so the prompt's "dipping opts more herds in than intended" risk is fully live.
+  - No barn hygiene band is displayed; hygiene is handled through housing and predation tooling with no player-facing current band.
+  - Condition drift has no trend: `herd-plan.ts:486-522` reads one score, and the 14-entry trend buffer (`animal-care.ts:911`) is not projected.
+  - No season recap of managed versus unmanaged pressure, so the year's lesson is never closed.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

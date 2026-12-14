@@ -148,3 +148,20 @@ Legend: yes = reachable and complete for the requirement; partial = reachable bu
 - Whether a flower cutting task and a per-cut labour rate exist is catalog/engine truth; a generic labour path is not proof of a flower loop.
 - Florist delivery windows and standing gates are engine truth; if a crew-linked delivery miss cannot be produced, the UI must show the priced shortfall honestly.
 - If the engine does not publish cost per cut, the desk shows the components it has rather than a fabricated rate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): flower stand/lot detail; workspace tabs; ~75 code sentences.
+- **Still open:**
+  - There is no peak calendar anywhere: bloom peak, florist delivery flags and cutters-needed are not projected, even though seasonal crew demand exists in the engine (`labour-management.ts:105-112`) and peak phases extend the onboarding ramp (`labour-ramp.ts:22-40`).
+  - The hire market has no card, no wage comparison and no premium tag; the People desk only shows people already employed (`people-desk.tsx:536`).
+  - `context.workers` drops most of what the engine publishes: `crewReadiness` includes manager, performance, duties, span, injury and wage details (`observe-views.ts:4055-4125`), while the wire projection keeps only name, role, skill, wage, fatigue, morale, certifications and injury flags (`observation.ts:1049-1075`).
+  - There is no PPE state, payroll amount owed, payroll due date, penalty, workers' comp premium or filing status in the People desk; only an hourly-rate table (`people-desk.tsx:371-434`).
+  - The guided task wizard cannot refuse an unqualified cutter and does not show the ramp's reduced output; it prices hours times wage only (`worker-plan.ts:48-68`).
+  - Resignation risk, no-show probability and performance are engine concepts with no surface (`observe-views.ts:4059-4108`, `crew-morale.ts:13`).
+  - The flower enterprise panel reports margin and cuts but not labour cost, cull share, headroom or delivery readiness (`finance-desk.tsx:727-765`); the protocol view omits `labourCents` and `costStack` that the engine computes (`flower-enterprise.ts:170-201`).
+  - Deliveries are visible only as generic contract records; there is no "crew can cut 90% by the window" readout and no shortfall action in bunches.
+  - Season recap has no crew-over-time, cost-per-cut or deliveries-met lines, so the second-season plan has no memory to build on (`season-recap.ts`).
+  - Every cut, hire and payroll rejection is only in the generic journal; there is no People-specific inbox grouping or next-action link.
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

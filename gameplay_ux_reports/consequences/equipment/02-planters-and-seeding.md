@@ -132,3 +132,22 @@ Legend: yes = shipped and reachable; partial = a readout or one path exists but 
 - Seed-rate error, emergence, frost gates, crusting and replant triggers are engine timing models; the UI displays them.
 - Stand counts, yield factors and lot contamination are engine/catalog truth.
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-01-consequence-chains.md`.
+- **Delivered since the report** (wave run, per the area plan): work-window strip with wrap-around, alert ranking/dedupe/critical floor, HUD deadline pin, herd care-due card.
+- **Still open:**
+  - No planter-specific tile: the six-machine fleet is a flat `Machines` list (`equipment-desk.tsx:653-666`) with a generic condition gauge, so calibration and fouling are invisible until the dossier is opened.
+  - Seed lots carry no germination, moisture or contamination state in the UI (`crop-desk.tsx:441-463`); `seedLots` (`input-plan.ts:455`) returns product, quantity, unit, value and expiry only.
+  - Population is computed after the fact (rate x acres) and shown as a gauge (`crop-desk.tsx:485-500`); the plant form has no population, depth or downforce input, so the student cannot set them.
+  - No window strip: the optimal/late/void bands are not drawn anywhere, and the planting deadline is only a kind and a day count in the journal (`journal-panel.tsx:380-382`).
+  - Stand evidence has no gaps/doubles map and no target comparison; `field-stand-card.tsx:206-237` shows emerged plants and crust loss only.
+  - Replant is not priced: the button says "Costs a second planting pass" with no seed, fuel or expected gain, and no comparison of leave versus replant (`field-stand-card.tsx:241-257`).
+  - Calibration has no visible consequence on the planter card or in the planting preview; the table only lists kind, last day and days since (`equipment-desk.tsx:979-1039`).
+  - No clean-implement entry in the catalog: `action-catalog.ts` has plant, till and machine-market actions but no cleanout action.
+  - No frost/cold-soil gate in the planting flow; agronomy hints are on the field desk (`field-desk.tsx:160-229`), not in the confirm step.
+  - No seed-lot "used on fields" list; the lot card is a flat product row.
+  - No rejected-configuration display in the cockpit beyond the generic receipt (`journal-panel.tsx:160-197`).
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

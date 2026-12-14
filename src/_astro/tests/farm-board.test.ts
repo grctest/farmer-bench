@@ -246,3 +246,51 @@ describe('field risk on the farm view', () => {
     expect(view?.fields[0]?.risk).toBeUndefined();
   });
 });
+
+describe('field sensors on the farm view', () => {
+  test('binds field devices to their field and keeps farm-wide ones last', () => {
+    const view = buildFarmView(
+      farmContext({
+        fields: [{ fieldId: 'F-1', acres: 40 }],
+        records: [
+          { kind: 'sensor', id: 'S-W', fields: { active: true } },
+          {
+            kind: 'sensor',
+            id: 'S-1',
+            fields: {
+              fieldId: 'F-1',
+              expiresYearIndex: 1,
+              expiresDay: 40,
+              lastReadingYearIndex: 1,
+              lastReadingDay: 10,
+              value: 28,
+              unit: '%',
+              noiseMultiplier: 0.62,
+              coverageAcres: 60,
+            },
+          },
+        ],
+      }),
+    );
+    const sensors = view?.fields[0]?.sensors ?? [];
+    expect(sensors.map((entry) => entry.id)).toEqual(['S-1', 'S-W']);
+    expect(sensors[0]).toMatchObject({
+      id: 'S-1',
+      farmWide: false,
+      daysLeft: 28,
+      value: 28,
+      unit: '%',
+      lastRead: 'year 1 day 10',
+      noiseMultiplier: 0.62,
+      coverageAcres: 60,
+    });
+    expect(sensors[1]).toMatchObject({ id: 'S-W', farmWide: true });
+  });
+
+  test('leaves the sensor slice off a field with no device', () => {
+    const view = buildFarmView(
+      farmContext({ fields: [{ fieldId: 'F-1', acres: 10 }] }),
+    );
+    expect(view?.fields[0]?.sensors).toBeUndefined();
+  });
+});

@@ -116,10 +116,11 @@ describe('guided farm action catalog', () => {
     expect(plant).toBeDefined();
     expect(plant?.available).toBe(true);
     expect(plant?.targets.map((target) => target.id)).toEqual(['F-001']);
-    expect(plant?.inputs.map((input) => input.key)).toEqual([
-      'crop',
-      'seed_units',
-    ]);
+    expect(
+      plant?.inputs
+        .filter((input) => input.optional !== true)
+        .map((input) => input.key),
+    ).toEqual(['crop', 'seed_units']);
     const cropInput = plant?.inputs.find((input) => input.key === 'crop');
     expect(cropInput?.kind).toBe('select');
     expect(cropInput?.options?.map((option) => option.value)).toEqual([
@@ -226,10 +227,11 @@ describe('guided farm action catalog', () => {
       }),
     );
     const order = actions.find((action) => action.id === 'order-input');
-    expect(order?.inputs.map((input) => input.key)).toEqual([
-      'product',
-      'quantity',
-    ]);
+    expect(
+      order?.inputs
+        .filter((input) => input.optional !== true)
+        .map((input) => input.key),
+    ).toEqual(['product', 'quantity']);
     const product = order?.inputs.find((input) => input.key === 'product');
     expect(product?.kind).toBe('select');
     expect(product?.options?.[0]).toEqual({
@@ -309,6 +311,8 @@ describe('guided farm action catalog', () => {
       'get_hire_market',
       'open_negotiation',
       'make_negotiation_offer',
+      'get_negotiation_status',
+      'withdraw_negotiation',
       'borrow_operating_line',
       'repay_operating_line',
       'refinance_loan',
@@ -354,6 +358,15 @@ describe('guided farm language', () => {
     expect(explainCode('OK')).toBe('Done.');
     expect(explainCode(undefined)).toBe('Done.');
     expect(explainCode('SOME_NEW_CODE')).toBe('Some new code.');
+    for (const code of [
+      'CLAIM_DENIED',
+      'NO_LOSS_RECORD',
+      'RECOVERY_CAP_EXCEEDED',
+    ]) {
+      expect(explainCode(code)).not.toBe(
+        `${code.charAt(0)}${code.slice(1).replace(/_/g, ' ').toLowerCase()}.`,
+      );
+    }
   });
 
   test('explains infrastructure, power and automation codes', () => {
@@ -400,6 +413,10 @@ describe('guided farm language', () => {
       'STANDSTILL_BLOCK',
       'POPULATION_OUT_OF_BAND',
       'SEED_LICENSE_REQUIRED',
+      'LICENCE_REQUIRED',
+      'SEED_MAX_DOCKAGE',
+      'SEED_DISPOSAL',
+      'ALREADY_CONTAINED',
       'LIME_SPREADER_REQUIRED',
       'TANK_CAPACITY',
       'WATER_RIGHT_EXPIRED',
@@ -739,10 +756,11 @@ describe('domain action coverage', () => {
     const actions = buildGameActions(ctx);
     const direct = actions.find((entry) => entry.id === 'sell-direct');
     expect(direct?.available).toBe(true);
-    expect(direct?.inputs.map((input) => input.key)).toEqual([
-      'channel_id',
-      'lot_id',
-    ]);
+    expect(
+      direct?.inputs
+        .filter((input) => input.optional !== true)
+        .map((input) => input.key),
+    ).toEqual(['channel_id', 'lot_id']);
     expect(actions.find((entry) => entry.id === 'buyers')?.available).toBe(
       true,
     );
@@ -795,5 +813,30 @@ describe('dry-run support', () => {
     );
     expect(actions.find((action) => action.toolName === 'plant_field')?.acceptsDryRun).toBe(false);
     expect(actions.find((action) => action.toolName === 'scout_field')?.acceptsDryRun).toBe(true);
+  });
+});
+
+describe('grazing language', () => {
+  test('explains the pasture gate codes with a next action', () => {
+    expect(explainCode('PASTURE_REST_REQUIRED')).toContain('rested');
+    expect(explainCode('WATER_FROZEN')).toContain('heater');
+    for (const code of ['PASTURE_REST_REQUIRED', 'WATER_FROZEN']) {
+      expect(explainCode(code)).not.toBe(
+        `${code.charAt(0)}${code.slice(1).replace(/_/g, ' ').toLowerCase()}.`,
+      );
+    }
+  });
+
+  test('offers the grazing lease as a guided verb, not a tool-name fallback', () => {
+    const actions = buildGameActions(
+      context({
+        tools: [tool({ name: 'lease_pasture' })],
+      }),
+    );
+    const lease = actions.find((action) => action.toolName === 'lease_pasture');
+    expect(lease?.verb).toBe('animals');
+    expect(actions.some((action) => action.id === 'tool:lease_pasture')).toBe(
+      false,
+    );
   });
 });

@@ -134,3 +134,23 @@ Legend: yes = a dedicated player-facing surface; partial = reachable through a g
 - Working width, field capacity, horsepower requirement and T2 gating come from the catalog and engine; the UI must not invent or round them silently.
 - Calibration kinds and intervals are engine-owned; hide controls that are not live.
 - Repair quotes, downtime, contractor rates and auction economics are engine numbers.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-08-equipment-fleet.md`):
+  - dealer browser/compare
+  - machine identity page
+  - calibration state
+- **Still open** (this report's own Gaps):
+  - **No scale story.** The dashboard never shows 9 ac/h, acres per day, or window days saved versus the 8-row; the two machines look identical on every screen. - still open
+  - **No coverage forecast.** Remaining acres, remaining window days and an on-pace/behind/ahead verdict are never computed, even though the catalog carries the capacity (`equipment.json:114-140`). - still open
+  - **No delivery tracker in the buying flow.** The Equipment delivery window exists after an order (`equipment-desk.tsx:901-931`), but the shop gives no lead-time row and nothing warns that a 21-day lead will eat the window. - still open
+  - **No T2 explanation.** The gate surfaces as a disabled action with a prerequisite string (`action-catalog.ts:1236-1244`), not a milestone card that says what unlocks T2. - still open
+  - **No breakdown exposure.** Condition and service are generic machine facts; there is no `a 4-day repair now would strand ~36 ac` projection. - still open
+  - **Block planning is a flat plan tray.** Entries are independent chores; there is no board of fields with acres, window days and trafficability, no drag order and no per-field split. - still open
+  - **The wizard is the 8-row wizard.** No block total, no per-field split, no risk note. - still open
+  - **No per-acre economics.** Cost per acre, window risk and expected return are absent, so the bigger machine cannot be justified in play. - still open
+  - **Stand inspection is whole-field only.** The swath-wide and headland-versus-middle stand have no representation. - still open
+  - **AI review is per call, not per block.** A delegated block cannot be reviewed field by field from the cockpit. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

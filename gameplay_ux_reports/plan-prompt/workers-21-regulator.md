@@ -134,3 +134,21 @@ Legend: yes = the surface does the job today; partial = some raw or adjacent sup
 - Standing deltas, compliance factors, rider rates, violation marking and price effects are engine rules (`reputation.ts:215-243`, `waste-system.ts:882-900`). The UX presents them.
 - The regulator is a reputation key with no named person in the catalog.
 - No home-life or social dimension is simulated for the regulator.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-10-people-and-contractors.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: crew readiness + worker cards, counterparty standing, contractor shelf/peak marker, consult reply card, delegation board.
+- **Still open** (this report's own Gaps):
+  - `src/_astro/src/game/counterparty-plan.ts:144-161` maps `regulatorStanding` into a row with only score and band; `counterparty-panel.tsx:190-197` renders only standing/band/reputation/blacklist lines, so the published `filings`, `openViolations` and `nextEnablingTool` from `reputation.ts:507-529` are dropped. - still open
+  - `src/_astro/src/components/game/programs-desk.tsx:29-32` lumps programs, certifications, leases, audits and chains into one desk; no tab says which items are filings due, inspections scheduled or violations open, and `:530-535` counts applications and deadlines rather than compliance state. - still open
+  - `src/_astro/src/components/game/programs-desk.tsx:106-365` renders financials, timeline, spot check, audit and NAV delta for a selected record, but there is no violation severity, fine, exact fix or response verbs (Pay, Fix, Dispute). - still open
+  - `src/_astro/src/components/game/certification-desk.tsx:30-37` reduces noncompliance to a hint line "open concern: ..."; nothing pins it, and a resolved item is indistinguishable from an open one. - still open
+  - Deadlines are plain text: `journal-panel.tsx:364-388` and `office-dialog.tsx:629-655` show kind, days and amount with no act-by date grouping, no target record and no action; `programs-desk.tsx:639-674` links them only by a chosen record. - still open
+  - There is no standing panel: `observe-views.ts:4736-4744` publishes only counterpartyId, score and band, dropping `lastReason`, violations and last update from `reputationReport` (`reputation.ts:478-505`). - still open
+  - `src/_astro/src/components/game/manure-desk.tsx:52-55` groups arbitrary fields under "Compliance" but cannot say what a violation forbids or what it costs. - still open
+  - The pollution rider premium (`waste-system.ts:882-900`) has no client component; `finance-desk.tsx:44` filters insurance records but never names a rider. - still open
+  - `src/_astro/src/game/action-catalog.ts` has no compliance verb at all, so `file_report` (`compliance.ts:482`), `get_labour_compliance_status` (`:985`), `buy_ppe` (`:955`) and `reinstate_certification` (`:1036`) are reachable only through Manual or a matching quick-action chip. - still open
+  - The AI cockpit's `decision-trace.ts:3-100` has no compliance or regulator domain, so filings and violations group under "other" in `decision-trace-panel.tsx:295-...`. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

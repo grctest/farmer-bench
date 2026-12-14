@@ -146,3 +146,20 @@ Legend: yes = fully served today; partial = some of it is visible or doable, but
 - Journal replay and exactly-once posting are engine authority (`snapshot-storage.ts:142-215`); the UI reports counts and verdicts.
 - Manifest and archive verification are persistence authority (`run-manifest.ts:77-130`; `archive.ts:226-258`); the UI names the first broken link.
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-16-testing-probes.md`.
+- **Delivered since the report:** proof receipt; envelope witness; call-id replay/conflict ledger; integrity "Try it" drawer with findings; provenance seal; honesty formatters. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - The word "Recovery" already means forced-liquidation recovery sources in the Settlement desk (`settlement-desk.tsx:42, 626-660`); a crash-recovery desk needs a distinct name and copy or the two will be confused.
+  - Resume is one button: `PlayScreen.tsx:494-500` calls `api.resumeSession` (`client.ts:261-263`) with no explanation of what will replay, and the paused copy at `PlayScreen.tsx:570-571` says only that the session is paused.
+  - The restore path reads the latest snapshot, the opening state and grid records and fails closed with `RUN_INVALID` (`manager.ts:1504-1549`), but it exposes no per-pass state, journal entry or post list.
+  - Ledger postings are content-addressed and idempotent (`snapshot-storage.ts:142-215`), yet the UI only shows a ledger row count (`RunDetail.tsx:431`), so "posted twice" can never be seen.
+  - There is no chain panel: the manifest and archive verify paths exist (`run-manifest.ts:77-130`; `archive.ts:226-258`) but the UI reduces them to booleans (`RunDetail.tsx:190-199`).
+  - There is no clean-run comparison by tick and hash; Compare is NAV by day plus a same-seed sentence (`CompareScreen.tsx:100-150`).
+  - The WAL itself is invisible: the archive folds it in server-side (`archive.ts:114-130`) and nothing tells the player a half-written night was made consistent.
+  - Day logs and incomplete inference requests are stored (`run-store.ts:218-232`) but no journal viewer reads them.
+  - There is no crash simulation control and no scratch run directory in the UI.
+- **Verification:** Wave audit 2026-12-13; spot-checked in source: the resume button, ledger persistence, snapshot restore and manifest verify functions exist; the UI still reduces them to counts and booleans.

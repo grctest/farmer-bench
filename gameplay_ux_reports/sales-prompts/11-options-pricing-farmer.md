@@ -134,3 +134,21 @@ Legend: **yes** = the mode shows or can do it today; **partial** = reachable but
 - The option settlement path and cash posting (`advanced-systems.ts:1139-1290`).
 - Strike and expiry ladders from the catalog.
 - A lot-link field and any assignment/exercise path beyond the current settlement, neither of which exists.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: in-progress.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`.
+- **Delivered since the report:** market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - No option chain screen: `get_option_contracts` is a tool form, so strike comparison is a JSON list rather than a grid.
+  - `OptionPositionView` (`protocol.ts:694-704`) drops expiry, margin and mark price even though the engine stores `expiresDay`, `marginCents` and `markPriceCents` (`options.ts:278-294`, `:382-402`); the card cannot show days left or margin.
+  - A short option's margin and call are invisible: the call is a notice that is not projected (`financial-lifecycle.ts:194-201`; `records.ts:17-30` skips notices).
+  - No time-value line: the nightly mark exists but the player only sees a mark value, not "time value lost: $X".
+  - No expiry reminder or calendar, so an option can expire without a decision.
+  - No settle action in the catalog and no option-specific receipt; settlement is buried in the tool index.
+  - No payoff strip or text alternative; breakeven and max loss are absent from the ticket.
+  - The `unmarked` state is rendered as the word "unmarked" (`market-depth.tsx:738-741`), which is honest, but there is no explanation of why or what to do.
+  - No lot link, so "insure this lot" cannot be expressed, and no combined floor is shown.
+  - The chain tool shows catalog premium and margin percentages but not the intrinsic/time-value split, so premium still reads as a sticker.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

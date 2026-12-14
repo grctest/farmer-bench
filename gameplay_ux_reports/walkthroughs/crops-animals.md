@@ -397,3 +397,21 @@ Notes: The pond is engine-only; `desks.ponds` is projected but unrendered.
 - 28 reports verified; 0 supported, 28 in-progress.
 - Criteria totals: 76 met, 94 partial, 50 unmet.
 - Most common missing surfaces: crop-specific decision panels (planting window/insurance, harvest moisture-shrink-drying, nitrogen/protein), animal-specific health/lifecycle panels (tank/TMR/SCC, mite/queen, bedding/standstill/flystrike), and season/year review plus multi-year field history.
+
+## Progress (2026-12-13)
+
+- **Ledger:** no `LEDGER.json` entry for this path (walkthroughs are not in the ledger).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-06-crops-pests-and-perennials.md`, `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-05-livestock-and-wildlife.md`): crop-protection drawer; handling profile; planting preview; rotation timeline; complete herd projection; species module registry; pond/wildlife/beneficial cards; shop species cards; herd standstill/withdrawal.
+- **Still open:**
+  - all 28 sub-reports remain open (28 in-progress); the walkthrough's own tables count 79 met, 92 partial and 49 unmet criteria.
+  - 28 reports verified; 0 supported, 28 in-progress.
+  - Criteria totals: 76 met, 94 partial, 50 unmet.
+  - Most common missing surfaces: crop-specific decision panels (planting window/insurance, harvest moisture-shrink-drying, nitrogen/protein), animal-specific health/lifecycle panels (tank/TMR/SCC, mite/queen, bedding/standstill/flystrike), and season/year review plus multi-year field history.
+  - Engine year-boundary behavior exists, but the UI has no year recap or vernalization meter.
+  - Harvest/price behavior is correct; the drought-hedge teaching surface is absent.
+  - Weight-based pricing is in the data; pollination economics are not surfaced.
+  - Absence of the legume credit is correct behavior, but it is not explained.
+  - Malting economics are in the engine; the protein/DON teaching surface is missing.
+  - Machine gating is solid; curing, blight and cellar guidance are not surfaced.
+  - ...and 22 more per-report Notes lines in the walkthrough above.
+- **Verification:** spot-checked in source: `field-stand-card.tsx` exists and `crop-plan.ts:64-68` carries the field-card chip logic; `PondCard` is in `animals-desk.tsx`.

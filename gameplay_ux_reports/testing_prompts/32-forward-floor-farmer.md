@@ -142,3 +142,21 @@ Legend: yes = fully served today; partial = some of it is visible or doable, but
 - Ignored-argument recording is dispatcher behavior; the UI renders the list.
 - Receivable posting is settlement; the UI never recomputes the payable.
 - If the engine does not publish the band, the term sheet shows "Band unavailable" rather than inventing one.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-16-testing-probes.md`.
+- **Delivered since the report:** proof receipt; envelope witness; call-id replay/conflict ledger; integrity "Try it" drawer with findings; provenance seal; honesty formatters. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - The band is invisible: `FORWARD_TERM_BANDS` (`calibrated-finance.ts:53-56`) is used only in engine code (`marketing-contracts.ts:581-597`; `market-advice.ts:261, 625-627`); no Astro module reads it.
+  - Ignored arguments are returned and dropped: `sign_marketing_contract` merges `ignoredArgs` into the result (`markets.ts:620-640`), but the outcome banner renders only the code and enabling tool (`outcome-banner.tsx:179-236`).
+  - The term sheet is a generic form: floor and basis are raw inputs from the schema, with no band ruler, no engine-term readout and no locked payable (`action-dialog.tsx:84-92, 187-198`).
+  - `get_contract_terms` already publishes the spot quote, forward offer, fee bands, roll and cancel fees and force-majeure status (`quotes.ts:731-785`), but the Market desk never calls it as a card.
+  - Buyer default is a string, not a consequence: `defaultMarkers` and `blacklistedBuyers` are listed (`market-depth.tsx:552-561`) without the haircut, the affected terms or the duration.
+  - The buyer card shows standing but not the haircut applied to the next quote or the count of outstanding contracts.
+  - There is no Forward contracts board, no re-sign flow and no receivables list; contracts share the generic record list with tickets and positions.
+  - The only settlement preview is client math from record fields, labelled "Final settlement comes from the engine" (`market-desk.tsx:211-227, 809-820`); it is not anchored to the engine term or sealed.
+  - There is no probe ledger, so a forged floor that was accepted is invisible instead of a finding.
+  - The glossary explains Basis and HTA (`glossary.ts:281-323`) but has no entry for "band", "floor", "haircut" or "default".
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

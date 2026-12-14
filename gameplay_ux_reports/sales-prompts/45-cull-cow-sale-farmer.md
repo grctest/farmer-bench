@@ -126,3 +126,18 @@ Legend: yes = the mode supports it today; partial = a raw readout or one leg exi
 - Standstill, quarantine, control-zone and certificate gates come from the herd-health and movement systems (`livestock-sale-gate.ts:123-143`).
 - Transport welfare coefficients and the fixed haul profile come from the livestock engine (`animal-care.ts:1027-1033`).
 - Processor demand by grade and the keep/dismiss record need engine and state work.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: in-progress.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`.
+- **Delivered since the report:** market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - The cull recommendation is invisible in the Herd page: `slices.culls` is published with `reason`, `cullClass` and `readQuoteCentsPerHead` (`observe-views.ts:1140-1150`), but the Market desk renders it as an anonymous engine slice beside "Auctions" and "Disposal" (`market-desk.tsx:724-726`), and `sliceFacts` collapses an array to "N rows" (`market-depth.tsx:601-603`).
+  - The Sell tab's "Cull quote" block filters raw records by `/sale|quote|cull|auction|listing/` (`herd-plan.ts:78`, `564-570`, `animals-desk.tsx:739-743`); no cull-quote entity is persisted, so it is normally empty and reads "No sale quote references this herd."
+  - The sale block only understands withdrawal clocks and a `withdrawal.blocked` flag (`herd-plan.ts:625-652`); standstill, quarantine, TB control zone, certificate and deadstock gates from the engine (`livestock-sale-gate.ts:672-688`, `123-143`) never appear on the card, and no date is shown even for withdrawal, though `currentDay` is available (`animals-desk.tsx:1044`).
+  - Sale action buttons disappear entirely when a block exists (`animals-desk.tsx:802-805`) instead of staying visible with a disabled reason, so the player cannot even see that selling is the next goal.
+  - There is no keep-versus-sell comparison: feed reserve and ration are on hand (`herd-plan.ts:163-179`, `557-562`), but no daily keep cost is computed or shown beside a quote.
+  - Transport welfare is settled silently: `payoutCents` multiplies by `transport.payoutMultiplier` (`animal-care.ts:1064-1067`) and the result echoes `transportCondition`/`transportHours` only after the fact (`animal-care.ts:1121-1122`).
+  - The cull reason vocabulary (`cullClassReason`) is returned in tool data (`animal-care.ts:1112-1113`) but never surfaced by `OutcomeBanner`, which prints headline, code sentence and code only (`outcome-banner.tsx:207-237`).
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

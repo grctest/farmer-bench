@@ -15,6 +15,8 @@ import {
   herdSections,
   herdTabsFor,
   isSaleAction,
+  milkHoldReadout,
+  milkReadout,
   mineralReadout,
   nutritionReadout,
   poultryBatchTimeline,
@@ -31,6 +33,7 @@ import {
   treatmentClocks,
   welfareReadout,
   withdrawalClocks,
+  woolReadout,
 } from '../src/game/herd-plan.ts';
 
 function herd(overrides: Partial<HerdSnapshot> = {}): HerdSnapshot {
@@ -858,5 +861,108 @@ describe('herd care rows', () => {
   test('is empty when readiness does not publish herdCare', () => {
     expect(herdCareRows(undefined)).toEqual([]);
     expect(herdCareRows({})).toEqual([]);
+  });
+});
+
+describe('milk readouts', () => {
+  test('reads the last milk test, never a derived grade', () => {
+    expect(
+      milkReadout(
+        herd({
+          milk: {
+            fatPct: 4.1,
+            proteinPct: 3.3,
+            testedDay: 88,
+            testedYearIndex: 2,
+          },
+        }),
+      ),
+    ).toEqual({
+      fatPct: 4.1,
+      proteinPct: 3.3,
+      testedDay: 88,
+      testedYearIndex: 2,
+    });
+  });
+
+  test('an untested herd has no readout and no invented zeroes', () => {
+    expect(milkReadout(herd())).toBeUndefined();
+    expect(milkReadout(herd({ milk: {} }))).toBeUndefined();
+  });
+
+  test('a published clear hold is a clear, an absent hold is not', () => {
+    expect(
+      milkHoldReadout(
+        herd({
+          milkHold: {
+            active: false,
+            untilTick: null,
+            remainingTicks: 0,
+            daysRemaining: 0,
+          },
+        }),
+      ),
+    ).toEqual({
+      active: false,
+      untilTick: null,
+      remainingTicks: 0,
+      daysRemaining: 0,
+    });
+    expect(milkHoldReadout(herd())).toBeUndefined();
+  });
+
+  test('an active hold keeps its days left and until tick', () => {
+    expect(
+      milkHoldReadout(
+        herd({
+          milkHold: {
+            active: true,
+            untilTick: 720,
+            remainingTicks: 144,
+            daysRemaining: 6,
+          },
+        }),
+      ),
+    ).toEqual({
+      active: true,
+      untilTick: 720,
+      remainingTicks: 144,
+      daysRemaining: 6,
+    });
+  });
+});
+
+describe('wool readout', () => {
+  test('reads the clip grade, fleece age and annual clip state', () => {
+    expect(
+      woolReadout(
+        herd({
+          wool: {
+            grade: 'B',
+            daysSinceShear: 120,
+            clipTakenThisYear: false,
+          },
+        }),
+      ),
+    ).toEqual({
+      grade: 'B',
+      daysSinceShear: 120,
+      clipTakenThisYear: false,
+    });
+  });
+
+  test('a never-shorn fleece keeps a null age, not a zero', () => {
+    expect(
+      woolReadout(
+        herd({
+          wool: { grade: 'C', daysSinceShear: null, clipTakenThisYear: true },
+        }),
+      ),
+    ).toEqual({ grade: 'C', daysSinceShear: null, clipTakenThisYear: true });
+  });
+
+  test('is undefined without a published grade', () => {
+    expect(woolReadout(herd())).toBeUndefined();
+    expect(woolReadout(herd({ wool: {} }))).toBeUndefined();
   });
 });

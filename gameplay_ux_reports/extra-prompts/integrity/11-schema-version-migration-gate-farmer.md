@@ -129,3 +129,20 @@ Legend: yes = fully supported today; partial = some evidence or engine backing b
 - Schema version reading, the migration table and the snapshot watermark gate are engine authority (`migrations.ts:12-205`, `run-store.ts:820-876`); the UI displays the version path and the gate verdict.
 - The backup and restore of the original save belong to the store; the UI only says where it is.
 - If the store does not publish a version, the badge keeps an honest unavailable state.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-04-information-integrity-interaction-validity.md`.
+- **Delivered since the report** (wave run, per the area plan): evidence drawer, release panel + `GET /release`, integrity and run-verify tabs (Boundaries/Records/Money), info workbench, scheduler fairness.
+- **Still open:**
+  - The only player-facing version information is an error string. `migrate` throws `run store schema N is newer than supported schema M` (`run-store.ts:826-830`), and `assertCurrentSchema` throws either that or `run store schema N must be migrated to M before read-only access` (`859-876`).
+  - Nothing maps those errors to a friendly code: `STORE_SCHEMA` is declared (`protocol.ts:13`) and given status 409 (`errors.ts:17`), but no route ever throws it, so the error reaches the UI as a generic alert. `ErrorState` only appends `(code, requestId)` for `ApiClientError` (`states.tsx:93-110`).
+  - A legacy store cannot be inspected read-only: `inspectRun` opens with `readonly: true` (`run-manager.ts:185`), which calls `assertCurrentSchema` and refuses an old schema instead of migrating it (`run-store.ts:304-308`, `859-876`). The prompt's "open read-only for inspection" of a future save is therefore not implemented either - the open simply fails.
+  - There is no backup. The prompt's preview promises "A backup will be kept", but `migrate` runs each step in a SQLite transaction with no file copy (`run-store.ts:831-855`), and the store runs in WAL mode (`run-store.ts:307-309`).
+  - Migration steps are invisible even though they do real work: v3 normalizes records, v5 backfills state hashes, v8 backfills opening states (`run-store.ts:831-848`; `migrations.ts:95`, `114-125`, `156-169`).
+  - Row counts touched per step are never recorded, so the migration log's most useful column does not exist in the data.
+  - The v5 watermark gate is an internal dedup mechanism for posting and event evidence (`migrations.ts:114-125`; `snapshot-storage.ts:110-140`) and is never named to the player; the prompt's "legacy row cannot bypass it" has no observable verdict.
+  - No version is carried on the run manifest or the session view (`protocol.ts:156-165`, `572-600`), so neither the game header nor the Runs detail can show which format a save uses.
+  - `get_balance_sheet` reports period status (`finance-tax.ts:439-470`), not store schema, so even the finance surface cannot answer "what version is this save?".
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

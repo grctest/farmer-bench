@@ -40,6 +40,8 @@ import {
   isSaleAction,
   type LifecycleStage,
   type LinkedRow,
+  milkHoldReadout,
+  milkReadout,
   mineralReadout,
   nutritionReadout,
   poultryBatchTimeline,
@@ -58,6 +60,7 @@ import {
   treatmentClocks,
   welfareReadout,
   withdrawalClocks,
+  woolReadout,
 } from '@/game/herd-plan';
 import { liveMetricsFor } from '@/game/record-context';
 import type { GameActionView } from '@/game/types';
@@ -1036,6 +1039,7 @@ function MilkingPanel({
     readonly milkingsDone: number;
     readonly milkingsMissed: number;
     readonly scc: number | null;
+    readonly mastitisCases: number;
     readonly qualifiedCrew: number;
     readonly enablingTool: string;
   };
@@ -1068,6 +1072,32 @@ function MilkingPanel({
       tone: dumpShare > 0 ? 'warning' : 'success',
     });
   }
+  const milk = milkReadout(herd);
+  const components = [
+    ...(milk?.fatPct === undefined ? [] : [`${milk.fatPct}% fat`]),
+    ...(milk?.proteinPct === undefined ? [] : [`${milk.proteinPct}% protein`]),
+  ];
+  if (components.length > 0) {
+    rows.push({ label: 'Milk components', value: components.join(' · ') });
+  }
+  if (milk?.testedDay !== undefined) {
+    rows.push({
+      label: 'Last milk test',
+      value: `day ${milk.testedDay}${
+        milk.testedYearIndex === undefined
+          ? ''
+          : ` · year ${milk.testedYearIndex}`
+      }`,
+    });
+  }
+  const hold = milkHoldReadout(herd);
+  if (hold !== undefined) {
+    rows.push({
+      label: 'Milk hold',
+      value: hold.active ? `${hold.daysRemaining} day(s) left` : 'clear',
+      tone: hold.active ? 'warning' : 'success',
+    });
+  }
   if (parlour !== undefined) {
     rows.push(
       {
@@ -1083,6 +1113,11 @@ function MilkingPanel({
       {
         label: 'SCC',
         value: parlour.scc === null ? 'not published' : String(parlour.scc),
+      },
+      {
+        label: 'Mastitis cases',
+        value: String(parlour.mastitisCases),
+        tone: parlour.mastitisCases > 0 ? 'warning' : 'success',
       },
       { label: 'Next step', value: parlour.enablingTool },
     );
@@ -1110,12 +1145,10 @@ function MilkingPanel({
           dumpC={asNumberLike(herd.tankFullDumpC)}
         />
       )}
-      {parlour === undefined ? null : (
-        <p className={`text-[11px] ${M}`}>
-          Milk-check grade and components come from the milk test action; the
-          herd row carries only the SCC above.
-        </p>
-      )}
+      <p className={`text-[11px] ${M}`}>
+        Fat and protein come from the last milk test; the milk grade and
+        component price are settled at the outlet and are not published here.
+      </p>
     </section>
   );
 }
@@ -1123,7 +1156,32 @@ function MilkingPanel({
 function WoolPanel({ herd }: { herd: HerdSnapshot }) {
   const mineral = mineralReadout(herd);
   const nutrition = nutritionReadout(herd);
+  const wool = woolReadout(herd);
   const rows: HerdLine[] = [];
+  if (wool !== undefined) {
+    rows.push({
+      label: 'Clip grade',
+      value: wool.grade,
+      tone:
+        wool.grade === 'A'
+          ? 'success'
+          : wool.grade === 'B'
+            ? 'info'
+            : 'warning',
+    });
+    rows.push({
+      label: 'Fleece age',
+      value:
+        wool.daysSinceShear === null
+          ? 'not recorded'
+          : `${wool.daysSinceShear} day(s) since shear`,
+    });
+    rows.push({
+      label: 'Annual clip',
+      value: wool.clipTakenThisYear ? 'taken this year' : 'available',
+      tone: wool.clipTakenThisYear ? 'muted' : 'success',
+    });
+  }
   if (mineral?.copperBand !== undefined) {
     rows.push({
       label: 'Copper band',
@@ -1165,10 +1223,12 @@ function WoolPanel({ herd }: { herd: HerdSnapshot }) {
       ) : (
         <LineTable label="Fleece and condition" rows={rows} />
       )}
-      <NotPublished
-        label="Wool clip grade and fleece age"
-        reason="the herd observation does not carry them; shearing is recorded through the shear husbandry action."
-      />
+      {wool === undefined ? (
+        <NotPublished
+          label="Wool clip grade and fleece age"
+          reason="this herd publishes no wool projection; only sheep carry a fleece grade."
+        />
+      ) : null}
       <NotPublished
         label="FAMACHA score"
         reason="no herd projection carries an eye-score reading; use a vet or diagnostic action."
@@ -1464,7 +1524,9 @@ function PondCard({
               />
               <LineTable label={`Pond ${pond.id}`} rows={rows} />
               <p className={`text-[11px] ${M}`}>
-                Water required today {pond.waterLToday ?? 0} L
+                {pond.waterLToday === undefined
+                  ? 'Water required today not reported'
+                  : `Water required today ${pond.waterLToday} L`}
                 {pond.waterLPerAcreToday === undefined
                   ? ''
                   : ` (${pond.waterLPerAcreToday} L/acre)`}
@@ -1738,6 +1800,7 @@ function HerdPage({
     readonly milkingsDone: number;
     readonly milkingsMissed: number;
     readonly scc: number | null;
+    readonly mastitisCases: number;
     readonly qualifiedCrew: number;
     readonly enablingTool: string;
   };
@@ -2187,6 +2250,7 @@ function RotationBoard({
   const sorted = [...paddocks].sort((a, b) => b.restDays - a.restDays);
   const next = sorted.find((paddock) => paddock.rotation.ok);
   const mostRested = next ?? sorted[0];
+  const blocked = sorted.filter((paddock) => !paddock.rotation.ok);
   const establishAction = actions.find(
     (entry) => entry.toolName === 'establish_paddock',
   );
@@ -2225,6 +2289,26 @@ function RotationBoard({
             ? ''
             : ` and ${next.residualCm} cm residual`}
           .
+        </p>
+      )}
+      {mostRested === undefined ? null : blocked.length === 0 ? (
+        <p className="text-xs text-success">
+          Every paddock is fenced, watered and rested.
+        </p>
+      ) : (
+        <p className="flex flex-wrap gap-x-2 text-xs">
+          <span className="font-medium">Needs you:</span>
+          {blocked.map((paddock) => (
+            <span
+              key={paddock.paddockId}
+              className={
+                paddock.fenceOk && paddock.waterHeated ? M : 'text-destructive'
+              }
+            >
+              <span className="font-mono">{paddock.paddockId}</span>{' '}
+              {rotationLabel(paddock.rotation)}
+            </span>
+          ))}
         </p>
       )}
       {sorted.map((paddock) => (
@@ -2277,6 +2361,13 @@ function RotationBoard({
               Water {paddock.waterHeated ? 'heated' : 'unheated'}
             </span>
           </p>
+          {paddock.residualBand === 'low' ? (
+            <p className="text-[11px] text-warning">
+              Residual is below the minimum: regrowth slows and this paddock's
+              forage ceiling drops after an overgrazed bout, then recovers over
+              the following rest days.
+            </p>
+          ) : null}
           <PastureActionButtons
             actions={actions}
             paddockId={paddock.paddockId}
@@ -2355,6 +2446,15 @@ function StockingCard({
           </div>
         ))
       )}
+      {stocking.length === 0 ? null : (
+        <p className={`text-[11px] ${M}`}>
+          Density basis: {stocking[0]?.basis ?? 'not published'}.
+        </p>
+      )}
+      <NotPublished
+        label="Per-field intake"
+        reason="the livestock tick returns one herd total, not the split across fields, so density counts every assigned acre while intake is debited field by field."
+      />
     </section>
   );
 }
@@ -2384,18 +2484,71 @@ function ReservesCard({ pasture }: { pasture: PastureDeskView }) {
         Pasture intake is debited before stored feed is topped up, so grazed
         forage and reserves are never counted twice. Basis: {reserve.basis}.
       </p>
+      <NotPublished
+        label="Grazed intake"
+        reason="the reserve slice carries stored-forage totals only; the rotation board shows what each paddock offers."
+      />
+      <NotPublished
+        label="Days of cover"
+        reason="no daily herd consumption is published beside the reserve, so cover days are not computed here."
+      />
     </section>
   );
+}
+
+const LEASE_VERBS = [
+  { tool: 'give_lease_notice', label: 'Give notice' },
+  { tool: 'request_rent_renegotiation', label: 'Renegotiate rent' },
+  { tool: 'terminate_lease', label: 'End lease' },
+] as const;
+
+type DeadlineRecord = Record<string, unknown>;
+
+function leaseDeadline(
+  deadlines: readonly unknown[],
+  leaseId: string,
+  kind: 'notice' | 'renewal',
+): DeadlineRecord | undefined {
+  return deadlines
+    .map(
+      (entry): DeadlineRecord =>
+        typeof entry === 'object' && entry !== null
+          ? (entry as DeadlineRecord)
+          : {},
+    )
+    .find((entry) => entry['id'] === `lease:${leaseId}:${kind}`);
+}
+
+function deadlineValue(deadline: DeadlineRecord): string {
+  const dueDay = deadline['dueDay'];
+  const daysUntil = deadline['daysUntil'];
+  const parts = [
+    typeof dueDay === 'number' ? `day ${dueDay}` : undefined,
+    typeof daysUntil === 'number'
+      ? daysUntil < 0
+        ? `${-daysUntil} d late`
+        : `in ${daysUntil} d`
+      : undefined,
+  ].filter((part): part is string => part !== undefined);
+  return parts.length === 0 ? 'scheduled' : parts.join(' · ');
 }
 
 function LeaseSheet({
   leases,
   acresPerAum,
+  pastureAcres,
+  grazingCapacityAum,
+  deadlines,
+  actions,
   leaseAction,
   onOpenAction,
 }: {
   leases: readonly PastureLeaseView[];
   acresPerAum: number;
+  pastureAcres: number;
+  grazingCapacityAum: number;
+  deadlines: readonly unknown[];
+  actions: readonly GameActionView[];
   leaseAction: GameActionView | undefined;
   onOpenAction: DeskProps['onOpenAction'];
 }) {
@@ -2418,7 +2571,8 @@ function LeaseSheet({
       <p className={`text-xs ${M}`}>
         Lease by acres or by AUM - exactly one basis per agreement. 1 AUM ={' '}
         {acresPerAum} acre{acresPerAum === 1 ? '' : 's'} of pasture at
-        sustainable stocking.
+        sustainable stocking, so {pastureAcres} pasture acre
+        {pastureAcres === 1 ? '' : 's'} carry about {grazingCapacityAum} AUM.
       </p>
       {leases.length === 0 ? (
         <p className={`text-xs ${M}`}>
@@ -2427,11 +2581,19 @@ function LeaseSheet({
         </p>
       ) : (
         leases.map((lease) => {
+          const notice = leaseDeadline(deadlines, lease.leaseId, 'notice');
+          const renewal = leaseDeadline(deadlines, lease.leaseId, 'renewal');
           const rows: HerdLine[] = [
             { label: 'Acres', value: String(lease.acres) },
             ...(lease.pastureFieldId === undefined
               ? []
               : [{ label: 'Field', value: lease.pastureFieldId }]),
+            ...(lease.landlordId === undefined
+              ? []
+              : [{ label: 'Landlord', value: lease.landlordId }]),
+            ...(lease.source === undefined
+              ? []
+              : [{ label: 'Source', value: titleCase(lease.source) }]),
             { label: 'Annual rent', value: money(lease.annualRentCents) },
             {
               label: 'Rent per acre',
@@ -2454,14 +2616,73 @@ function LeaseSheet({
                   },
                 ]),
             {
-              label: 'Rent schedule',
-              value: lease.installments.map((day) => `day ${day}`).join(' + '),
+              label: 'Rent installments',
+              value:
+                lease.installments.length === 0
+                  ? 'Not published'
+                  : lease.installments
+                      .map((amount, index) =>
+                        index === 0
+                          ? `1st ${money(amount)}`
+                          : `2nd ${money(amount)}`,
+                      )
+                      .join(' · '),
             },
             {
-              label: 'Notice / renewal',
+              label: 'Notice / renewal day',
               value: `day ${lease.noticeDay} / day ${lease.renewalDay}`,
             },
+            ...(lease.noticeYearIndex === undefined &&
+            lease.renewalYearIndex === undefined
+              ? []
+              : [
+                  {
+                    label: 'Notice / renewal year',
+                    value: `${lease.noticeYearIndex ?? 'not published'} / ${lease.renewalYearIndex ?? 'not published'}`,
+                  },
+                ]),
+            {
+              label: 'Notice deadline',
+              value:
+                notice === undefined
+                  ? 'Not published - the deadline projection has no notice row for this lease'
+                  : deadlineValue(notice),
+              ...(notice === undefined ? { tone: 'muted' as const } : {}),
+            },
+            {
+              label: 'Renewal deadline',
+              value:
+                renewal === undefined
+                  ? 'Not published - the deadline projection has no renewal row for this lease'
+                  : deadlineValue(renewal),
+              ...(renewal === undefined ? { tone: 'muted' as const } : {}),
+            },
+            ...(lease.conservationCode === undefined
+              ? []
+              : [
+                  { label: 'Conservation duty', value: lease.conservationCode },
+                  {
+                    label: 'Duty notice day',
+                    value:
+                      lease.conservationNoticeDay === undefined
+                        ? 'Not published'
+                        : String(lease.conservationNoticeDay),
+                  },
+                  {
+                    label: 'Clawback if breached',
+                    value:
+                      lease.conservationClawbackCents === undefined
+                        ? 'Not published'
+                        : money(lease.conservationClawbackCents),
+                  },
+                ]),
           ];
+          const basisLine =
+            lease.basis === 'per_aum' &&
+            lease.animalUnitMonths !== undefined &&
+            lease.rateCentsPerAum !== undefined
+              ? `${lease.animalUnitMonths} AUM at ${money(lease.rateCentsPerAum)}/AUM is the honoured basis`
+              : `${lease.acres} acres at ${money(lease.annualRentCentsPerAcre)}/acre is the honoured basis`;
           return (
             <div key={lease.leaseId} className="space-y-1 rounded border p-2">
               <div className="flex flex-wrap items-center gap-1.5 text-xs">
@@ -2476,7 +2697,39 @@ function LeaseSheet({
                   <Badge variant="destructive">Terminated</Badge>
                 ) : null}
               </div>
+              <p className={`text-[11px] ${M}`}>{basisLine}</p>
               <LineTable label={`Lease ${lease.leaseId}`} rows={rows} />
+              <div className="flex flex-wrap gap-1">
+                {LEASE_VERBS.map(({ tool, label }) => {
+                  const action = actions.find(
+                    (entry) => entry.toolName === tool,
+                  );
+                  if (action === undefined) return null;
+                  const key = action.propertyKeys.find(
+                    (entry) => entry === 'lease_id' || entry === 'leaseId',
+                  );
+                  return (
+                    <Button
+                      key={tool}
+                      size="sm"
+                      variant="outline"
+                      disabled={
+                        !action.available ||
+                        (lease.terminated && tool !== 'terminate_lease')
+                      }
+                      title={action.reason ?? action.description}
+                      onClick={() =>
+                        onOpenAction(
+                          action.id,
+                          key === undefined ? {} : { [key]: lease.leaseId },
+                        )
+                      }
+                    >
+                      {label}
+                    </Button>
+                  );
+                })}
+              </div>
             </div>
           );
         })
@@ -2488,10 +2741,12 @@ function LeaseSheet({
 function PastureCard({
   pasture,
   actions,
+  deadlines,
   onOpenAction,
 }: {
   pasture: PastureDeskView | undefined;
   actions: readonly GameActionView[];
+  deadlines: readonly unknown[];
   onOpenAction: DeskProps['onOpenAction'];
 }) {
   const leaseAction = actions.find(
@@ -2547,6 +2802,9 @@ function PastureCard({
             {pasture.paddocks.length === 1 ? '' : 's'}
           </Badge>
           <Badge variant="outline">{pasture.pastureAcres} acres</Badge>
+          <Badge variant="outline">
+            {pasture.grazingCapacityAum} AUM capacity
+          </Badge>
         </div>
         <RotationBoard
           paddocks={pasture.paddocks}
@@ -2570,6 +2828,10 @@ function PastureCard({
         <LeaseSheet
           leases={pasture.leases}
           acresPerAum={pasture.acresPerAum}
+          pastureAcres={pasture.pastureAcres}
+          grazingCapacityAum={pasture.grazingCapacityAum}
+          deadlines={deadlines}
+          actions={actions}
           leaseAction={leaseAction}
           onOpenAction={onOpenAction}
         />
@@ -2846,6 +3108,7 @@ export function AnimalsDesk({ context, actions, onOpenAction }: DeskProps) {
       <PastureCard
         pasture={context.desks?.pasture}
         actions={actions}
+        deadlines={context.deadlines}
         onOpenAction={onOpenAction}
       />
 

@@ -125,3 +125,19 @@ Legend: yes = the surface supports the requirement end to end; partial = some pr
 - The pollination-boost response and the bloom-stage cut gate must be live mechanics, not notices (`bees.ts`, `phenology.ts`).
 - The cooler asset, bunch capacity and nightly stem decay are server-side systems (`infrastructure-assets.ts`, `flower-enterprise.ts`).
 - The shared pathogen/rotation group must be exposed at plan time; the UI can only display the reason.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-06-crops-pests-and-perennials.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: field risk chips, crop-protection drawer, handling profile, planting preview, perennial hub fixes, weed screen, rotation timeline.
+- **Still open** (this report's own Gaps):
+  - Two crops that read almost the same: "Sunflower" (oilseed, `sunflower.json:3`) and "Sunflower Flowers" (`titleCase` of `sunflower_flowers`) appear in different desks with no persistent "cut flowers, not seed oil" label; only the Crop catalog card carries the full name. - still open
+  - The pollination chip does not exist. `pollinationFactor` and hive shortfall live in a tool response, not on the field card, so the hive's effect is invisible at the moment of decision. - still open
+  - The hive is a specialist tool: `manage_bees` is not in the Guided action catalog, and the apiary contracts are in the Neighbours desk with no cost-versus-stem-quality framing. - still open
+  - Bee hazard is enforced but barely explained: only the Pest triage wizard mentions hives, while spraying from the field card or guided season flow skips the warning. - still open
+  - No bloom meter or stem-quality display; `flowerCutting` is published and dropped, and stem length (`flower-quality.ts:88-100`, sunflower base 65 cm) is only visible if a lot happens to show it. - still open
+  - The shared Sclerotinia host group raises a silent quality penalty (`refinedRotationQualityFactor`, `crop-quality.ts:658-680`) but the rotation chip never says "sunflower/dry bean share Sclerotinia". - still open
+  - No grade ladder or bunch-count preview, and no cooler freshness; the flower enterprise panel shows margin and cuts but not bunches on hand or culls per crop (`finance-desk.tsx:761-769` vs `protocol.ts:1120-1135`). - still open
+  - No season-review hive payoff, so the hive purchase is never judged against the stem quality it bought. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

@@ -138,3 +138,21 @@ Legend: yes = the flow exists and is legible end to end; partial = a generic or 
 - The winterisation deadline day and burst seeding rules are engine rules (`water-rights.ts:951-1100`).
 - Repair cost and window length are engine constants (`water-rights.ts:962-968`).
 - Insurance and NAV effects of frost losses are engine scoring.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-07-inputs-water-and-sensors.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: amendment profile drawer/picker, diesel depot, variety chooser, irrigation receipts, nutrient advice, water service in the wizard.
+- **Still open** (this report's own Gaps):
+  - Frost protection has no visible verb: there is no catalog action, no card button and no dialog, while the engine offers `armFrostProtection` at 18,000¢ per night (`water-operations.ts:344-436`; `water-rights.ts:1320`). - still open
+  - The nightly capacity (4 arms, `water-operations.ts:76`) is only returned after a successful arm (`401-432`); the player cannot see "2 of 4 used" before choosing. - still open
+  - The frost suggestion in the client maps to `spray` (`suggestions.ts:91-93`), which is a different operation; nothing tells the student that arming frost protection is the real response. - still open
+  - No per-field hardiness read: `FROST_CROP_HARDINESS_C`, `FROST_TENDER_CROPS` and the eligibility threshold (`water-rights.ts:1193-1243`, `1346-1362`) are never displayed by any frontend module. - still open
+  - No morning report: the Night outcome (`FROST_PROTECTION_RESULT`, `water-operations.ts:439-480`) is a notice, not a per-field protected/untouched/hit card. - still open
+  - Winterisation rows are heuristic record-key scans (`water-plan.ts:366-434`) instead of `get_winterisation_status`, which already publishes per field `winterised`, `overdue`, `daysUntil`, `burstActive`, `burstUntilDay` and the enabling tool (`infrastructure.ts:566-620`). - still open
+  - The deadline warns only after it is missed (`observe-alerts.ts:1191-1210`); there is no 14/7/2-day countdown. - still open
+  - The burst banner shows a record id and an estimate; `burstUntilDay` is published by `get_water_status` (`water.ts:260-262`) but not read by the banner. - still open
+  - `winterise_irrigation` with no field id silently picks one (`water-operations.ts:58-82`); the confirm never names the chosen field. - still open
+  - No history of last season's events. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

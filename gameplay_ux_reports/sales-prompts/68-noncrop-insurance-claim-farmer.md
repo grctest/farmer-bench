@@ -142,3 +142,20 @@ Legend: yes = the mode supports it today; partial = a raw readout or one leg exi
 - Event magnitude pricing comes from the event system.
 - Policy encoding/decoding and premium rates are engine rules.
 - Night posting of the indemnity is a finance-system behavior.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: in-progress.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`.
+- **Delivered since the report:** market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - Coinsurance is invisible before the loss. The 80% requirement and penalty factor exist (`non-crop-insurance.ts:60,67-80`), but `policyDetail` exposes only coverage, premium, deductible, expiry and claim status (`finance-plan.ts:502-540`), and the wizard preview repeats those fields (`insurance-plan.ts:171-178`).
+  - There is no countdown. The engine has a 30-day notice window (`non-crop-insurance.ts:100-116`) and the night posts notices (`insurance-night.ts:23-45,60-120`), but the UI only warns when an arbitrary policy deadline field is within 14 days (`insurance-plan.ts:187-195`).
+  - The wizard is policy-first, not damage-first. It opens with a policy picker (`insurance-claim-wizard.tsx:113-147`) rather than the storm event, structure and deadline, so the player must already know which policy covers which building.
+  - The payout preview is not bounded in the UI. It displays an indemnity from a policy field or `estimate at adjuster review` (`insurance-plan.ts:208-221`) but never shows the event cap, the coinsurance reduction or the deductible arithmetic.
+  - No duplicate surface. The engine keys a settled claim (`non-crop-insurance.ts:378-402`) but the wizard does not mark an existing claim for the event or show it after a refusal.
+  - No adjuster, no documents step. The four-step vision (damage, documents, adjuster, payout) is a three-step policy/incident/review wizard (`insurance-claim-wizard.tsx:76-81`) with no appointment or evidence checklist.
+  - No claim history and no appeal. The denial reason and appeal path have nowhere to live; `appealDaysLeft` is read but unused (`finance-plan.ts:520-540`).
+  - No structure context. Nothing ties a policy to a bin or barn card; the `Policy` tab on a structure does not exist.
+  - The AI cockpit cannot show the claim: `claim_non_crop_loss` is `other` in the decision trace (`decision-trace.ts:85-97`).
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

@@ -125,3 +125,19 @@ Legend: yes = a dedicated, reachable surface; partial = only through a generic f
 - Hay-curing, moisture and spoilage math, and whether a baling hire produces real feed inventory, are engine-owned (`forage.ts`); the UX can only promise that whatever happens is shown honestly.
 - Detailed hay-quality grading and its effect on livestock performance need core forage work; this prompt asks for a readable report, not a new nutrition model.
 - Weather forecast precision is a simulation dependency; the UI must show uncertainty rather than pretend to certainty.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-10-people-and-contractors.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: crew readiness + worker cards, counterparty standing, contractor shelf/peak marker, consult reply card, delegation board.
+- **Still open** (this report's own Gaps):
+  - `contractor-booking-wizard.tsx:16-21`: the service list is hard-coded to combine, spraying, tillage and drilling - baling is not even a disabled option, so the guided path silently omits it. - still open
+  - `contractor-desk.tsx:246-259`: the baling row has no bookable action, and the shared hire form never prefills `service: baling`. - still open
+  - `registry-work-order-forage.ts:261-330`: the richest curing readout (moisture, quality, rain hits, target band, cure advice, cut window) exists but has no visual home; a player must know the tool and parse its result. - still open
+  - `equipment-desk.tsx:1488-1520`: bale lots show a quality percentage without a grade word, origin field, storage location or "what moved it" explanation. - still open
+  - `farm-summary.tsx:83-89`: weather is one line for today; the swath panel's rain-risk ribbon over the drying window is missing. - still open
+  - `contractor-plan.ts:48-69`: the estimate is pure acres x rate; it cannot show a moisture-risk line because the wizard never reads the swath. - still open
+  - `suggestions.ts:97-341`: nothing suggests "hay ready in 2 days, peak week filling" or "rain coming, bale now or re-cure". - still open
+  - `onboarding.ts:6-23` and `glossary.ts`: no hay, silage, bale or curing term is taught; the glossary's only forage mention is inside the TMR entry (`glossary.ts:200-205`). - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

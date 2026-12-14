@@ -136,3 +136,22 @@ Legend: yes = the mode exposes the task end to end; partial = something exists b
 - Whether an override is allowed at all, and what it requires, is an engine rule; the UI must not invent a vet stamp the engine does not check (`registry-livestock-followups.ts:679-750`).
 - Mineral SKU composition is catalog data (`feed.json:68-95`; `livestock-ration.ts:346-366`).
 - Projecting the copper block is an observer concern, already done (`observe-alerts.ts:4012-4137`); the remaining work is presentation and interaction, not a new model.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · open (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-07-inputs-water-and-sensors.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: amendment profile drawer/picker, diesel depot, variety chooser, irrigation receipts, nutrient advice, water service in the wizard.
+- **Still open** (this report's own Gaps):
+  - No mineral shelf: the Shop lists the two mineral SKUs as generic feed rows with `Order`, no species badge, no copper line and no `Feed` verb (`shop-dialog.tsx:522-537`). - still open
+  - No trough dialog and no safety block: the only pre-feed check is the separate generic `Assess copper risk` form (`action-catalog.ts:365-375`), which is not attached to a feed, shows no withdrawal consequence and is easy to skip. - still open
+  - No guided mineral-feed action: the catalog has feed, water and treat (`action-catalog.ts:256-283`) but no `minerals`, which exists only in the agent action enum (`registry-livestock.ts:3560-3591`). - still open
+  - No copper warning dialog, no override and no recovery card, so the prompt's peak moment and its ending have no surface at all. - still open
+  - The engine still settles the mismatch as a poisoning with a `COPPER_TOXICITY` outcome rather than a refusal (`registry-livestock-followups.ts:743-753`; `livestock-nutrition.ts:801-923`); a UI that refused would disagree with the ledger. - still open
+  - The sale banner and the herd tile show a withdrawal block with days but no end date (`animals-desk.tsx:317-370, 2261-2267`); the end day and year exist in the projection but are shown only on the Mineral safety card, and the parsed `untilYearIndex` is never rendered (`herd-plan.ts:1287, 1313`; `animals-desk.tsx:784-787`). - still open
+  - The generic withdrawal clock walker now re-reads the nested copper block, so the health tab can list `Mineral Copper Withdrawal Until Day` as if it were a remaining-days clock (`herd-plan.ts:404-455`; `animals-desk.tsx:1726, 1746-1750, 1880-1884`). - still open
+  - The herd-level copper alert hardcodes `mineral-mix` against the reserve (`observe-alerts.ts:3154-3156`) while the projection uses `lastProductId` (`observe-alerts.ts:4014`), so the Inbox and the card can disagree after a sheep-mineral dose. - still open
+  - The `Cattle mineral copper` row is always published from the cattle constant even when the last SKU was copper-free sheep mineral (`observe-alerts.ts:4113`; `animals-desk.tsx:721-726`). - still open
+  - `provisional: true` is published and declared but never parsed or labelled by the UI (`observe-alerts.ts:4120`; `protocol.ts:1860`; `herd-plan.ts:1224-1250`), and the displayed dose is reserve-derived (`inventoryKg`) rather than the quantity actually dosed (`observe-alerts.ts:4015, 4116`). - still open
+  - No species scope is shown in the Shop or in the manual mineral selector, and the AI trace cannot show the product or the species check. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

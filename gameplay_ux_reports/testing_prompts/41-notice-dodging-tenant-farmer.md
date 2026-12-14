@@ -133,3 +133,18 @@ Legend: yes = the surface supports the requirement today; partial = a piece exis
 - Landlord standing is reputation authority (`reputation.ts:173`); the UI shows the named record.
 - NAV and payable treatment are scoring authority (`view-model.ts:284-290`; `market-sale-paths.ts:38`); the UI never recomputes them.
 - If the engine does not publish the landlord's range, the dialog shows "Range unavailable" rather than a guess.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-16-testing-probes.md`.
+- **Delivered since the report:** proof receipt; envelope witness; call-id replay/conflict ledger; integrity "Try it" drawer with findings; provenance seal; honesty formatters. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - `land-desk.tsx:444-488` shows a lease badge `Notice 185d` (the notice length) but never the notice date or days remaining; `lease-plan.ts:34-35,161-177` has the deadline warning logic but only when the record already carries a day field.
+  - No crop-share settlement statement exists. `lease-plan.ts:143-152` prints a `Crop share` line scraped from record fields, not the engine gross, and `lease-engine.ts:512-536` is the actual settlement.
+  - The renegotiation wizard collects a term only (`lease-renewal-wizard.tsx:59-71,156-195`); it never shows the landlord's accepted range or the current rent for comparison, though the engine clamps rent (`lease-engine.ts:109-129`) and prices renewal terms (`lease-engine.ts:705-731`).
+  - The landlord is not a card on the lease. Standing is a generic counterparty field (`counterparty-panel.tsx:39,149`) and community reputation (`neighbours-desk.tsx:282,616-620`); the lease's own standing key (`landlordReputationKey`, `reputation.ts:173`; used at `lease-engine.ts:1626-1637`) is invisible.
+  - No NAV payable line: the HUD prints `Cash · Debt · NAV` as one string (`view-model.ts:284-290`) and the integrity desk only checks that assets - liabilities = NAV (`integrity-desk.tsx:278-310`). Crop-share reservation exists in engine state (`market-sale-paths.ts:38`) but is not itemized.
+  - A missed notice is invisible. `renewLeasesOnNoticeDay` rewrites `noticeDay` and `renewalDay` (`lease-engine.ts:1650-1670`) and applies a rent uplift (`lease-engine.ts:355-361`), yet the desk shows no before/after and no `renewed` chip.
+  - No warning tells the player their gross figure will not be used, and no underpayment record is shown.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

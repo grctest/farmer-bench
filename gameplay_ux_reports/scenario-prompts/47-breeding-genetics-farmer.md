@@ -134,3 +134,19 @@ Legend: yes = reachable and complete for the requirement; partial = reachable bu
 - EPD units, species breeding windows, semen and embryo costs are catalog and engine truth.
 - Gestation advancement and protocol resolution are Night rules; the UI shows pending and resolved states.
 - If the engine cannot express genetic gain inside 365 days, the recap says so plainly instead of extrapolating.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): unified sale-gate banner across livestock/milk/flower/grain; herd-work slice; workspace tabs; ~75 code sentences.
+- **Still open:**
+  - No Genetics screen: the herd page has six tabs (`animals-desk.tsx:517-550`) and Breeding is one of them (`:722-729`); there is no Herd, Mating plan, Protocols, Ledger or Cull tab.
+  - No EPD display: `get_genetics` returns selection goals and mating recommendations (`registry-livestock-depth.ts:915-995`) but no component renders EPD bars, units or a pedigree tree.
+  - No mating plan: index, inbreeding coefficient, ceiling comparison and reject reason never appear together; a high-index pairing over the ceiling cannot be visibly rejected.
+  - Protocols exist only as generic forms: `schedule_sync_protocol` and `transfer_embryo` (`advanced-reproduction.ts:21-90`) have no protocol card with days, injections, cost and AI date, and pending timed AI is not shown as a timeline.
+  - Pregnancy and calving are a text row (`herd-plan.ts:172-178`); the timeline is not a calendar and does not distinguish bred, checked and calved states.
+  - Culling shows a quote (`animals-desk.tsx:730-757`) but no genetics premium or discount and no outlet gate.
+  - The ledger is only reachable through a tool call with cursor/limit (`registry-livestock-depth.ts:971-982`); nothing shows a page cap or search, and genetics records are not even in the Animals desk record list (`animals-desk.tsx:45`).
+  - No genetic-gain trend survives several calvings; there is no honest note that a year may show only part of the response.
+  - `language.ts:3-46` has no breeding, inbreeding-ceiling or protocol codes, so rejections read mechanically.
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

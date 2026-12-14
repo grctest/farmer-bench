@@ -123,3 +123,19 @@ Primary flow: band rises -> predation card -> housing panel -> night shelter -> 
 - The nightly herd pass owns losses and injuries; the UI attributes and reports them.
 - The seeded seasonal bands come from the engine's calendar; the UI shows them as likelihoods.
 - Recovery-step meanings are engine codes; the UI can label them, but the sequence itself stays authoritative in the engine.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
+- **Delivered since the report:** regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - `predationRiskBand` and `predationProtectionPct` are projected per herd (`observe-views.ts:3658-3660`) but no astro module references predation at all; the work is invisible until a kill alert fires.
+  - `daysToPeak` is published (`:3661`), so the calendar warning the prompt wants is one render away, but nothing shows it.
+  - `predationRecoverySteps` are codes with no labels; the player cannot follow "re-read the risk band after each step" without a UI.
+  - Housing capacity is shown (`animals-desk.tsx:999-1034`), but shelter quality, occupancy by herd and hygiene band are not; `herd-plan.ts:218-226` shows only headroom.
+  - Introduction events have no card; a kill appears as one alert line inside a herd tab, with no multiplier, affected herds or night context.
+  - No morning loss list: the alerts carry the last three events (`predation.ts:1148`), but there is no per-morning attribution surface.
+  - The calendar strip exists (`season-journey.tsx:11-36`) but carries no band changes or next high-risk window.
+  - No year recap of losses against bands.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

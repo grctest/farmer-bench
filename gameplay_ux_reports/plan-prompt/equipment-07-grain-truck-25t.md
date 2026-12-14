@@ -130,3 +130,19 @@ Legend: yes = the mode exposes the task end to end; partial = something exists b
 - Elevator queues, grade and settlement are server-side (`protocol.ts:738-747`).
 - Distance-based fuel accounting and default bushel weights are core mechanics.
 - Used condition, lead time and starting-fleet values are catalog facts (`equipment.json:250-276`).
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-08-equipment-fleet.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: dealer browser/compare, machine identity page, calibration state, structure detail, loader bay, work-order receipt.
+- **Still open** (this report's own Gaps):
+  - The load dialog does not exist. The engine gates a load on truck payload, 80,000 lb GVW and the spring frost per-axle limit (`crop-haul.ts:383-457`), but the dashboard only offers a generic `haul_load` form; the player cannot see weight accumulate as bushels change. - still open
+  - The compliance chip is absent: `PAYLOAD_EXCEEDED`, `GVW_BREACH` and `SPRING_FROST_AXLE_LIMIT` come back as refusals with numbers (`crop-haul.ts:415-451`) instead of a live green/amber/red state with the exact reduction. - still open
+  - The CDL exemption is invisible: the engine knows the 150-mile radius and gates haul/transport activation (`task-assignments.ts:214-215,307-345`), but no screen shows distance or "hire a commercial hauler". - still open
+  - The truck is not a unit in the UI: payload, axle count and GVW live in the catalog and engine (`equipment.json:250-276`; `crop-haul.ts:351,412-421`), while `MachineView` carries only fuel, odometer and resale (`protocol.ts:1043-1050`). - still open
+  - The queue view is thin: the wizard prints `queueDays` and booked units (`haul-settle-wizard.tsx:121-126`) but not the freight, queue cost per hour or alternate buyers that the server already projects (`protocol.ts:738-747`). - still open
+  - The estimate ticket is not reconciled to the settled one: `haulEstimate` multiplies quantity by net quote minus handling (`haul-plan.ts:35-73`), while grade, moisture, dockage and freight arrive later with no before/after comparison. - still open
+  - Refuel is a raw tool form (`machinery-logistics.ts:831`), with no yard-tank level, per-litre price or delivery/bulk discount shown. - still open
+  - A loaded breakdown has no special recovery path: no repair/contractor/transfer choice, and no statement that grain stays on the truck. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

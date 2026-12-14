@@ -411,6 +411,7 @@ const EXPECTED_TOOL_NAMES = [
   'relist_machine_auction',
   'remove_perennial_block',
   'renew_non_crop_policy',
+  'reopen_negotiation',
   'reorder_work_order',
   'repair_burst_pipe',
   'repair_infrastructure_asset',
@@ -517,6 +518,7 @@ const EXPECTED_TOOL_NAMES = [
   'verify_task',
   'warn_worker',
   'winterise_irrigation',
+  'withdraw_negotiation',
 ];
 
 // @lat: [[unit-tools#Tool unit tests#tool registry inventory]]

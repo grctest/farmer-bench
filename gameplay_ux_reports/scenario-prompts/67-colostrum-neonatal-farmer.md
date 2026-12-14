@@ -134,3 +134,20 @@ Legend: yes = the requirement is fully available in that surface; partial = a na
 - The colostrum window length, reserve consumption, mortality inputs, mineral balancing, copper assessment and 100-head attribution cap, dystocia risk and withdrawal persistence are engine-owned; the UI displays their results.
 - Whether colostrum feeding posts a ledger entry and consumes a replacer lot (CN-D) is an engine gap; until it is closed the UI shows "no cash trace" rather than a made-up price.
 - Neonatal mortality tiers and weaning eligibility are engine rules; the season summary reads their outcomes.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): unified sale-gate banner across livestock/milk/flower/grain; herd-work slice; workspace tabs; ~75 code sentences.
+- **Still open:**
+  - No newborn tray. A birth shows only as a `newborn` flag on a herd chip (`entity-choices.ts:105`), never with hours left or a primary Feed button, so a calf can miss the two-day window silently.
+  - No colostrum card or feed sheet: reserve litres, calves waiting and reserve-after are not shown together before a feed.
+  - No minerals card and no flag history. Deficit flags appear as one nested row (`observe.ts:1317-1321`) without the Night timestamp the trust rule requires.
+  - No copper-risk card. The read-only assessment (`w3-read-tools.ts:541-600`) is not reachable from the Animals desk because its tool name matches none of the desk's tool patterns (`animals-desk.tsx:47-48`), and the 28-day withdrawal (`livestock-nutrition.ts:98`) is only shown after a poisoning.
+  - No calving-assist card: the three methods with their fees and dam/calf outcomes are one generic action form.
+  - No health board across herds; withdrawal clocks live inside each herd page.
+  - No season summary of births, fed, missed, dead, weaned and economics.
+  - The per-herd action row is capped at three actions (`animals-desk.tsx:802-805`) and the record page at sixteen (`:899`), so `give_colostrum` is buried among specialists.
+  - Alerts are generic; nothing shows "12 h left" or sorts by urgency.
+  - Glossary explains colostrum (`glossary.ts:157-163`) but not passive transfer, dystocia or copper toxicity.
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

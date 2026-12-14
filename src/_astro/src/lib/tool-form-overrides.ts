@@ -112,6 +112,95 @@ export const TOOL_FORM_OVERRIDES: Record<string, HumanFormOverride> = {
       'Yard repair needs an employed worker; dealer repair only needs cash.',
     ],
   },
+  manage_sprayer: {
+    schema: () => ({
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        action: {
+          type: 'string',
+          title: 'Sprayer action',
+          enum: [
+            'status',
+            'register',
+            'inventory',
+            'clean',
+            'rinsate',
+            'notify',
+            'residue_test',
+          ],
+          enumNames: [
+            'Read status',
+            'Register a sprayer',
+            'Record stored product',
+            'Clean the tank',
+            'Dispose rinsate',
+            'Notify an apiary',
+            'Residue test',
+          ],
+        },
+        machineId: {
+          type: 'string',
+          title: 'Sprayer',
+          description: 'The machine to register, clean, dispose for or read.',
+        },
+        productId: {
+          type: 'string',
+          title: 'Product',
+          description: 'Pesticide product for stored stock or a residue test.',
+        },
+        quantityL: { type: 'number', title: 'Quantity (L)' },
+        shelfLifeDays: { type: 'integer', title: 'Shelf life (days)' },
+        fieldId: {
+          type: 'string',
+          title: 'Field',
+          description: 'The field the apiary notice covers.',
+        },
+        apiaryId: { type: 'string', title: 'Apiary' },
+        lotId: {
+          type: 'string',
+          title: 'Lot',
+          description: 'The lot sampled by a residue test.',
+        },
+        legal: {
+          type: 'boolean',
+          title: 'Legal disposal',
+          description:
+            'On is the paid legal path. Turn it off only for a deliberate illegal dump: it carries a detection risk and a fine.',
+        },
+        dry_run: { type: 'boolean', title: 'Preview only' },
+      },
+    }),
+    hidden: (value) => {
+      const action =
+        typeof value['action'] === 'string' ? value['action'] : 'status';
+      const relevant: Record<string, readonly string[]> = {
+        status: ['machineId'],
+        register: ['machineId'],
+        inventory: ['productId', 'quantityL', 'shelfLifeDays'],
+        clean: ['machineId'],
+        rinsate: ['machineId', 'legal'],
+        notify: ['fieldId', 'apiaryId'],
+        residue_test: ['lotId'],
+      };
+      const keep = new Set<string>(['action', 'dry_run']);
+      for (const key of relevant[action] ?? []) keep.add(key);
+      return [
+        'machineId',
+        'productId',
+        'quantityL',
+        'shelfLifeDays',
+        'fieldId',
+        'apiaryId',
+        'lotId',
+        'legal',
+      ].filter((key) => !keep.has(key));
+    },
+    defaults: () => ({ action: 'status', legal: true }),
+    notes: () => [
+      'Residue, notice validity and stored-stock efficacy are engine values: read them on the Sprayer care card after each action.',
+    ],
+  },
 };
 
 export interface AdaptedToolForm {

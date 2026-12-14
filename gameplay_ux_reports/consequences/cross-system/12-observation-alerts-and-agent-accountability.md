@@ -139,3 +139,21 @@ Legend: yes = shipped and reachable; partial = a readout or one path exists but 
 - The tool registry and its availability predicates decide which enabling actions exist.
 - Observability levels and validity gates are engine configuration; the settings card describes them.
 - Settlement and NAV are engine postings; the alert shows the outcome but never recomputes it.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-01-consequence-chains.md`.
+- **Delivered since the report** (wave run, per the area plan): work-window strip with wrap-around, alert ranking/dedupe/critical floor, HUD deadline pin, herd care-due card.
+- **Still open:**
+  - The Journal drops every structured field except a message string: `summaryOf` (`format.ts:7-14`) returns `message`/`title`/`summary`/`label`/`kind`/`id`, so severity, enabling tool, deadline and affected ids are lost before rendering (`journal-panel.tsx:346-362`).
+  - No alert-to-entity jump: the Inbox guesses links from text (`office-links` at `journal-panel.tsx:313-329`) instead of using `data` ids that `AlertObservation` already carries (`observe.ts:1706-1707`).
+  - No enabling action on an alert row: `suggestions.ts:291-308` validates the tool but the suggestion carries no `actionId`, so `SuggestionsPanel` has no Open button for it.
+  - No critical floor or truncation footer at `journal-panel.tsx:352`; a critical alert can be eleventh and vanish silently.
+  - No dedupe: the same event repeated across a phase renders as separate rows keyed by `${summaryOf(alert)}-${index}` (`journal-panel.tsx:355`).
+  - The deadline tab discards `enablingTool`, `severity` and `affectedIds` and prints only kind, days and amount (`journal-panel.tsx:370-382`).
+  - No observability card in the farm journal; the existing setting is provider-facing (`AIScreen.tsx:617`), not a farm-journal detail level.
+  - No year-boundary card; carried deadlines are mixed into the same flat list.
+  - Desk-local alert lists are inconsistent: `animals-desk.tsx:460-480` prints alert lines, `storage-desk.tsx:367-373` prints `code: message` and drops `enablingTool` (`protocol.ts:860-865`), `crop-desk.tsx:1148-1177` prints loss lines, while `manure-desk.tsx:420-426` and `integrity-desk.tsx:219-230` at least join deadlines and alerts.
+  - No "warned and settled" record: the consequence exists, but the UI never pairs the warning with its settlement.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

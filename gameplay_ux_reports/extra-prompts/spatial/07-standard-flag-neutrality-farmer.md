@@ -139,3 +139,20 @@ Legend: yes = the mode can do this today; partial = a fragment exists but not th
 - The physics definitions behind zones and cells are engine-owned; the UI only displays the resolved configuration (`run-config.ts:90-129`).
 - The fingerprint function is engine-owned and is never recomputed by the UI.
 - Difficulty tiers and observability semantics come from the run-modes catalog (`run-config.ts:215-229`); the UI displays them, it does not define them.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-03-observability-operations-spatial.md`.
+- **Delivered since the report** (wave run, per the area plan): notices/domains/capacity/cash-flow/spatial projections, Farm Desk shell, Zone Board with quality, Work Orders desk with coverage receipt, Grid telemetry drawer, Day Clock/sleep dialog, Night desk, spatial evidence card.
+- **Still open:**
+  - `GameScreen.tsx:636` still prints "Standard scored run, exact round parity" as static copy while the HUD beside it now says `realism_v1 · standard`; the two labels disagree about what the run is.
+  - The HUD prints raw engine ids (`realism_v1`, `obs noisy`) with no plain-language label, tooltip or glossary entry; the spatial settings are absent from it entirely (`farm-summary.tsx:39-56`).
+  - Guided Farm's start form has no Rules card, no resolved-config read, no advanced flags and no comparability receipt (`GameScreen.tsx:639-699`).
+  - No season fingerprint reaches the player: `SessionView` (`protocol.ts:572-604`) and `FinanceView` (`protocol.ts:633-638`) omit it, so it exists only as `RunManifestView.stateHash` (`protocol.ts:158`) and in the replay views.
+  - `CompareScreen.tsx` compares NAV and cash by day and notes seed commitment, but has no fingerprint column, no ruleset column and no "equal NAV does not prove an equal run" caption (`CompareScreen.tsx:124-184`).
+  - The season recap has no Ruleset evidence section (`season-recap.tsx:100-152`), and the existing `EvidenceCard` is only rendered on `RunDetail.tsx:571`.
+  - `FarmBoard` has no zone or grid layer and no Standard note (`farm-board.tsx:124-151`).
+  - The glossary defines NAV (`glossary.ts:223-228`) but has no entry for ruleset, fingerprint, comparability or difficulty.
+  - `records.ts:20,26` skips `notices` and `runConfig`, so ruleset or gating notices cannot reach the journal; the observation does carry notices (`observability.ts:264`) but `TurnContext` has no notices field (`protocol.ts:1211-1239`).
+- **Verification:** 2026-12-13 wave audit (area plan wave status); spot-checked in source: the HUD now prints the resolved ruleset id or 'Ruleset not reported' with difficulty (`farm-summary.tsx:138-144`), but `GameScreen.tsx:709` still carries the static 'Standard scored run' copy; no season fingerprint was found in the session view.

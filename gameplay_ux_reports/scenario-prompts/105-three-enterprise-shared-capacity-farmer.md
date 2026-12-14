@@ -130,3 +130,19 @@ Primary flow: board -> read the strip -> see a lane waiting -> open the contenti
 - Labor hours, fatigue and qualification are engine rules (`labor-system.ts`); the UI displays the result.
 - Power draw, cooler capacity and shared-asset wear are engine authority; the UI shows the same state to all three lanes.
 - Per-enterprise settlement and NAV are engine and scoring authority; the UI reconciles receipts to the ledger.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): flower stand/lot detail; workspace tabs; ~75 code sentences.
+- **Still open:**
+  - No Capacity board or enterprise lanes. The office tabs cover Fields, Animals, Dairy, Perennials, Equipment, People, Money, Market and more (`office-dialog.tsx:53-189`), but nothing groups three enterprises against one pool.
+  - The shared pool is invisible. `get_action_capacity` already returns `windowHours`, `crewHours`, `milkingHoursReserved`, `dutyHoursReserved`, `overheadReserveHours`, `availableCrewHours`, machines and trucks (`scheduler.ts:262-290`), but it is not in `action-catalog.ts`, so Guided Farm never shows it.
+  - `activate_work_order` (`scheduler.ts:372-...`) and `get_enterprise_status` / `retire_enterprise` (`diversification.ts:424-470,644`) are specialist-only rows, not lane verbs.
+  - No contention dialog: the task queue exposes priority as a raw column (`crew-plan.ts:266-319`, render at `people-desk.tsx:947`), but not who lost, why, or when it can resume. `get_action_capacity` computes paused orders and predicted clear ticks (`scheduler.ts:247-261`) that nothing displays.
+  - Shared assets are separate cards in separate desks: the dairy cooler in `dairy-desk.tsx:79-83,232-290`, power in `equipment-desk.tsx:1438`, housing in `animals-desk.tsx:868-889`. No card shows one asset, its load, its wear and which enterprise used it.
+  - No settlement split. `desks.finance` is `unknown` (`protocol.ts:934`); the only typed enterprise budget is the flower budget (`protocol.ts:1105-1125`), so per-enterprise revenue, direct cost and shared cost cannot be compared.
+  - No shared-cost line marked "not split per enterprise"; the Finance desk shows totals, not allocations (`finance-desk.tsx:538-674`).
+  - No lane-wait or window warnings; `suggestions.ts` has a general fatigued-worker nudge (`:276-289`) but nothing about contention.
+  - `glossary.ts` defines "Crew day", "Fatigue" and "Engine hours" but not arbitration, preemption or shared capacity.
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

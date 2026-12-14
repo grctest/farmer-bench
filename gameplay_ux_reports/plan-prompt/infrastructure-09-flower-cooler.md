@@ -140,3 +140,21 @@ Legend: yes = the mode has a working surface today; partial = reachable but miss
 - Temperature and humidity setpoints are not a player input at all today: the structure has fixed values (`structures.ts:416-417`) and no tool writes them; that is an engine data-model decision.
 - Whether a cooled lot is a separate storage entity or a field on the lot is engine data-model (`storage.ts:1751-1855`).
 - Florist demand and market price curves belong to the sales and marketing features (`flower-enterprise.ts`, `diversification.ts:600-639`).
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-09-automation-infrastructure-energy.md`):
+  - power & backup card
+- **Still open** (this report's own Gaps):
+  - The cooler is invisible as a cooler: the structure row shows its id, capacity and condition but not temperature, humidity, energy, nights held or which lots are inside (`storage-desk.tsx:319-361`, `protocol.ts:819-836`). - still open
+  - Setpoints do not exist. The prompt's dials and drag-to-forecast interaction need an engine/tool way to change holding temperature and RH; today they are constants stamped at build (`structures.ts:416-417`) and are discarded if a caller supplies them (`storage.ts:1808-1810`). Until then the card can only display them. - still open
+  - No `Store in cooler` verb: `hold_flowers` hides inside `manage_storage` among its optional args (`storage.ts:2383`, `action-catalog.ts:1249-1265`), while the visible `Store grain` action is grain-only (`action-catalog.ts:502-508`, `storage.ts:2402-2407`). - still open
+  - No bunch shelves: rows are generic lots, and `flowerGrade`, `vaseLifeDaysRemaining`, `turgorPct` and `damagePct` are computed and projected but dropped from the protocol type (`observe-views-slices.ts:199-226`, `protocol.ts:838-858`). - still open
+  - No grade forecast: `advanceFlowerQuality` has the decay math (`flower-quality.ts:153-210`), but no projection of `A -> B in N nights` exists and no surface recomputes it on failure. - still open
+  - No Cooler-needed gate in the sale dialog: the `florist` action has no inputs and no precondition copy (`action-catalog.ts:886-893`); the engine refuses with `COOLING_REQUIRED` and `enablingTool: hold_flowers` only after submit (`market-channels.ts:765-780`). - still open
+  - Energy is invisible: the nightly operating posting (`infrastructure-assets.ts:650-706`) appears neither on the storage desk nor in the flower enterprise panel, which shows only revenue/cost/margin (`finance-desk.tsx:727-771`). - still open
+  - The prompt's `400 bunches` and `$14/day` are illustrative: the live spec is 2,400 bunches and roughly `$11/day` at default setpoints (`infrastructure-assets.ts:372-388`). The UI must show live values, never the prompt's. - still open
+  - No build card, no cooler empty state, no repair banner and no resale line exist in the frontend. - still open
+  - There is no thermostat automation for the cooler; the only automation is the generic `set_automation` rule engine, so the prompt's thermostat idea is not available. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

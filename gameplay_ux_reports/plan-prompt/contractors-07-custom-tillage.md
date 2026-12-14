@@ -128,3 +128,19 @@ Legend: yes = a dedicated, reachable surface; partial = only through a generic f
 - Residue decomposition, compaction, erosion and the real effect of tillage on yield are engine-owned; this prompt asks only that the player sees an honest seedbed report.
 - Conservation-plan rules beyond "no-till refuses" would need core policy design.
 - Owned-machine depreciation and repair are separate systems; the comparison card must use their published numbers rather than invent them.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-10-people-and-contractors.md`):
+  - consult reply card
+- **Still open** (this report's own Gaps):
+  - `contractor-booking-wizard.tsx:136-163`: field selection lists fields with crop and acres only - no tillage plan, residue, trafficability or frozen state - so the no-till stop happens after submit, not at selection. - still open
+  - `contractor-booking-wizard.tsx:106-134`: the review omits residue/seedbed change, weather risk, wet-ground warning and penalty; the estimate is acres x rate (`contractor-plan.ts:48-69`). - still open
+  - `contractor-desk.tsx:387-471`: the quote table lists every service in one long scroll; tillage has no drawer with its own price range, pool note or peak-week explanation. - still open
+  - `field-desk.tsx:160-229`: `agronomyHints` reads moisture and trafficability but not residue cover, tillage system or planting window. - still open
+  - `GameScreen.tsx:484-496`: after a till pass the journal cannot say what changed - residue, compaction risk or seedbed score. - still open
+  - `plan-tray.tsx`: a till contract and its follow-up planting are two unrelated entries; nothing marks "Plant next". - still open
+  - `suggestions.ts:97-341`: no suggestion pairs a dry field with an opening planting window or a filling spring crew week. - still open
+  - `glossary.ts:21-24`: `Seedbed` is defined, but residue cover, no-till and compaction are not. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

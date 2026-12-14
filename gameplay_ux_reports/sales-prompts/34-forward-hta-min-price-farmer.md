@@ -131,3 +131,19 @@ Legend: yes = the surface exists and is named; partial = the capability exists o
 - Premium basis points, minimum-price fees, shortfall penalties and moisture gates are calibrated finance values.
 - Futures/spot price paths and basis formation come from the market system.
 - Which variants a buyer offers is catalog truth.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: in-progress.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`.
+- **Delivered since the report:** market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - No forward offer board or compare surface exists in `src/_astro/src`; the four variants are indistinguishable in the UI because the form is generated from the tool schema.
+  - `TurnContext` has no contract book. `sales.contracts` is five aggregate fields (`protocol.ts:779-788`, `observation.ts:393-411`), so a contract card cannot show variant, delivered/remaining, pricing type or fee paid. - likely addressed - verify (matches delivered: contract book)
+  - `get_contract_terms` already computes spot, offer, fee bands and force-majeure claim status per contract (`quotes.ts:744-753`), but it is only reachable through the generic tool form.
+  - The moisture decision is invisible before the call. Lot moisture exists on `SaleableLotView` (`protocol.ts:659-661`), and the drying dock is computed (`observe-views.ts:895-933`), but no contract flow shows the gate or the dry-first cost.
+  - Shortfall is discovered after the window closes: the card has no remaining quantity and the buyback appears as an inbox line.
+  - Fee bands are shown once, unlabeled by variant, and never beside the signing confirm or the receipt.
+  - The settlement receipt is a preview-only object in the action dialog; the settled result lives in the inbox `details` blob (`InboxEntryViewView`, `protocol.ts:1179-1189`). - likely addressed - verify (matches delivered: settlement receipt)
+  - The AI cockpit does not summarize which variant was chosen or how it paid out.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

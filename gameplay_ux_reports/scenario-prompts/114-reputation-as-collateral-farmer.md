@@ -136,3 +136,20 @@ Legend: yes = surfaced and usable; partial = exists but incomplete, buried or re
 - Buyer-standing blocks, regulator compliance factors and default memory are engine rules (`buyer-standing.ts:104-190`).
 - Elevator terms, professional fees and NAV treatment are engine/catalog settlement.
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-15-scenario-personas-business.md`): desk KPI chrome; inbox receipt with state hash/NAV/entity refs.
+- **Still open:**
+  - The counterparty board lives in the Neighbours desk (`neighbours-desk.tsx:295`), not the Finance desk the prompt names; `office-dialog.tsx:191-215` has no counterparty tab under Money.
+  - `counterpartyPlan` only lifts contract and payment fields (`counterparty-plan.ts:318-323`, `424-436`); there are no source rows like "3 settled contracts, 0 late payments", no multiplier chip, and no "applied / not offered" label.
+  - `BuyerBoard` is called without a lot (`market-desk.tsx:700-703`), so the net-by-buyer comparison in `market-depth.tsx:284-321` never renders in the Market desk at all.
+  - The grain sale wizard shows no posted basis or price beside the player's terms, no dollars-per-bushel delta and no one-line cause.
+  - No vet or nutritionist fee quote exists, so the engine's service-fee multiplier is invisible; the same is true of elevator terms.
+  - `CounterpartyStandingView` carries only id, score, band and price multiplier (`observation.ts:242-247`); there is no source list, default count, suspension cause or applied-to-fee state.
+  - `reputation` is deliberately skipped when entity records are collected (`records.ts:17-30`), so the only reputation data reaching the UI is the bounded `desks.community` slice (`observation.ts:640-646`, `protocol.ts:937-941`).
+  - No default card or recovery plan exists, and no season-start banner returns a prior default to view.
+  - No suggestion, objective or tutorial step mentions standing (`suggestions.ts`, `tutorial.ts:70-107`).
+  - The season recap has no standing page, and the history desk has no standing filter.
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

@@ -126,3 +126,18 @@ Legend: yes = dedicated player-facing surface; partial = reachable through a gen
 - Weather generation decides the heat days; the UI attributes them.
 - A cooling-unit inventory shared across herds does not exist in state; only shelter kind and airflow hours are persisted (`src/farmbench/engine/state/herd-state.ts:148`), so multi-herd assignment needs engine work.
 - Where the engine has no published heat figure for a path, the UI shows an honest unavailable state instead of an estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
+- **Delivered since the report:** regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - **The heat read is computed twice and shown once.** The engine derives THI, thresholds and danger flags (`src/farmbench/engine/livestock-depth.ts:255-307`; `observe-views.ts:3548-3578`), and `get_herd_status` repeats the block, but the Guided Farm collapses it to one boolean on the board.
+  - **The weather band and the animal blur together.** `heatDanger` mixes the day's weather with a herd-level flag; the player cannot tell `Hot day` from `The herd is suffering`, which the prompt explicitly asks to separate.
+  - **Intake loss is invisible at the decision moment.** The factor slides from 0.95 at 32 °C to 0.7 at 38 °C, deepened by humidity, crowding, no water, and relieved by airflow and shelter (`livestock-ration.ts:916-981`, `1011-1048`); feeding shows none of it.
+  - **Relief is real but unreachable as a decision.** `shelterThermalRelief` gives barn `heat ×0.5`, shelter `×0.6`, windbreak and field shelter partial cold relief (`livestock-ration.ts:1173-1210`), and `airflowHours` recovers up to 0.12 of intake (`:970-973`). There is no drawer to compare them.
+  - **Fertility is a hidden loss.** A hot breeding window silently lowers conception (`livestock-breeding.ts:353-379`) with no line in the breeding tab, so the player cannot connect a failed pregnancy to the heat.
+  - **No reconciliation.** Offered feed, consumed feed and milk response are never shown together, so a heat loss looks like bad luck.
+  - **No year-end accounting.** Spend on bedding, water and shelter is never set beside heat days mitigated or not.
+- **Verification:** Wave audit 2026-12-13; spot-checked in source: the THI/heat engine block exists (`livestock-depth.ts`, `observe-views.ts`); no wave highlight names a heat card.

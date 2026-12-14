@@ -446,6 +446,28 @@ export interface AutomationNightExecution {
   readonly reason?: string;
 }
 
+/** One standing Night rule as the observation publishes it. */
+export interface AutomationRuleRow {
+  readonly ruleId: string;
+  readonly kind: string;
+  readonly enabled: boolean;
+  readonly fieldId?: string;
+  readonly herdId?: string;
+  readonly assetId?: string;
+  readonly triggerPct?: number;
+  readonly amount?: number;
+  readonly createdYearIndex?: number;
+  readonly createdDay?: number;
+}
+
+/** One schedulable rule kind with its plain-language summary and rules. */
+export interface RuleCatalogEntry {
+  readonly kind: string;
+  readonly summary: string;
+  readonly rules: readonly AutomationRuleRow[];
+  readonly enabledCount: number;
+}
+
 /** Installed automation as one bounded slice from the observation. */
 export interface AutomationStatusSlice {
   readonly assets: readonly AutomationAssetCard[];
@@ -458,6 +480,11 @@ export interface AutomationStatusSlice {
   readonly lastNightDay?: number;
   /** Per-rule outcomes of the last Night pass, bounded. */
   readonly lastNightExecutions?: readonly AutomationNightExecution[];
+  /** Standing rules, bounded; `ruleCount` is the truthful total. */
+  readonly rules?: readonly AutomationRuleRow[];
+  readonly ruleCount?: number;
+  /** Schedulable rule kinds the Night tick can execute. */
+  readonly ruleKinds?: readonly string[];
 }
 
 function fieldNumber(
@@ -578,6 +605,48 @@ export function automationStatusSlice(
         },
       ];
     });
+  const rules = (Array.isArray(record['rules']) ? record['rules'] : [])
+    .slice(0, 50)
+    .flatMap((entry): AutomationRuleRow[] => {
+      const rule = asRecord(entry);
+      const ruleId = rule['ruleId'];
+      const kind = rule['kind'];
+      if (typeof ruleId !== 'string' || ruleId.length === 0) return [];
+      if (typeof kind !== 'string' || kind.length === 0) return [];
+      const fieldId = rule['fieldId'];
+      const herdId = rule['herdId'];
+      const assetId = rule['assetId'];
+      const triggerPct = fieldNumber(rule, 'triggerPct');
+      const amount = fieldNumber(rule, 'amount');
+      const createdYearIndex = fieldNumber(rule, 'createdYearIndex');
+      const createdDay = fieldNumber(rule, 'createdDay');
+      return [
+        {
+          ruleId,
+          kind,
+          enabled: rule['enabled'] === true,
+          ...(typeof fieldId === 'string' && fieldId.length > 0
+            ? { fieldId }
+            : {}),
+          ...(typeof herdId === 'string' && herdId.length > 0
+            ? { herdId }
+            : {}),
+          ...(typeof assetId === 'string' && assetId.length > 0
+            ? { assetId }
+            : {}),
+          ...(triggerPct === undefined ? {} : { triggerPct }),
+          ...(amount === undefined ? {} : { amount }),
+          ...(createdYearIndex === undefined ? {} : { createdYearIndex }),
+          ...(createdDay === undefined ? {} : { createdDay }),
+        },
+      ];
+    });
+  const ruleCount = fieldNumber(record, 'ruleCount');
+  const ruleKinds = (
+    Array.isArray(record['ruleKinds']) ? record['ruleKinds'] : []
+  ).filter(
+    (kind): kind is string => typeof kind === 'string' && kind.length > 0,
+  );
   const loadWithinBackup = record['loadWithinBackup'];
   return {
     assets,
@@ -591,6 +660,49 @@ export function automationStatusSlice(
     ...(maxAssets === undefined ? {} : { maxAssets }),
     ...(lastNightDay === undefined ? {} : { lastNightDay }),
     ...(lastNightExecutions.length === 0 ? {} : { lastNightExecutions }),
+    ...(rules.length === 0 ? {} : { rules }),
+    ...(ruleCount === undefined ? {} : { ruleCount }),
+    ...(ruleKinds.length === 0 ? {} : { ruleKinds }),
+  };
+}
+
+/**
+ * Joins the engine's schedulable rule kinds with the standing rules bound to
+ * each, so the catalogue lists exactly the kinds the Night tick can execute -
+ * never a client-side list. A kind with no rule is still shown, unbound.
+ */
+export function ruleCatalogue(
+  slice: AutomationStatusSlice,
+): RuleCatalogEntry[] {
+  const rules = slice.rules ?? [];
+  return (slice.ruleKinds ?? []).map((kind) => {
+    const matching = rules.filter((rule) => rule.kind === kind);
+    return {
+      kind,
+      summary: ruleSummary(kind),
+      rules: matching,
+      enabledCount: matching.filter((rule) => rule.enabled).length,
+    };
+  });
+}
+
+/**
+ * Prefill for editing one standing rule: the id and kind it was stored under
+ * plus every target and bounded value the engine published, so `set_automation`
+ * replaces that rule instead of creating a second one. Keys the rule does not
+ * carry are omitted rather than sent as empty strings.
+ */
+export function ruleEditPrefill(
+  rule: AutomationRuleRow,
+): Record<string, unknown> {
+  return {
+    ruleId: rule.ruleId,
+    ruleType: rule.kind,
+    ...(rule.fieldId === undefined ? {} : { fieldId: rule.fieldId }),
+    ...(rule.herdId === undefined ? {} : { herdId: rule.herdId }),
+    ...(rule.assetId === undefined ? {} : { assetId: rule.assetId }),
+    ...(rule.triggerPct === undefined ? {} : { triggerPct: rule.triggerPct }),
+    ...(rule.amount === undefined ? {} : { amount: rule.amount }),
   };
 }
 

@@ -126,3 +126,18 @@ Legend: yes = dedicated player-facing surface; partial = reachable through a gen
 - Field locations and identity come from the engine (`weather.ts:791-840`).
 - Harvest moisture, grade and yield settlement remain engine authority (`src/farmbench/engine/harvest-moisture.ts`).
 - A per-field swath mask in the observation needs an engine projection; the UI must not recompute the geometry.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
+- **Delivered since the report:** regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - **The profile is authored but never spoken.** The catalog defines five siting profiles from sheltered low ground to exposed ridge (`src/farmbench/engine/weather.ts:712-770`), identity assigns one per field (`weather.ts:807-840`), and `fieldWeather` applies elevation and frost-pocket offsets to every field read (`weather.ts:848-904`). The only place a player could see the numbers is a raw JSON expander in the inbox after calling a tool.
+  - **The regional-to-field divergence is hidden.** `weatherOutlook` already carries `settled` versus `forecast` plus a band (`observe.ts:970-989`), and `FieldStandCard` draws the band, but it never names the regional reference or the offset that caused the gap, so the "why" is missing.
+  - **Hail has no card.** Damage percent, replant recommendation, multiplier and swath geometry all exist; none is shown together, and the multiplier is the whole answer to "why was that field hit harder".
+  - **Drydown has no shape.** The player sees a single moisture reason at harvest, not a trajectory toward equilibrium, so they cannot plan which field to cut first.
+  - **The planner is a formality.** One field at a time, no sortable moisture/frost table, no grade difference, no lock with a next-safe-window.
+  - **No recap lesson.** Nothing compares fields under the same regional weather after the season.
+  - **Empty and unavailable states are undefined.** The prompt's honest `profile is implicit` and `drydown unavailable` states have no home.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

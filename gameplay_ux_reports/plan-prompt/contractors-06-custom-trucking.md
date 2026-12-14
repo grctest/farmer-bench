@@ -127,3 +127,19 @@ Legend: yes = a dedicated, reachable surface; partial = only through a generic f
 - Full truck routing, distance-based freight, axle-weight physics and CDL/exemption enforcement are engine-owned (`scheduler/index.ts`, `crop-haul.ts`); this prompt requires their outcomes to be surfaced, not reimplemented.
 - Whether a trucking crew should ever unlock owned-truck dispatch is a core design choice; here the crew is only capacity and cost.
 - The catalog has no named trucking company identity; a named provider with a portrait would be content/catalog work.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-10-people-and-contractors.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: crew readiness + worker cards, counterparty standing, contractor shelf/peak marker, consult reply card, delegation board.
+- **Still open** (this report's own Gaps):
+  - `contractor-desk.tsx:246-259`: the trucking row cannot book, and the shared hire form never prefills `service: trucking`. - still open
+  - `haul-settle-wizard.tsx:79-129`: the wizard is titled "Haul & settle" and jumps straight to a lot; nothing separates the crew reservation from the delivery, so the double spend is unexplained. - still open
+  - `haul-settle-wizard.tsx:171-240`: no buyer choice, receiving window, distance, driver badge or axle estimate - the form cannot warn before the engine refuses. - still open
+  - `settlement-desk.tsx:306-320`: the delivery entry is buried in Settlement; a grain bin card offers no "Move grain" verb. - still open
+  - `logistics.ts:1241-1251`: freight posts, but no UI reconciles it with the trucking crew cost or the elevator settlement. - still open
+  - `protocol.ts:908`: the penalty field is dead data; the cancel dialog does not exist. - still open
+  - `suggestions.ts:97-341`: no suggestion ever says a bin is filling or a buyer window opens. - still open
+  - `glossary.ts`: no freight, crew, CDL, axle or receivable term is defined. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

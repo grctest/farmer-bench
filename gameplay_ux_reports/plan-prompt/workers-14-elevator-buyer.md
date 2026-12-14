@@ -138,3 +138,20 @@ Legend: yes = the surface does the job today; partial = some raw or adjacent sup
 - Handling fees, moisture shrink, grade discounts, dockage, hours, queue draws, slot allocation and negotiation profile math are engine rules. The UX presents them.
 - The buyer counterparty is a reputation key with no named person in the catalog; showing a buyer staff identity would require catalog work.
 - No home-life dimension exists for the buyer, and none should be designed.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-10-people-and-contractors.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: crew readiness + worker cards, counterparty standing, contractor shelf/peak marker, consult reply card, delegation board.
+- **Still open** (this report's own Gaps):
+  - `src/_elysia/app/src/sessions/observation.ts:348-365` maps the elevator slice but drops `operatingHoursPerDay` and `deliverySlots`, which the engine publishes (`observe.ts:2158-2159`); `ElevatorView` (`protocol.ts:738-760`) has no field for them. - still open
+  - `src/_astro/src/components/game/market-depth.tsx:337-376` shows the farm-wide queue and capacity, but not the player's booked slot, queue position, ETA range or unload window. - still open
+  - No slot calendar or booking dialog exists; `schedule_delivery` is only reachable as a specialist form in the tool list. - still open
+  - `src/_astro/src/game/sale-estimate.ts:13-43` collapses the quote to base price, one haircut and net; moisture shrink, dockage, grade discount, handling, freight and drying never appear as separate lines, and no "dry first" comparison is offered. - still open
+  - `src/_astro/src/components/game/grain-sale-wizard.tsx:71-87` labels the ticket an estimate, which is honest, but the rows are too few to teach why the net is lower than the gross. - still open
+  - `src/_astro/src/components/game/market-depth.tsx:397-457` itemizes a preview when the engine returns settlement details, yet it has no ticket id, paid stamp or replay guard, and `market-desk.tsx:809-821` reduces a record to quantity times price. - still open
+  - `src/_elysia/app/src/protocol.ts:711-731` types standing as id, score, band and multiplier only; the elevator row cannot explain what moved the band or what would improve it. - still open
+  - `src/_astro/src/components/game/market-depth.tsx:52-215` shows storage risk inside the quality detail, but a wet lot's rejection rule and drying gain are not visible on the row or in the wizard. - still open
+  - `src/_astro/src/components/game/market-desk.tsx:686-735` stacks many engine slices (positions, auctions, culls, disposal, co-op patronage) as generic fact lists, so real elevator tasks compete with noise. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

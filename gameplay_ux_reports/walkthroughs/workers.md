@@ -355,3 +355,18 @@ Status: in-progress
 | 10 | Crew panel shows fatigue, hours, PPE and pay for each worker | partial | `people-desk.tsx:232-289` shows a fatigue gauge, morale, certifications and wage; hours today and PPE are missing from `observation.ts:658-675` |
 | 11 | Flow works keyboard-only with reduced motion | partial | Dialogs trap focus and Escape closes (`action-dialog.tsx`; `use-focus-trap`), but no reduced-motion handling exists in the crew surfaces |
 Notes: Crew/cut verbs exist; the cut preview, pass card, payroll, cooler and PPE panels do not.
+
+## Progress (2026-12-13)
+
+- **Ledger:** no `LEDGER.json` entry for this path (walkthroughs are not in the ledger).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-10-people-and-contractors.md`): crew readiness + worker cards; counterparty standing; contractor shelf/peak marker; consult reply card; delegation board.
+- **Still open:**
+  - all 23 sub-reports remain open (23 in-progress); the walkthrough's own tables count 19 met, 184 partial and 11 unmet criteria.
+  - Engine has owner hours, span, direct reports and zero-cost labour; the UI has no owner card, day ring, payroll row or explanation.
+  - Engine delegation rules are well tested; the player-facing foreman layer (card, span, policy, review queue) is absent.
+  - Hire/assign works at a basic level; the qualification, fatigue and overtime budget surfaces are missing.
+  - The haul/settle chain and settlement desk are real; the gate checklist, load tracker and fuel/queue planning are missing.
+  - Milking is specialty-gated in the engine and withdrawal is partially visible; the parlor, tank, schedule and milk check are absent.
+  - Health verbs exist; the task list, diagnostics panel, quarantine pen and biosecurity checklist are missing.
+  - ...and 17 more per-report Notes lines in the walkthrough above.
+- **Verification:** spot-checked in source: `people-desk.tsx:1316` reads `readiness['crew']`; worker cards/crew readiness exist while the policy/review surfaces remain absent.

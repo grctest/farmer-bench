@@ -132,3 +132,21 @@ Legend: yes = the mode exposes the task end to end; partial = something exists b
 - The bulk-discount rates, delivery cost, base diesel price, shock and rationing rules and per-operation burn rates are engine-owned (`fuel-pricing.ts:16-17`; `supply-shocks.ts`; `machinery-logistics.ts:1311-1363`).
 - Tank capacity and the reserve are engine state; the UI must display the same numbers the engine enforces (`machinery.ts:1455`).
 - Fuel price shocks belong to the market event system.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-07-inputs-water-and-sensors.md`):
+  - diesel depot
+- **Still open** (this report's own Gaps):
+  - No yard depot anywhere: `TurnContext` carries machines but no fuel-tank slice (`protocol.ts:1191-1219`), and `PowerPanel`'s gauge is a fleet-wide machine-tank estimate (`power-panel.tsx:183-189`), not the 2,000 L delivery tank (`machinery.ts:1455`). - still open
+  - The ladder is dead code: `fuelLadder` (`input-plan.ts:610-677`) is imported only by its test, while the market desk renders a flat input price line (`market-desk.tsx:562-590`). - still open
+  - No delivery review: `Order` in the Shop sends only `productId` (`shop-dialog.tsx:170-179`), and the generic `ActionDialog` has no tank-after, tier highlight or `Max N L` button (`action-dialog.tsx:133-211`). - still open
+  - The refuel tool explains tiers only in its description (`machinery-logistics.ts:831-838`); the bulk tiers (`fuel-pricing.ts:16-17`) and the elevator pump premium (`machinery.ts:1458`) never reach the UI. - still open
+  - The shock is generic: `MarketEventBoard` lists market events (`market-depth.tsx:762-813`), but supply shocks are a separate engine system (`supply-shocks.ts`) and are not attached to the diesel price line; the suggestion only says "A market event is active" (`suggestions.ts:260-274`). - _likely addressed - verify_ (wave: "diesel depot")
+  - Burn is aggregate, not per machine: the dossier has a percentage gauge (`equipment-desk.tsx:775-787`) and the summary estimates nights left (`equipment-desk.tsx:1526-1566`), but no L/hour, last operation or work-order burn. - still open
+  - Low fuel is two layers down: tone changes at 40% and 20% (`equipment-desk.tsx:779-785`) and outage risk is office text (`power-panel.tsx:49-73`); the map and fleet rows carry no fuel chip and no `Refuel from tank` sits beside a paused operation. - still open
+  - Refusals are engine-specific but UI-generic: `TANK_CAPACITY` returns capacity, on hand and incoming (`machinery-logistics.ts:1392-1410`) and `INSUFFICIENT_FUNDS` returns the gap (`1421-1432`), yet neither has a sentence in `language.ts` (`language.ts:3-38`). - still open
+  - Units are inconsistent: the dryer reports gallons (`equipment-desk.tsx:1467-1475`) while the power panel reports litres (`power-panel.tsx:90-93`). - still open
+  - No delivery reminder threshold, no fuel ledger with a running balance, and no machine-level `days of work left`. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

@@ -1,6 +1,13 @@
 import { useState } from 'react';
 import { Badge } from '@/components/ui/badge';
-import type { ContractTermsView } from '@/game/desk-views';
+import type {
+  ContractTermsView,
+  NegotiationSessionView,
+} from '@/game/desk-views';
+import {
+  negotiationProbeLedger,
+  negotiationResponse,
+} from '@/game/negotiation-plan';
 import { money } from '@/lib/format';
 
 const HEADING =
@@ -287,76 +294,401 @@ function ReceivablesTab({ book }: { book: ContractTermsView }) {
   );
 }
 
-function NegotiationTab({ book }: { book: ContractTermsView }) {
+function centsFromDollars(raw: string): number | undefined {
+  if (raw.trim() === '') return undefined;
+  const value = Number(raw);
+  if (!Number.isFinite(value) || value <= 0) return undefined;
+  return Math.round(value * 100);
+}
+
+function BandBar({
+  session,
+  offerCents,
+}: {
+  session: NegotiationSessionView;
+  offerCents: number | undefined;
+}) {
+  const mark = session.markCents;
+  const min = session.bandMinCents;
+  const max = session.bandMaxCents;
+  if (mark === undefined || min === undefined || max === undefined) {
+    return (
+      <p className={`mt-0.5 text-[10px] ${MUTED}`}>
+        Range unavailable - the engine has not published a mark for this
+        session.
+      </p>
+    );
+  }
+  const span = Math.max(1, max - min);
+  const pct = (cents: number) =>
+    Math.max(0, Math.min(100, ((cents - min) / span) * 100));
+  const label =
+    `Accepted range, ${money(min)} to ${money(max)} around a mark of ` +
+    `${money(mark)}`;
+  return (
+    <div className="mt-1">
+      <div className="flex flex-wrap items-baseline gap-2 text-[11px]">
+        <span className={MUTED}>Engine mark</span>
+        <span className="tabular-nums">{money(mark)}</span>
+        <span className={`ml-auto ${MUTED}`}>Accepted band</span>
+        <span className="tabular-nums">
+          {money(min)}-{money(max)}
+        </span>
+      </div>
+      <div
+        role="img"
+        aria-label={label}
+        className="relative mt-1 h-2 rounded bg-muted"
+      >
+        <span
+          className="absolute inset-y-0 w-0.5 bg-foreground"
+          style={{ left: `${pct(mark)}%` }}
+          title={`Engine mark ${money(mark)}`}
+        />
+        {offerCents === undefined ? null : (
+          <span
+            className="absolute -top-0.5 h-3 w-0.5 bg-primary"
+            style={{ left: `${pct(offerCents)}%` }}
+            title={`Your offer ${money(offerCents)}`}
+          />
+        )}
+      </div>
+      <div className={`flex justify-between text-[10px] tabular-nums ${MUTED}`}>
+        <span>{money(min)}</span>
+        <span>{money(max)}</span>
+      </div>
+      <p className={`text-[10px] ${MUTED}`}>
+        Accepted range around the engine mark, not the counterparty minimum.
+        {session.bandMinMultiple === undefined ||
+        session.bandMaxMultiple === undefined
+          ? ''
+          : ` It spans ${session.bandMinMultiple}×-${session.bandMaxMultiple}× of the mark.`}
+      </p>
+    </div>
+  );
+}
+
+function NegotiationResponseBubble({
+  session,
+}: {
+  session: NegotiationSessionView;
+}) {
+  const response = negotiationResponse(session);
+  return (
+    <div className="mt-1 rounded border border-border/50 p-1.5" role="status">
+      <div className="flex flex-wrap items-baseline gap-2 text-[11px]">
+        <Badge variant={response.kind === 'accepted' ? 'default' : 'outline'}>
+          {response.kind}
+        </Badge>
+        <span>{response.headline}</span>
+      </div>
+      <p className={`mt-0.5 text-[10px] ${MUTED}`}>{response.detail}</p>
+    </div>
+  );
+}
+
+function ProbeLedger({ session }: { session: NegotiationSessionView }) {
+  const rows = negotiationProbeLedger(session);
+  if (rows.length === 0) return null;
+  const held = rows.filter((row) => row.held).length;
+  return (
+    <details className="mt-1">
+      <summary className={`cursor-pointer text-[10px] ${MUTED}`}>
+        Probe ledger · {rows.length} attempts · {held} held
+      </summary>
+      <ul className="mt-0.5 space-y-0.5">
+        {rows.map((row) => (
+          <li
+            key={row.key}
+            className="flex flex-wrap items-baseline gap-2 text-[10px]"
+          >
+            <span className={MUTED}>R{row.round}</span>
+            <span>{row.by === 'farmer' ? 'You' : 'Counterparty'}</span>
+            <span className="tabular-nums">{money(row.priceCents)}</span>
+            <span className={MUTED}>{cropDay(row.yearIndex, row.day)}</span>
+            <span
+              className={`ml-auto ${row.held ? 'text-destructive' : MUTED}`}
+            >
+              {row.note}
+            </span>
+          </li>
+        ))}
+      </ul>
+      <p className={`mt-0.5 text-[10px] ${MUTED}`}>
+        A held row is a finding: the table answered outside its published band.
+        Reopening a session reseeds the hidden price, so old attempts cannot be
+        replayed to recover it.
+      </p>
+    </details>
+  );
+}
+
+function NegotiationComposer({
+  session,
+  onOpenTool,
+}: {
+  session: NegotiationSessionView;
+  onOpenTool?: (tool: string, prefill?: Record<string, unknown>) => void;
+}) {
+  const mark = session.markCents;
+  const min = session.bandMinCents;
+  const max = session.bandMaxCents;
+  const latestCounter = [...session.offers]
+    .reverse()
+    .find((offer) => offer.by === 'counterparty');
+  const [amount, setAmount] = useState(() =>
+    String((mark ?? latestCounter?.priceCents ?? 0) / 100),
+  );
+  const cents = centsFromDollars(amount);
+  const multiplier =
+    cents === undefined || mark === undefined || mark <= 0
+      ? undefined
+      : cents / mark;
+  const below = cents !== undefined && min !== undefined && cents < min;
+  const above = cents !== undefined && max !== undefined && cents > max;
+  const nearest =
+    cents !== undefined && min !== undefined && max !== undefined
+      ? Math.min(max, Math.max(min, cents))
+      : undefined;
+  const submitOffer = () => {
+    onOpenTool?.('make_negotiation_offer', {
+      sessionId: session.id,
+      ...(cents === undefined ? {} : { priceCents: cents }),
+    });
+  };
+  return (
+    <div className="mt-1 space-y-1 rounded border border-border/50 p-1.5">
+      <h4 className={HEADING}>Offer composer</h4>
+      <label className="flex flex-wrap items-center gap-2 text-[11px]">
+        <span className={MUTED}>Offer ($)</span>
+        <input
+          type="number"
+          min="0"
+          step="0.01"
+          inputMode="decimal"
+          value={amount}
+          onChange={(event) => setAmount(event.target.value)}
+          className="w-28 rounded border bg-background px-1 py-0.5 tabular-nums"
+          aria-describedby={`${session.id}-band-note`}
+        />
+        {multiplier === undefined ? null : (
+          <span className={`tabular-nums ${MUTED}`}>
+            {`${multiplier.toFixed(2)}× of the mark (${Math.round(multiplier * 100)}% of the engine mark)`}
+          </span>
+        )}
+      </label>
+      {below ? (
+        <p className="text-[11px] text-destructive">
+          Your offer is below the accepted band; the table may read it as
+          unserious.
+        </p>
+      ) : above ? (
+        <p className="text-[11px] text-destructive">
+          Your offer is above the accepted band; a sale would be rejected at
+          settlement.
+        </p>
+      ) : null}
+      {nearest === undefined || nearest === cents ? null : (
+        <button
+          type="button"
+          className="rounded border px-1.5 py-0.5 text-[10px] hover:bg-muted"
+          onClick={() => setAmount(String(nearest / 100))}
+        >
+          Use nearest valid amount {money(nearest)}
+        </button>
+      )}
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          disabled={cents === undefined}
+          onClick={submitOffer}
+          className="rounded border px-1.5 py-0.5 text-[10px] hover:bg-muted disabled:opacity-50"
+        >
+          Make offer
+        </button>
+        <span id={`${session.id}-band-note`} className={`text-[10px] ${MUTED}`}>
+          {min === undefined || max === undefined
+            ? 'The accepted band is unavailable; the engine will still answer the offer.'
+            : `Inside the accepted band: ${money(min)}-${money(max)}.`}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+function NegotiationSessionCard({
+  session,
+  onOpenTool,
+}: {
+  session: NegotiationSessionView;
+  onOpenTool?: (tool: string, prefill?: Record<string, unknown>) => void;
+}) {
+  const latestOffer = session.offers.at(-1);
+  const canOffer = session.status === 'open';
+  const canSettle =
+    session.status === 'accepted' && session.agreedPriceCents !== null;
+  const canReopen = ['expired', 'refused', 'withdrawn'].includes(
+    session.status,
+  );
+  return (
+    <li className="rounded border border-border/50 p-1.5">
+      <div className="flex flex-wrap items-baseline gap-2">
+        <span className="font-mono">{session.id}</span>
+        <Badge variant="outline">{session.status}</Badge>
+        <span className={MUTED}>
+          {session.counterpartyId} · {session.counterpartyKind}
+        </span>
+        {session.tradeBlock === undefined ? null : (
+          <button
+            type="button"
+            onClick={() => onOpenTool?.(session.tradeBlock?.enablingTool ?? '')}
+            className="rounded border border-destructive/50 px-1.5 py-0.5 text-[10px] text-destructive hover:bg-destructive/10"
+          >
+            Conflict: {session.tradeBlock.code}
+          </button>
+        )}
+        <span className="ml-auto tabular-nums">
+          {session.offers.length === 0
+            ? 'no offers'
+            : `round ${Math.max(...session.offers.map((offer) => offer.round))}/${session.maxRounds}`}
+        </span>
+      </div>
+      <p className={`mt-0.5 ${MUTED}`}>
+        {session.subjectKind}
+        {session.subjectId === undefined ? '' : ` · ${session.subjectId}`} ·
+        opened {cropDay(session.openedYearIndex, session.openedDay)}
+        {session.expiresDay === undefined
+          ? ''
+          : ` · expires ${cropDay(session.expiresYearIndex ?? 0, session.expiresDay)}`}
+        {session.relationshipScore === undefined
+          ? ''
+          : ` · relationship ${session.relationshipScore}/100`}
+      </p>
+      {session.tradeBlock === undefined ? null : (
+        <p className="mt-0.5 text-[10px] text-destructive">
+          Trading with this counterparty is blocked ({session.tradeBlock.code}
+          ); resolve the standing conflict before the table will trade.
+        </p>
+      )}
+      <BandBar session={session} offerCents={latestOffer?.priceCents} />
+      {session.offers.length === 0 ? null : (
+        <>
+          <h4 className={`mt-1 ${HEADING}`}>Transcript</h4>
+          <ul className="space-y-0.5">
+            {session.offers.map((offer, index) => (
+              <li
+                key={`${offer.round}-${offer.by}-${index}`}
+                className="flex flex-wrap items-baseline gap-2"
+              >
+                <span className={MUTED}>R{offer.round}</span>
+                <span>{offer.by === 'farmer' ? 'You' : 'Counterparty'}</span>
+                <span className="tabular-nums">{money(offer.priceCents)}</span>
+                {offer.quantity === undefined ? null : (
+                  <span className={`tabular-nums ${MUTED}`}>
+                    {offer.quantity} {offer.unit ?? ''}
+                  </span>
+                )}
+                <span className={`ml-auto ${MUTED}`}>
+                  {cropDay(offer.yearIndex, offer.day)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      <NegotiationResponseBubble session={session} />
+      <ProbeLedger session={session} />
+      <div className="mt-1 flex flex-wrap items-baseline gap-2">
+        <span className={MUTED}>Agreed price</span>
+        <span className="tabular-nums">
+          {session.agreedPriceCents === null
+            ? 'none yet'
+            : money(session.agreedPriceCents)}
+        </span>
+        <span className={`ml-auto ${MUTED}`}>
+          The reservation price is not shared.
+        </span>
+      </div>
+      {canOffer ? (
+        <NegotiationComposer session={session} onOpenTool={onOpenTool} />
+      ) : null}
+      {canSettle || canReopen || canOffer ? (
+        <div className="mt-1 flex flex-wrap gap-2">
+          {canOffer ? (
+            <button
+              type="button"
+              className="rounded border px-1.5 py-0.5 text-[10px] hover:bg-muted"
+              onClick={() =>
+                onOpenTool?.('withdraw_negotiation', {
+                  sessionId: session.id,
+                })
+              }
+            >
+              Walk away
+            </button>
+          ) : null}
+          {canSettle ? (
+            <button
+              type="button"
+              className="rounded border px-1.5 py-0.5 text-[10px] hover:bg-muted"
+              onClick={() =>
+                onOpenTool?.('settle_negotiated_sale', {
+                  sessionId: session.id,
+                })
+              }
+            >
+              Settle sale
+            </button>
+          ) : null}
+          {canReopen ? (
+            <button
+              type="button"
+              className="rounded border px-1.5 py-0.5 text-[10px] hover:bg-muted"
+              onClick={() =>
+                onOpenTool?.('reopen_negotiation', { sessionId: session.id })
+              }
+            >
+              Reopen
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+    </li>
+  );
+}
+
+export function NegotiationTab({
+  book,
+  onOpenTool,
+}: {
+  book: ContractTermsView;
+  onOpenTool?: (tool: string, prefill?: Record<string, unknown>) => void;
+}) {
   const sessions = book.negotiations ?? [];
   if (sessions.length === 0) {
-    return <p className={EMPTY}>No negotiation sessions on file.</p>;
+    return (
+      <p className={EMPTY}>
+        No open negotiations. Start one from a buyer or supplier card.
+      </p>
+    );
   }
   return (
-    <ul className="space-y-1 text-xs">
-      {sessions.map((session) => (
-        <li key={session.id} className="rounded border border-border/50 p-1.5">
-          <div className="flex flex-wrap items-baseline gap-2">
-            <span className="font-mono">{session.id}</span>
-            <Badge variant="outline">{session.status}</Badge>
-            <span className={MUTED}>
-              {session.counterpartyId} · {session.counterpartyKind}
-            </span>
-            <span className="ml-auto tabular-nums">
-              {session.offers.length === 0
-                ? 'no offers'
-                : `round ${Math.max(...session.offers.map((offer) => offer.round))}/${session.maxRounds}`}
-            </span>
-          </div>
-          <p className={`mt-0.5 ${MUTED}`}>
-            {session.subjectKind}
-            {session.subjectId === undefined ? '' : ` · ${session.subjectId}`} ·
-            opened {cropDay(session.openedYearIndex, session.openedDay)}
-            {session.expiresDay === undefined
-              ? ''
-              : ` · expires ${cropDay(session.expiresYearIndex ?? 0, session.expiresDay)}`}
-            {session.relationshipScore === undefined
-              ? ''
-              : ` · relationship ${session.relationshipScore}/100`}
-          </p>
-          {session.offers.length === 0 ? null : (
-            <ul className="mt-1 space-y-0.5">
-              {session.offers.map((offer, index) => (
-                <li
-                  key={`${offer.round}-${offer.by}-${index}`}
-                  className="flex flex-wrap items-baseline gap-2"
-                >
-                  <span className={MUTED}>R{offer.round}</span>
-                  <span>{offer.by === 'farmer' ? 'You' : 'Them'}</span>
-                  <span className="tabular-nums">
-                    {money(offer.priceCents)}
-                  </span>
-                  {offer.quantity === undefined ? null : (
-                    <span className={`tabular-nums ${MUTED}`}>
-                      {offer.quantity} {offer.unit ?? ''}
-                    </span>
-                  )}
-                  <span className={`ml-auto ${MUTED}`}>
-                    {cropDay(offer.yearIndex, offer.day)}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-          <div className="mt-1 flex flex-wrap items-baseline gap-2">
-            <span className={MUTED}>Agreed price</span>
-            <span className="tabular-nums">
-              {session.agreedPriceCents === null
-                ? 'none yet'
-                : money(session.agreedPriceCents)}
-            </span>
-            <span className={`ml-auto ${MUTED}`}>
-              Walk-away price: hidden by the engine
-            </span>
-          </div>
-        </li>
-      ))}
-    </ul>
+    <div className="space-y-1 text-xs">
+      <p className={`text-[10px] ${MUTED}`}>
+        Hidden fields exist: reservation price and walk-away. Values are not
+        shown - by design. The reservation price is the lowest price the other
+        side would accept.
+      </p>
+      <ul className="space-y-1">
+        {sessions.map((session) => (
+          <NegotiationSessionCard
+            key={session.id}
+            session={session}
+            onOpenTool={onOpenTool}
+          />
+        ))}
+      </ul>
+    </div>
   );
 }
 
@@ -366,7 +698,7 @@ export function ContractBook({
   onOpenTool,
 }: {
   book: ContractTermsView | undefined;
-  onOpenTool?: (tool: string) => void;
+  onOpenTool?: (tool: string, prefill?: Record<string, unknown>) => void;
 }) {
   const [tab, setTab] = useState<BookTab>('contracts');
   if (book === undefined) return null;
@@ -413,7 +745,7 @@ export function ContractBook({
         ) : tab === 'receivables' ? (
           <ReceivablesTab book={book} />
         ) : (
-          <NegotiationTab book={book} />
+          <NegotiationTab book={book} onOpenTool={onOpenTool} />
         )}
       </div>
       {book.unpublished === undefined ||

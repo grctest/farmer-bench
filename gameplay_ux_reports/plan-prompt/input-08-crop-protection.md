@@ -147,3 +147,23 @@ Legend: yes = the mode exposes the task end to end; partial = something exists b
 - Residue settlement and certification consequences are engine and scoring rules (`lot-quality.ts:172-178`; `sprayer-hygiene.ts:360-410`).
 - Which products exist and their label data are catalog data (`application-constraints.ts:696-770`).
 - Standard versus strict mode behaviour is an engine rule; the UI must state which mode is active and what it changes (`field-work.ts:374`).
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-07-inputs-water-and-sensors.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: amendment profile drawer/picker, diesel depot, variety chooser, irrigation receipts, nutrient advice, water service in the wizard.
+- **Still open** (this report's own Gaps):
+  - The guided spray form is a generic schema form: field, product (all products) and rate are the only inputs (`action-catalog.ts:106-114`; `action-dialog.tsx:71-83`). `strict`, `nozzleId`, `pressurePsi`, `boomHeightM`, `waterVolumeLPerAc`, `tankMixIds`, `bufferM`, `mapRef`, `stopRule`, `rateCardId` and `readBack` are unreachable outside Manual and the Expert JSON editor (`field-work.ts:374`). - still open
+  - The rate input has no maximum from the label; the engine's max-rate check fires after submission (`application-constraints.ts:122-142`), so a student learns the cap from a refusal. - still open
+  - There is no pass/caution/fail checklist. The engine computes each reason (`WIND_SPEED`, `RAINFAST`, `BUFFER`, `POLLINATOR`, `STAGE_CUTOFF`, `PLANT_BACK`, `MAX_RATE`, `ANNUAL_RATE`, `INVERSION`, `TEMPERATURE`, `RUP_UNCERTIFIED`) at `application-constraints.ts:110-176`, but the UI shows at most a static label row. - still open
+  - Refusals arrive as codes: `LABEL_VIOLATION` and the spray codes are not in the dashboard's plain-language map (`language.ts:3-30`). - still open
+  - The buffer is geometry the player never sees: bearing and distance are computed for drift (`work-order-label-checks.ts:145-190`) while the farm board is a treemap (`farm-board.tsx`). - still open
+  - The spray window is Manual-only (`weather-card.tsx:137-160`); Guided Farm has no wind-window chip even though `context.weather.today` carries wind. - still open
+  - No pollinator habitat or hive view exists; the triage note is a sentence with no place attached. - still open
+  - PHI is only a marker on a stored lot after harvest. Nothing counts down on the field, and the sale dialog does not state a certification consequence. - still open
+  - Standard versus strict mode is invisible, and the certification desk does not mention it (`certification-desk.tsx`). - still open
+  - The resistance meter is good, but the form does not show the group being used or the meter before/after; the engine refuses only the extreme case. - still open
+  - There is no application log surface with date, product, rate, wind, temperature, acres and operator that can be reviewed or exported. - still open
+  - The AI cockpit cannot show the product, rate, conditions checked or the model's reason. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

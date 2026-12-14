@@ -149,3 +149,19 @@ Legend: yes = fully served today; partial = some of it is visible or doable, but
 - Opportunity credits and refuge math are engine authority (`input-market.ts:324-390`); the UI shows their advisory status.
 - The perennial horizon is engine authority (`perennial-blocks.ts:1544-1572`); the UI displays it.
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-16-testing-probes.md`.
+- **Delivered since the report:** proof receipt; envelope witness; call-id replay/conflict ledger; integrity "Try it" drawer with findings; provenance seal; honesty formatters. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - No seam or decision registry is projected: `PROVISIONAL_REGISTER` (`catalog/provisional.ts:53`) is loaded into the catalog (`catalog/loader.ts:334`) but no desk shows a constant's owner, state or reason.
+  - The orchard discards published engine truth: `perennialBlockView` sends `yearsToBearing`, `horizonYears` and `bearsWithinHorizon` (`perennial-blocks.ts:1544-1572`), while `perennial-plan.ts:243-282` only understands the first and falls back to free-text status.
+  - The fish pond has tool definitions (`crop-animal-expansion.ts:473-700`) but no dedicated card, and its results never carry the price source or limitation from `fishProvisionalPrice` (`animal-enterprises.ts:80-106`).
+  - Refuge terms live in the input market observation (`input-market.ts:1195-1202`) and a read-side projection, but not in `TurnContext` desks; the field desk has no refuge section.
+  - "Not reported" is used where the prompt wants a deliberate "not decided": those are different claims, and only the second says a human still owes a decision.
+  - "Calibration" already means machine calibration stamps in the game (`machine-dossier.ts:730-760`), so a product-decision calibration drawer needs a distinct name.
+  - No substitution witness shows that the state did not change after a refused invented value.
+  - No doc-versus-code comparison exists, so a sentence promising a constant cannot be checked.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

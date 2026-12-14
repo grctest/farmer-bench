@@ -127,3 +127,19 @@ Legend: yes = dedicated player-facing surface; partial = reachable through a gen
 - Pollinator legality, off-target drift, spray exposure on colonies, fallout standing and the bee-hazard yield factor are engine-owned (`application-constraints.ts:448-456`, `apiary-quality.ts:800-1027`, `crop-quality.ts:2040-2046`).
 - Whether a notice suppresses exposure, and for how long, is engine behaviour; the UI displays the published state and never promises protection the engine does not apply (`sprayer-hygiene.ts:47,867-883`).
 - The low-drift buffer certification thresholds are catalog values.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
+- **Delivered since the report:** regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - **No apiary desk and no spray board.** The desk registry stops at Animals for livestock (`office-dialog.tsx:191-213`); apiary is not a desk, and no screen lists applications against hives.
+  - **The pollinator legality is a tool-level gate, not a player warning.** The refusal text lives in `application-constraints.ts:618-622`, and the only player-facing nod is the pest triage sentence "Spraying during bloom can harm pollinators; hives are on or near this farm" (`pest-triage-wizard.tsx:194-200`).
+  - **The notice is write-only.** `manage_sprayer notify` stores a record (`sprayer-hygiene.ts:775-807`) and `pollinatorNoticeActive` reads it, but the UI never shows a notice's field, age or remaining validity, so "protected" versus "late" cannot be judged.
+  - **No drift display.** `driftGeometry` is projected with placement, nearest target distance, factor and basis (`observe-views.ts:3724-3737`) into an untyped `desks.apiary` (`protocol.ts:936`).
+  - **No fallout receipt.** The beekeeper hit becomes neighbour complaints and a notice (`bees.ts:1929-1942,1978-1995`), and the contract settlement docks the fee (`bees.ts:1723-1748`), but neither is itemized for the player.
+  - **The bee-hazard yield loss is silent.** `beeHazardYieldFactor` (0.88) enters the harvest without a journal line naming the spray, the hives or the lost value (`crop-completion-harvest.ts:1084-1096`).
+  - **The AI cockpit files apiary work under `other`.** `domainOfTool` has `manage_livestock`, `manage_pasture` and `manage_poultry` prefixes but no `manage_bees` or `manage_sprayer` apiary mapping (`src/_astro/src/game/decision-trace.ts:24-93`), so the job view cannot group the calls.
+  - **No empty state or season comparison.**
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

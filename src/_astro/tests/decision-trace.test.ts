@@ -289,3 +289,37 @@ describe('DecisionTracePanel', () => {
     expect(text).toContain('1 call · 0 rejected');
   });
 });
+
+describe('pasture trace domains', () => {
+  test('groups every grazing verb under animals', () => {
+    for (const tool of [
+      'rotate_pasture',
+      'graze_paddock',
+      'check_rotation',
+      'establish_paddock',
+      'fence_check',
+      'heat_paddock_water',
+      'assign_pasture',
+      'manage_pasture',
+    ]) {
+      expect(domainOfTool(tool)).toBe('animals');
+    }
+  });
+
+  test('reads one rotation as a single animals story', () => {
+    const groups = buildDecisionTrace([
+      {
+        toolCalls: ['check_rotation', 'rotate_pasture', 'graze_paddock'],
+        day: 4,
+      },
+    ]);
+    expect(groups).toHaveLength(1);
+    expect(groups[0]?.domain).toBe('animals');
+    expect(groups[0]?.decisions).toBe(3);
+    expect(groups[0]?.tools.map((tool) => tool.name)).toEqual([
+      'check_rotation',
+      'graze_paddock',
+      'rotate_pasture',
+    ]);
+  });
+});

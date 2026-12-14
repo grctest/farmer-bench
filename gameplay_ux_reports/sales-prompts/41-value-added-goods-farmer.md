@@ -128,3 +128,19 @@ Legend: yes = the surface exists and is named; partial = the capability exists o
 - Cold-chain and storage-temperature modelling are engine rules; the UI shows the resulting shelf life.
 - Buyer demand curves and finished-good market depth come from the market engine.
 - Recipe unlocks, line upgrades and storage capital projects depend on the building/catalog system.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: in-progress.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`.
+- **Delivered since the report:** market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - The Processing desk is a record browser, not a processing surface: `processing-desk.tsx:139-167` filters records by regex and offers quick actions; it never shows line capacity, today's processed kg, recipe cards or a shelf.
+  - The engine already publishes everything a shelf needs - `shelfLifeDays`, `spoiled`, `processedKg`, `packagingState` (`value-added-processing.ts:486-520`) and per-lot `shelfLifeRemainingDays` from `get_value_added_status` (`src/farmbench/tools/registry/value-added-processing.ts:183-192`) - but `valueAddedObservation` reduces it to four counts (`observe-alerts.ts:2189-2203`), and the desk ignores even that slice.
+  - Spoilage is only an alert sentence. `advanceProcessingNight` writes down 60% of the lot (`SHELF_LIFE_SPOILAGE_SHARE`, `value-added-processing.ts:295`, `:1029-1140`) and `valueAddedAlerts` says "expires in N day(s)" (`observe-alerts.ts:2140-2180`), but no card greys out, no value-at-risk total exists and no cause note explains what happened.
+  - The batch wizard has no economic preview: `processingPlan` (`processing-plan.ts:112-189`) lists input, product, quantity and value, but not expected output, labour and energy cost, expected revenue or shelf life - all of which `processValueAddedBatch` computes (`value-added-processing.ts:847-857`).
+  - No raw-versus-processed comparison: the wizard never shows what the raw lot is worth if sold today beside the processed net.
+  - No line management: `build_processing_line` (`value-added-processing.ts:89`) and `get_value_added_status` (`:170`) are specialist tools with no line header, capacity meter or condition readout.
+  - The finished-good price register is invisible: `finishedGoodPriceCentsPerKg` (`value-added-processing.ts:207`) exists, and the `EXPIRED_PRODUCT` gate protects the sale, but the player sees the price only on the sale form.
+  - `suggestions.ts:97-341` never suggests a ready batch, an expiring lot or a free line; alerts only surface expiry indirectly.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

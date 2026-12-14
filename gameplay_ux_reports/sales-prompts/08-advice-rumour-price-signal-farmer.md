@@ -136,3 +136,20 @@ Legend: **yes** = the mode shows or can do it today; **partial** = reachable but
 - Whether the information-value tool has any sale effect; if it is advisory-only, the UI must present it as reading material.
 - Source availability and relationship state.
 - Ignore, cancel or drop-source verbs if the product wants them: they need engine tools that do not exist yet.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: in-progress.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`.
+- **Delivered since the report:** market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - No Information desk: the player sees one latest signal chip, not a set of sources with topics, cost and lag.
+  - No rumour surface even though the information network produces rumour briefings with origin and reliability (`info-network.ts:345-380`).
+  - Cost, expected wait and covered topics are not summarized before a paid read; they are buried in a long tool description (`info-advice.ts:272`).
+  - Provisional and delivered signals look the same: `decisionUsable` never reaches the projection.
+  - Freshness is only an expiry day; there is no "expires in 3 days" word or countdown, and no aging state.
+  - The Guided sale wizard offers no signal picker, so the bounded ±1% adjustment cannot be previewed before the sale form; `signalRef` is a free-text input in the generic form.
+  - The settlement preview does not echo the signal, so the player cannot see the net with and without it side by side.
+  - There is no history comparing the claim with the outcome, and no ignore verb; a source that is chronically wrong cannot be evaluated or dropped.
+  - Buyer and neighbour standing exist as data, but no source card ties standing to reliability.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

@@ -218,7 +218,7 @@ Rules:
 - Max rounds per 365-day run = 16 × 365 = **5,840** (previous 6/6/6/5 design: 8,395). Expected use is far lower because of adaptive phases (03 §2.1–2.2): a quiet day is 2–3 rounds.
 - Adaptive phases: `end_phase` accepts `wake` (`auto`/`afternoon`/`evening`/`next_morning`), `wake_in_days` (1–30, engine simulates skipped days without the agent), `interrupt` (`critical`/`none`) and `reflect`. A deterministic quiet-pass skips Afternoon when nothing is running or due; published public-state wake triggers end single-phase sleeps early, and only critical events end a multi-day sleep unless `interrupt="none"` (03 §2.1). Reflection is skipped on quiet days (03 §2.2).
 - Quiet-day floor = Morning `end_phase` + Evening `end_phase` (+ no reflection) = 2 rounds; with reflection 3.
-- Per-round call cap: 12 calls, each with up to 25 `items[]` (provisional; freeze after pilot). Same-domain operations are batched in one call (03 §1.1, §4.0).
+- No per-round call cap: a round may carry any number of calls, each batching similar items. Calls apply independently in order, and the farm's physical budget limits real work (03 §1.1, §4.0).
 - Physical tasks reserve crew/machine/truck/field hours; over-budget tasks return `QUEUED` with an estimated start tick.
 - Failed calls cost no game resources but consume a round; the third identical failing call in a phase returns `LIMIT_REACHED`.
 
@@ -740,7 +740,7 @@ Scenario-specific bands are in 21 §5.
 | P0-7 | Dairy/milk scope conflict | Full dairy subsystem and catalog data | 24 §11; 05 §3a; 07 §5; 13 §3a |
 | P0-8 | Insurance contradictions | Gross vs farmer-paid rates, subsidy, billing, APH, schema | 24 §9; 08 §4; 13 §3b; 03 §4 |
 | P0-9 | Catalog data errors | Corrected truck, oats, soil classes, flags, windows, nutrient table | 24 §1, §3, §8; 13 §2–§5; 04 §3, §6 |
-| P0-10 | Cost/tractability arithmetic | Round ceiling 16/day = 5,840/run (was 8,395); adaptive phases and context layering (03 §2, §6); pilot required before scope freeze | 24 §2.4; 01 §Pacing |
+| P0-10 | Cost/tractability arithmetic | Round ceiling 40/day = 14,600/run (was 16/day); adaptive phases and context layering (03 §2, §6); pilot required before scope freeze | 24 §2.4; 01 §Pacing |
 
 ### 14.2 P1 findings
 

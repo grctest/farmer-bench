@@ -125,3 +125,20 @@ Legend: `yes` = the surface exists and is usable; `partial` = some evidence or o
 - Price spike, supply shock, basis and buyer-standing data in the market simulation.
 - Settlement support for advanced instruments (HTA/options) where not yet modeled.
 - Owner-hours accounting and the scheduler's Night delivery (`info-subscriptions.ts`).
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-10-people-and-contractors.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: crew readiness + worker cards, counterparty standing, contractor shelf/peak marker, consult reply card, delegation board.
+- **Still open** (this report's own Gaps):
+  - The analyst is invisible as a character: the only trace is a monospace `sourceId` in a list, with no name, portrait, fee or lag (`info-desk.tsx:653-665`). - still open
+  - The request form gives no total-cost sentence; the $500 fee, the one-day lag and the 0.25 owner-hours are only discoverable after submitting (`info-network.ts:116-124`). - still open
+  - No report body: there is no "what could change this", basis note or "what this does not guarantee" text anywhere. - still open
+  - The price outlook is a bare number ± band with no comparison to today's settled elevator price. - still open
+  - Freshness is a date, not a chip with state; nothing disables an action on a stale read. - still open
+  - No path from a report to a pre-filled sale that keeps the `signalRef` (`sell_spot` supports it at `action-catalog.ts:467-473` but the wizard never passes it). - still open
+  - Buyer standing never says what it changes, only a multiplier (`market-depth.tsx:295-300`). - still open
+  - No advice-versus-outcome review, so the $500 fee can never be judged. - still open
+  - No "information only" honesty label, even though several advice topics cannot move a settlement in this build (`market-advice.ts:61-68` caps the sale adjustment at 100 bps). - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

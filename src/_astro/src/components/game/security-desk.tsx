@@ -100,10 +100,30 @@ function prefillFor(
   return key === undefined ? {} : { [key]: record.id };
 }
 
+type InfrastructureView = NonNullable<
+  NonNullable<DeskProps['context']['desks']>['infrastructure']
+>;
+
+function protectionLabel(
+  protectedFlag: boolean,
+  throughDay: number | undefined,
+  yearIndex: number | undefined,
+): string {
+  if (!protectedFlag) return 'not protected';
+  if (throughDay === undefined) return 'protected';
+  return yearIndex === undefined
+    ? `protected through day ${throughDay}`
+    : `protected through day ${throughDay} of year ${yearIndex + 1}`;
+}
+
 function IncidentsCard({
   incidents,
   floodProtected,
   today,
+  machines,
+  structures,
+  assets,
+  onOpenAction,
 }: {
   incidents: NonNullable<
     NonNullable<DeskProps['context']['desks']>['incidents']
@@ -112,7 +132,28 @@ function IncidentsCard({
     | NonNullable<DeskProps['context']['desks']>['floodProtected']
     | undefined;
   today: number;
+  machines: DeskProps['context']['machines'];
+  structures: InfrastructureView['structures'] | undefined;
+  assets: InfrastructureView['assets'] | undefined;
+  onOpenAction: DeskProps['onOpenAction'] | undefined;
 }) {
+  const floodOpen = incidents.some(
+    (incident) => incident.kind === 'flood' && incident.status !== 'contained',
+  );
+  const exposedMachines = machines.slice(0, 8);
+  const exposedStructures = (structures ?? [])
+    .filter(
+      (structure) => structure.coldStore === true || structure.floodProtected,
+    )
+    .slice(0, 8);
+  const exposedAssets = (assets ?? [])
+    .filter((asset) => asset.floodProtected === true)
+    .slice(0, 8);
+  const showYard =
+    floodOpen ||
+    exposedStructures.length > 0 ||
+    exposedAssets.length > 0 ||
+    (floodProtected?.machines ?? 0) > 0;
   return (
     <Card className="lg:col-span-2">
       <CardContent className="space-y-2">
@@ -123,50 +164,116 @@ function IncidentsCard({
             playbook response.
           </p>
         ) : (
-          <ul className="space-y-1 text-xs">
+          <ul className="space-y-1.5 text-xs">
             {incidents.map((incident) => {
               const daysLeft = incident.deadlineDay - today;
+              const options =
+                incident.remainingActionOptions ??
+                incident.remainingActions.map((action) => ({
+                  id: action,
+                  label: action,
+                  costCents: undefined,
+                }));
               return (
                 <li
                   key={incident.id}
-                  className="flex flex-wrap items-center gap-2 border-b pb-1 last:border-b-0"
+                  className="space-y-1 border-b pb-1.5 last:border-b-0"
                 >
-                  <span className="font-mono">{incident.id}</span>
-                  <Badge variant="outline">{incident.kind}</Badge>
-                  <Badge
-                    variant={
-                      incident.status === 'contained'
-                        ? 'secondary'
-                        : 'destructive'
-                    }
-                  >
-                    {incident.status}
-                  </Badge>
-                  <span className={MUTED}>
-                    deadline day {incident.deadlineDay}
-                    {daysLeft < 0
-                      ? ' · overdue'
-                      : ` · ${daysLeft} day${daysLeft === 1 ? '' : 's'} left`}
-                  </span>
-                  <span className="tabular-nums">
-                    {money(incident.lossPerDayCents)}/day at risk
-                  </span>
-                  {incident.responseScore === undefined ? null : (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-mono">{incident.id}</span>
+                    <Badge variant="outline">{incident.kind}</Badge>
+                    <Badge
+                      variant={
+                        incident.status === 'contained'
+                          ? 'secondary'
+                          : 'destructive'
+                      }
+                    >
+                      {incident.status}
+                    </Badge>
+                    {incident.severity === undefined ? null : (
+                      <Badge variant="outline">
+                        severity {incident.severity}
+                      </Badge>
+                    )}
+                    {incident.openedDay === undefined ? null : (
+                      <span className={MUTED}>
+                        opened day {incident.openedDay}
+                        {incident.openedYearIndex === undefined ||
+                        incident.openedYearIndex === 0
+                          ? ''
+                          : `, year ${incident.openedYearIndex + 1}`}
+                      </span>
+                    )}
+                    {incident.eventId === undefined ? null : (
+                      <span className={`font-mono ${MUTED}`}>
+                        from {incident.eventId}
+                      </span>
+                    )}
+                    <span className={`ml-auto tabular-nums ${MUTED}`}>
+                      deadline day {incident.deadlineDay}
+                      {daysLeft < 0
+                        ? ' · overdue'
+                        : ` · ${daysLeft} day${daysLeft === 1 ? '' : 's'} left`}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
                     <span className="tabular-nums">
-                      response {incident.responseScore}%
+                      {money(incident.lossPerDayCents)}/day at risk
                     </span>
-                  )}
-                  {incident.remainingActions.length === 0 ? null : (
-                    <span className="flex flex-wrap gap-1">
-                      {incident.remainingActions.map((action) => (
-                        <span
-                          key={action}
-                          className="rounded-full border px-1.5 py-0.5 text-[10px]"
+                    {incident.responseScore === undefined ? null : (
+                      <span className="tabular-nums">
+                        response {incident.responseScore}%
+                      </span>
+                    )}
+                    {incident.status === 'contained' ? (
+                      <span className={MUTED}>
+                        contained · no further loss posts
+                      </span>
+                    ) : (
+                      <span className="text-warning">
+                        {daysLeft < 0
+                          ? 'unmitigated loss posts each Night past the deadline'
+                          : 'unmitigated loss starts after the deadline'}
+                      </span>
+                    )}
+                    {incident.lateResponse === true ? (
+                      <Badge variant="destructive">
+                        escalated · responses priced late
+                      </Badge>
+                    ) : null}
+                  </div>
+                  {options.length === 0 || onOpenAction === undefined ? (
+                    <span className={`text-[10px] ${MUTED}`}>
+                      {options.length === 0
+                        ? 'Playbook complete.'
+                        : 'Response actions open from Guided Farm.'}
+                    </span>
+                  ) : (
+                    <div className="flex flex-wrap gap-1">
+                      {options.map((option) => (
+                        <Button
+                          key={option.id}
+                          size="xs"
+                          variant="outline"
+                          onClick={() =>
+                            onOpenAction(
+                              'respond-incident',
+                              {
+                                incidentId: incident.id,
+                                action: option.id,
+                              },
+                              incident.id,
+                            )
+                          }
                         >
-                          {action}
-                        </span>
+                          {option.label}
+                          {option.costCents === undefined
+                            ? ''
+                            : ` · ${money(option.costCents)}`}
+                        </Button>
                       ))}
-                    </span>
+                    </div>
                   )}
                 </li>
               );
@@ -176,11 +283,152 @@ function IncidentsCard({
         {floodProtected === undefined ? null : (
           <p className={`text-xs ${MUTED}`}>
             Flood-protected: {floodProtected.machines} machines ·{' '}
-            {floodProtected.structures} structures.
+            {floodProtected.structures} structures. Protection is consumed by
+            the first exposure night, so the window matters.
+          </p>
+        )}
+        {showYard ? (
+          <div className="space-y-1 rounded border p-2 text-xs">
+            <div className="flex flex-wrap items-center gap-2">
+              <h4 className={HEADING}>Yard assets in the flood path</h4>
+              {onOpenAction === undefined ? null : (
+                <Button
+                  size="xs"
+                  variant="outline"
+                  className="ml-auto"
+                  onClick={() => onOpenAction('protect-flood-assets')}
+                >
+                  Protect assets…
+                </Button>
+              )}
+            </div>
+            <ul className="space-y-0.5">
+              {exposedMachines.map((machine) => (
+                <li
+                  key={machine.machineId}
+                  className="flex flex-wrap items-center gap-2"
+                >
+                  <span className="font-mono">{machine.machineId}</span>
+                  <span className={MUTED}>{machine.name}</span>
+                  <span className={`tabular-nums ${MUTED}`}>
+                    condition {machine.condition}%
+                  </span>
+                  <Badge
+                    variant={
+                      machine.floodSafe === true ? 'secondary' : 'outline'
+                    }
+                  >
+                    {machine.floodSafe === true ? 'flood-safe' : 'exposed'}
+                  </Badge>
+                  <span className={`tabular-nums ${MUTED}`}>
+                    {protectionLabel(
+                      machine.floodSafe === true,
+                      machine.floodProtectedThroughDay,
+                      machine.floodProtectedYearIndex,
+                    )}
+                  </span>
+                  <span className="ml-auto tabular-nums">
+                    {money(machine.resaleValueCents)} resale
+                  </span>
+                  {machine.lastFloodDamageEventId === undefined ? null : (
+                    <Badge variant="destructive">
+                      last flood damage
+                      {machine.lastFloodDamageYearIndex === undefined
+                        ? ''
+                        : ` · year ${machine.lastFloodDamageYearIndex + 1}`}
+                    </Badge>
+                  )}
+                </li>
+              ))}
+              {exposedStructures.map((structure) => (
+                <li
+                  key={structure.id}
+                  className="flex flex-wrap items-center gap-2"
+                >
+                  <span className="font-mono">{structure.id}</span>
+                  <Badge
+                    variant={
+                      structure.coldStore === true ? 'secondary' : 'outline'
+                    }
+                  >
+                    {structure.coldStore === true ? 'cold store' : 'structure'}
+                  </Badge>
+                  <Badge
+                    variant={structure.floodProtected ? 'secondary' : 'outline'}
+                  >
+                    {structure.floodProtected ? 'protected' : 'unprotected'}
+                  </Badge>
+                  <span className={`tabular-nums ${MUTED}`}>
+                    {protectionLabel(
+                      structure.floodProtected,
+                      structure.floodProtectedThroughDay,
+                      structure.floodProtectedYearIndex,
+                    )}
+                  </span>
+                  <span className="ml-auto tabular-nums">
+                    {money(structure.resaleValueCents)} building
+                  </span>
+                  {structure.cause === 'flood' ? (
+                    <Badge variant="destructive">
+                      storm damage {structure.stormDamagePct}%
+                    </Badge>
+                  ) : null}
+                </li>
+              ))}
+              {exposedAssets.map((asset) => (
+                <li
+                  key={asset.id}
+                  className="flex flex-wrap items-center gap-2"
+                >
+                  <span className="font-mono">{asset.id}</span>
+                  <span className={MUTED}>{asset.kind}</span>
+                  <Badge variant="secondary">protected</Badge>
+                  <span className={`tabular-nums ${MUTED}`}>
+                    {protectionLabel(
+                      asset.floodProtected === true,
+                      asset.floodProtectedThroughDay,
+                      asset.floodProtectedYearIndex,
+                    )}
+                  </span>
+                </li>
+              ))}
+            </ul>
+            <NotPublishedLine
+              field="Water level and return period"
+              reason="the incident record carries severity and the event id, not a water level or return period."
+            />
+            <NotPublishedLine
+              field="Night preview and per-asset receipt"
+              reason="flood exposure settles condition at Night; no preview or per-asset damage and NAV receipt is projected."
+            />
+            <NotPublishedLine
+              field="Cold-store produce value"
+              reason="structures publish resale value only; produce held in a cold store is not itemised per structure."
+            />
+          </div>
+        ) : (
+          <p className={`text-xs ${MUTED}`}>
+            No flood incident open. Low-yard machines and cold stores are the
+            assets to watch when a flood event is forecast.
           </p>
         )}
       </CardContent>
     </Card>
+  );
+}
+
+function NotPublishedLine({
+  field,
+  reason,
+}: {
+  field: string;
+  reason: string;
+}) {
+  return (
+    <p className={`text-[11px] ${MUTED}`}>
+      <span className="font-medium uppercase tracking-wide">Not published</span>{' '}
+      · {field} - {reason}
+    </p>
   );
 }
 
@@ -580,6 +828,10 @@ export function SecurityDesk({
           incidents={context.desks?.incidents ?? []}
           floodProtected={context.desks?.floodProtected}
           today={context.session.day}
+          machines={context.machines}
+          structures={context.desks?.infrastructure?.structures}
+          assets={context.desks?.infrastructure?.assets}
+          onOpenAction={open}
         />
 
         <GateAccessCard infrastructure={infrastructure} />

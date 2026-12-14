@@ -187,6 +187,7 @@ describe('consolidated parlour-crew view', () => {
         milkingsToday: 1,
         tankTempC: 5,
         scc: 320,
+        mastitis: 2,
         lactationDay: 150,
       }),
     ]);
@@ -204,7 +205,44 @@ describe('consolidated parlour-crew view', () => {
     expect(row?.['milkingsMissed']).toBe(1);
     expect(row?.['tankTempC']).toBe(5);
     expect(row?.['scc']).toBe(320);
+    expect(row?.['mastitisCases']).toBe(2);
     expect(row?.['withdrawalTicks']).toBe(0);
     expect(typeof row?.['enablingTool']).toBe('string');
+  });
+
+  test('herd observation carries milk components and the dated milk hold', () => {
+    const state = stateWith([
+      herd({
+        id: 'H-MILK',
+        speciesId: 'dairy_cow',
+        milkFatPct: 4.1,
+        milkProteinPct: 3.3,
+        componentTestYearIndex: 0,
+        componentTestDay: 20,
+        milkHoldUntilTick: 8,
+      }),
+    ]);
+    const observation = buildObservation(state, { seed: SEED });
+    const herds = (
+      observation as unknown as {
+        herds?: readonly Record<string, unknown>[];
+      }
+    ).herds;
+    const row = herds?.find((entry) => entry['id'] === 'H-MILK');
+    expect(row?.['milk']).toEqual({
+      fatPct: 4.1,
+      proteinPct: 3.3,
+      testedYearIndex: 0,
+      testedDay: 20,
+    });
+    expect(row?.['milkHold']).toEqual({
+      active: true,
+      untilTick: 8,
+      remainingTicks: 8,
+      daysRemaining: 2,
+    });
+    const detail = row?.['detail'] as Record<string, unknown> | undefined;
+    expect(detail?.['milk']).toEqual(row?.['milk']);
+    expect(detail?.['milkHold']).toEqual(row?.['milkHold']);
   });
 });

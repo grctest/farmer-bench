@@ -127,3 +127,21 @@ Legend: yes = a dedicated player-facing surface; partial = reachable through a g
 - Stall count and throughput limits must come from the engine; the UI must not promise capacity the simulation does not enforce.
 - Vacuum/liner calibration exists only if the engine consumes it; otherwise the settings panel shows read-only status.
 - Repair quotes, downtime, auction fees and depreciation are engine economics.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-08-equipment-fleet.md`):
+  - dealer browser/compare
+  - calibration state
+- **Still open** (this report's own Gaps):
+  - **No session surface.** There is no Start, no stall tiles, no live progress and no summary. The milking economy settles in the Night tick (`livestock-tick.ts:1008-1074`) and `collect` is a one-shot product pull, so the player never sees the ritual the prompt describes. - still open
+  - **Per-cow state is hidden.** Milk, SCC, components, mastitis history and hold per cow are not in `TurnContext.herds`; the Dairy desk reads herd-level rows only (`dairy-plan.ts:156-203`). - still open
+  - **SCC and mastitis are behind a tool call.** `get_dairy_status` returns them (`animal-care.ts:2294-2330`), but the desk never shows them as a health strip or cow drawer. - still open
+  - **No cadence decision.** `milkingsPerDay` is engine state (`dairy-operations.ts:156-163`) with no control, so the 2x/3x trade-off cannot be taught or chosen. - still open
+  - **No tank headroom.** The 2,000 L gate (`dairy-operations.ts:530-587`) and the full-tank block are invisible until the engine refuses; the desk shows only temperature. - still open
+  - **No discarded-milk cost.** Dump share is a percentage (`dairy-desk.tsx:164-167`); litres and money lost are never shown. - still open
+  - **No parlor-specific page.** Vacuum, liner hours and calibration live in a tool result and the generic calibration table (`equipment-desk.tsx:979-1039`). - _likely addressed - verify_ (wave: "calibration state")
+  - **No session log.** Records are generic; there is no milking log, treatment log or discarded-milk log. - still open
+  - **AI review is thin.** The transcript shows that `collect` or `manage_dairy` ran, not per-cow results or holds. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

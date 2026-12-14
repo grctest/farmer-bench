@@ -140,3 +140,18 @@ Legend: yes = the requirement is directly supported; partial = the data or a fra
 - Negotiation bands, seeded reservation, round limits and expiry are engine state that must never be exposed to the player (`negotiation.ts`).
 - Reputation multipliers on price and terms are engine formulas; the UI shows their effect, not their internals.
 - Any value the engine does not publish (for example the buyer's reservation) stays honestly unavailable - shown as "private" - instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-15-scenario-personas-business.md`): desk KPI chrome; inbox receipt with state hash/NAV/entity refs.
+- **Still open:**
+  - No co-op card in `src/_astro/src/components/game/`: facts are split between the Finance "Co-op capital" panel (`finance-desk.tsx:676`), the Market patronage `EngineSlice` (`market-desk.tsx:732`) and the Neighbours community slice (`neighbours-desk.tsx:281`). `join_coop`, `coop_capital_call`, `pay_coop_call`, `record_coop_failure` and `leave_coop` (`finance.ts:2007-2500`) have no curated verbs.
+  - No contract book with delivery slot, unit requirement, fees and penalty terms as first-class columns; `market-desk.tsx:737-779` prints whatever scalar fields a record happens to carry.
+  - No hedge ticket: `open-option` and `open-futures` open the generic `ActionDialog`; the option chain (strikes, premiums, intrinsic and time value) is never shown, and no worst-case line or liquidation rule appears before confirm.
+  - Margin call is a single banner (`market-depth.tsx:657-670`) with no amount, cure days or consequence of inaction.
+  - No negotiation room: rounds, expiry and market band are engine state (`negotiation.ts:280-500`) but the UI offers only a settle action.
+  - No collections tray: default notices, haircuts and appeal paths are raw record fields plus the `appeal-default` action.
+  - Reputation is a static multiplier in `BuyerBoard`; no line shows how standing changed the next quote.
+  - No dual-NAV reconciliation for co-op equity or hedge P&L; `navBreakdown` produces one set of buckets.
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

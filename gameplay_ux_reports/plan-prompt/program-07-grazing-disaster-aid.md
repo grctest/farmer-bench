@@ -131,3 +131,21 @@ Legend: yes = the mode has a working, feature-specific path; partial = reachable
 - Forage event generation, loss evaluation, rates, pools, acreage caps, posting and recovery-stacking rules are engine-owned.
 - Insurance overlap is settled by the insurance system; the UI reports the combined outcome but does not decide it.
 - Pasture condition is derived from the environmental systems; the UI shows what they publish.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-11-finance-programs-land-and-competitors.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: certification/program matching, capacity ownership split, lien release card, typed readouts, position book, lender/tax cards.
+- **Still open** (this report's own Gaps):
+  - The two aid kinds are indistinguishable in the UI: both are the same `claim_disaster_aid` button in the specialist wall (`action-catalog.ts:1222-1243`), and the only status tool defaults to feed (`quotes.ts:922-926`). - still open
+  - There is no grazing notice. The 30-day window is not a deadline, and `get_disaster_aid_status` hides an event until the player has already filed pasture documents (`engine/disaster-aid.ts:271-284`). - still open
+  - Pasture evidence has no surface: pasture acres are summed from fields (`engine/disaster-aid.ts:117-125`), but no panel shows which pasture record supports the loss or what forage condition it reports. - still open
+  - The recovery overlap is computed but never shown: prior recovery already includes settled insurance (`engine/disaster-aid.ts:171-217`), and the cap is acres × the maximum of the two rates (`:29-32`), so a feed claim can silently consume a grazing claim's headroom. - still open
+  - `claim_disaster_aid` takes `kind`, `eventId`, `lossDay`, `acres` and `filedDocuments` as free text in a form with dozens of unrelated fallback keys; the estimate is not visible before filing. - still open
+  - The pool bar is absent; pool remaining only appears inside the tool result, and `programHints` shows the raw application string (`market-desk.tsx:727`, `observe-views.ts:1253-1263`). - still open
+  - Claims are string keys in `programsState.applications`, so `collectEntityRecords` never turns them into records (`records.ts:189-224`) and the Programs desk and claim history cannot list them. - still open
+  - `language.ts` lacks `ALREADY_FILED`, `FUNDS_EXHAUSTED`, `MISSING_DOCUMENT`, `DEADLINE_PASSED`, `NO_LOSS_RECORD` and `CLAIM_DENIED` entries, so refusals read as generic humanized codes (`language.ts:32-38`). - still open
+  - No hint, glossary entry or suggestion mentions grazing aid (`hints.ts:3-32`, `glossary.ts`, `suggestions.ts:97-341`); the engine opportunity (`profit-opportunities.ts:266-271`) is not surfaced. - still open
+  - The claim's receivable surfaces only as a `grant_payment` deadline with an amount and no enabling tool (`observe-alerts.ts:471-490`). - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

@@ -131,3 +131,20 @@ Legend: yes = dedicated player-facing surface; partial = reachable through a gen
 - Work-order gating and the set of operations a window can close are engine rules; the UI names them and never widens them.
 - Alerts and the night advance come from the engine's window state; the UI does not invent a forecast.
 - Any value the engine does not publish keeps an honest unavailable state with a reason.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
+- **Delivered since the report:** regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - **No Morning Window card.** The verdict lives in `WeatherCard`, which Guided Farm never mounts; `Hud` shows only high/low/rain (`src/_astro/src/components/game/farm-summary.tsx:83-89`).
+  - **The cause is stripped from the chips.** `WeatherCard` prints `spray: closed` with the code hidden in a `title` (`src/_astro/src/components/play/weather-card.tsx:136-154`); a player cannot tell smoke from lightning from trafficability.
+  - **Tomorrow is invisible.** The night pass computes and caches the next day (`src/farmbench/engine/work-windows.ts:141-171`) but the view exposes only `today`, so planning happens against a stale verdict.
+  - **`restartDelayHours` is dropped.** It is computed for lightning days (`work-windows.ts:105-118`) and read by labour status (`src/farmbench/engine/workforce.ts:1271-1285`) but is absent from the weather projection (`observe-views.ts:1829-1835`).
+  - **Blocked orders blame "weather".** The scheduler pause and the resume copy never name smoke, lightning or trafficability (`src/farmbench/engine/scheduler/index.ts:973-995`; `src/_astro/src/game/machine-dossier.ts:516-530`).
+  - **The window tool is uncurated.** `manage_work_windows` (enable/read) exists (`src/farmbench/tools/registry/work-windows.ts:22-70`) but has no action-catalog entry, so Guided Farm cannot opt in or read it.
+  - **The seam can be off silently.** With no cached seam every read is neutral (`work-windows.ts:120-135`), so a fresh run can show "open" because tracking is disabled, not because the air is clear.
+  - **No hours ledger.** Lost hours are never tallied against yield or safety.
+  - **No glossary.** "work window", "smoke index" and "lightning probability" are absent from `src/_astro/src/game/glossary.ts`.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

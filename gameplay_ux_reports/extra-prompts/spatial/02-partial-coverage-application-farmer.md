@@ -138,3 +138,19 @@ Primary flow: open the field → read the weak strip, creek buffer and pest badg
 - Weather values and the hail swath are engine-owned (`weather-field.ts`); the UI never invents a forecast.
 - Any value the engine does not publish keeps an honest unavailable state instead of an estimate.
 - Multi-zone deposit accounting at settlement needs engine support before the receipt can reconcile exactly.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-03-observability-operations-spatial.md`.
+- **Delivered since the report** (wave run, per the area plan): notices/domains/capacity/cash-flow/spatial projections, Farm Desk shell, Zone Board with quality, Work Orders desk with coverage receipt, Grid telemetry drawer, Day Clock/sleep dialog, Night desk, spatial evidence card.
+- **Still open:**
+  - There is no map painting surface. `FarmBoard` draws field rectangles (`farm-board.tsx:118-235`); no component accepts a cell brush, and nothing in `src/_astro/src/game` computes a worked fraction.
+  - Zone ids are unbrowsable. `ZONE_SCOPE_PROPERTIES` tells the player to get ids from `get_zone_detail` (`field-work.ts:244`), yet `entity-options.ts` has no zone source; the form falls back to a text input (`action-dialog.tsx:536-549`).
+  - Buffer results are not reconciled. `bufferM` is sent on the ticket, but the receipt does not report blocked acres, and only the manure wizard reads setback distances from field records.
+  - Drift is a gate, not a story: the refusal code is shown, but there is no forecast card, no actual-cells list and no estimate-to-actual transition.
+  - Pest movement is invisible. The engine tracks per-field pressure; the UI has no from-zone/to-zone movement card and no neighbour note.
+  - Coverage simplification is only a notice. Exceeding `WORK_ORDER_MASK_CELL_CAP` (100,000 cells) or `WORK_ORDER_MASK_RUN_CAP` (512 runs) emits a `WORK_ORDER_MASK_FALLBACK` notice (`work-orders.ts:881-913`; `scheduler/index.ts:1108-1122`), which lands in the alerts tab as a plain sentence (`observe-views.ts:4527-4578`) and never on the pass receipt. - likely addressed - verify (Work Orders desk with coverage receipt)
+  - The worked fraction is not the receipt denominator. The work-order observation exposes `acres`, `doneAcres` and `zoneProgress` (`observe.ts:1672-1700`), but no frontend component reads `doneAcres` or `zoneProgress`.
+  - No evidence card exists for coverage, deposits, buffers, spray, pests or weather.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); spot-checked in source: the Work Orders coverage receipt renders worked vs planned acres, map state and WORK_ORDER_MASK_FALLBACK notices with caps (`coverage-receipt.tsx:88-140`); mask simplification itself is still only a notice.

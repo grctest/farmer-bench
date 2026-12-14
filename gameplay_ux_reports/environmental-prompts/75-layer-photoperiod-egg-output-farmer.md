@@ -127,3 +127,18 @@ Legend: yes = fully supported for that mode; partial = some support with a named
 - The nightly poultry pass owns egg accrual, grade and shell quality (`poultry.ts:813-898`); the UI reports them.
 - Egg revenue and NAV settlement are engine authority; the UI shows the ticket.
 - A daily lighting cost and feed/health shell-quality drivers are engine calibration; the UI must not invent them in the meantime.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
+- **Delivered since the report:** regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - The Animals desk has no poultry identity at all: `HerdChoice` and `HerdSnapshot` carry no light hours, lay multiplier, molt state or shell quality, even though the observation publishes them (`observe-alerts.ts:3676-3698`).
+  - The light action is a generic form with `hours` and `batch_id` inputs (`action-catalog.ts:684-694`); there is no slider, no stimulatory marker, no expected-effect preview and no cost because the engine charges none.
+  - No egg production panel separates settled from estimated counts, and no grade split or shell-quality drivers are shown.
+  - The molt action shows no duration, no recovery countdown and no welfare checklist; `startForcedMolt` gates only on laying phase and cash (`poultry.ts:582-637`).
+  - No nightly egg-lot journal line: the lot appears only when the player runs the collect chore (`species-husbandry.ts:415-444`), and the day recap carries no lot lines (`feedback.ts:76-120`).
+  - No season curve comparing maintained light, short days and molt.
+  - Shell quality has no feed or health driver in the engine, so the copy "the shell quality your feed and health earned" cannot be shown honestly yet.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

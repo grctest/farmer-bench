@@ -135,3 +135,18 @@ Legend: yes = reachable and complete for the requirement; partial = reachable bu
 - Bloom windows, crop pollination needs and field seams are catalog/engine truth (`APIARY_BLOOM_CALENDAR`).
 - Colony reservation and contract validity are engine rules (`bees.ts`); the UI surfaces the reserved set and the reason when a contract is refused.
 - Release or cancellation is a public-tool capability; if the engine does not expose it, the contract card says so plainly instead of offering a button that cannot work.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): herd-work slice; workspace tabs; ~75 code sentences.
+- **Still open:**
+  - `src/_astro/src/components/game/office-dialog.tsx:53-189` has no Apiary or Pollination tab, and `DESKS` (`:191-215`) has no apiary entry; `DeskViews.apiary` (`protocol.ts:936`) is populated from `record['apiary']` (`observation.ts:628`) but read only as generic scalars (`neighbours-desk.tsx:285-290`).
+  - `neighbours-desk.tsx:677` says "Preview only; accept contracts through the action desk", but no action desk exists for apiary contracts: `action-catalog.ts` has no `manage_bees` verb, so the only path is the specialist tool form in `tool-index-dialog.tsx` plus `action-dialog.tsx`.
+  - `ApiaryPollinationContract` (`bees.ts`) already carries required hives, coverage shortfall, fulfilled colonies, settlement kind, deposit applied, fee posted, delivered flag, bloom overlap days, delivery basis and beekeeper fee share; none is shown to the player (`observe-views.ts:3842-3847`).
+  - There is no reserved-hive state in the UI. `isColonyReservedForPollination` is an engine helper (`bees.ts:780`), and colony records in `animals-desk.tsx:890-899` carry no reservation badge.
+  - `DeskViews.apiary` remains `unknown` (`protocol.ts:936`), so no typed offer, active-contract or standing-history view can be built without a wire change.
+  - No bloom strip per field, no field seam pin on `farm-board.tsx` (the BEE glyph at `:70-71` only appears for bee-species herds), and no settlement ticket for a pollination fee.
+  - `src/_astro/src/game/suggestions.ts:97-335` has no "bloom opens soon" nudge, and `buildObjectives` (`tutorial.ts:70-105`) has no pollination objective.
+  - `src/_astro/src/game/glossary.ts:18-423` lacks "bloom window", "hive reservation", "booking fee" and "standing", so the specialist form cannot teach its own terms.
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

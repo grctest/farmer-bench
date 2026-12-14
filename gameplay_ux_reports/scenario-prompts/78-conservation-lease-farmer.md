@@ -131,3 +131,17 @@ Legend: yes = fully supported for that mode; partial = some support with a named
 - The annual payment schedule, expiry sweep and cash posting are engine authority.
 - Field use, agronomy gating on enrolled acres and NAV treatment are engine rules.
 - Cash-at-signing plus a NAV receivable for the same enrollment needs an engine attribution answer before the UI can say "counted once".
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-15-scenario-personas-business.md`): typed infrastructure/farm-plan/negotiation/custom-hire/land-enterprise slices; desk KPI chrome; inbox receipt with state hash/NAV/entity refs.
+- **Still open:**
+  - `landEnterpriseStatusView` is computed into `v6.landEnterprise` (`src/farmbench/engine/observe.ts:550,634`) but there is no `DeskViews` key for it (`src/_elysia/app/src/protocol.ts:931-963`) and no component reads `v6`.
+  - The Land desk's easement table is built from generic record fields only - kind, acres, width, expiry and obligations (`src/_astro/src/game/land-plan.ts:27-35,200-228`); it cannot show annual payment, duty acknowledgement, clawback or croppable acres.
+  - The Guided catalog exposes only enrollment (`src/_astro/src/game/action-catalog.ts:901-907`); honour, terminate and status are specialist tools in the all-tools dialog.
+  - Duty alerts are the only duty surface, and the breach alert names the wrong recovery tool (`src/farmbench/engine/observe-alerts.ts:3875`).
+  - No payment history exists, and the ledger is deliberately excluded from records (`src/_elysia/app/src/sessions/records.ts:17-30`), so the posted payment cannot be inspected in the dashboard.
+  - The NAV treatment is ambiguous: the payment is cashed at signing and also carried as a receivable, so a "counted once" claim would not be honest today.
+  - No acre-level comparison against the crop contribution the enrolled acres would have earned.
+- **Verification:** spot-checked in source: `programs-desk.tsx:36` matches conservation/easement records and `land-desk.tsx:507` plus `animals-desk.tsx:2660-2674` surface conservation lease fields.

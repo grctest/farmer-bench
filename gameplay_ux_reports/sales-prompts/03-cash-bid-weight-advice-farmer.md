@@ -128,3 +128,19 @@ Legend: **yes** = the mode shows or can do it today; **partial** = reachable but
 - A real order executor that turns an accepted bid or working order into cash or a receivable; the UI can show intent and status but cannot settle.
 - Live animal weights and herd state that anchor the advice; the UI must read them rather than accept a typed weight.
 - Buyer standing data and its pricing effects.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: in-progress.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`.
+- **Delivered since the report:** market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - No bid board anywhere. The only bid read is a `manage_markets` form field reached through the "Market reports and bids" chore (`action-catalog.ts:542`); the output lands in the Inbox as text.
+  - Bids have no identity, age or expiry: `cashBidCents` recomputes a ±2% noisy quote from the day's seed on every call (`market-rhythm.ts:268`). A "stale bid" badge or settlement refusal cannot be built honestly until bids are persisted.
+  - The herd page shows average weight but not the class band, target, days to market or advice. `weightClassAdvice` and `WEIGHT_CLASSES` (`market-rhythm.ts:39`, `:294`) are reachable only through the tool, and only for cattle and hogs.
+  - `cohortStatus` already computes `targetWeightKg`, `dailyGainKg`, `daysToMarket` and `readyForMarket` (`livestock-health.ts:305`) but the herd detail projects only `nutrition.readyForMarket` (`observe.ts:1315`).
+  - The sell-livestock form is generic; there is no weight prefill from the herd, no unit line, no shrink or hauling preview, and no ticket that names each deduction.
+  - Buyer comparison for livestock does not exist; the grain comparison scales one lot quote by standing only (`market-depth.tsx:315`).
+  - The advice is never phrased as a recommendation with thresholds ("Heavy: over 145 kg; buyers discount"), so the "you can sell anyway" contract is absent.
+  - No kg/lb preference, no per-species unit in the market board, and no bid history. - likely addressed - verify (matches delivered: market board)
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

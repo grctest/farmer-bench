@@ -132,3 +132,19 @@ Legend: yes = the requirement is met on that surface; partial = some evidence is
 - The list of ignored movement clear flags is engine-owned (`livestock-movements.ts:83`).
 - State invariants that forbid a sale under an active withdrawal are engine checks.
 - Any value the engine does not publish shows an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-16-testing-probes.md`.
+- **Delivered since the report:** proof receipt; envelope witness; call-id replay/conflict ledger; integrity "Try it" drawer with findings; provenance seal; honesty formatters. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - `animals-desk.tsx:711-721` shows a flat "Withdrawal clocks" table; a herd under two overlapping courses has no "longest wins" ordering visible, and the treatment name is only whatever the clock label happens to say.
+  - No animal subset list exists, so a player can neither see per-animal withdrawal badges nor be told that the gate ignores the selection.
+  - The `COHORT_MIXED_WITHDRAWAL` distinction is only a code fallback in `language.ts`; the herd page does not say "some animals are still in withdrawal" with names.
+  - `HerdObservation.standstill` (`observe.ts:1300`) is declared but never populated, so no standstill banner can be built from the observation today.
+  - The movement certificate action is Manual-only; the guided Animals desk has no movement card and no certificate-type explanation.
+  - `ignoredArgs` from the movement tool is printed in the raw journal but never reconciled against the state that decided the gate.
+  - There is no buyer note anywhere because livestock sales have no player-chosen buyer; the auction picks from an internal ladder (`registry-livestock-depth.ts:268`).
+  - `language.ts:3-31` has no entry for `WITHDRAWAL_BLOCKED`, `STANDSTILL_BLOCK`, `QUARANTINE_BLOCK` or `CERTIFICATE_REQUIRED`, so those refusals fall back to words-from-code.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

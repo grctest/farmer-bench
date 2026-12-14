@@ -1,4 +1,4 @@
-/** Batch rollback: a failed batch leaves memory and the store in agreement. */
+/** Batch independence: one rejected call never discards the others' effects. */
 import { describe, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -12,9 +12,9 @@ import {
   invokeTool,
 } from '../../../src/farmbench/runner/dispatcher.ts';
 
-// @lat: [[unit-runner#Runner unit tests#invoke batch rollback]]
-describe('invoke batch rollback', () => {
-  test('a failed batch restores state, transcript, day-logs, and snapshots', async () => {
+// @lat: [[unit-runner#Runner unit tests#invoke batch independence]]
+describe('invoke batch independence', () => {
+  test('a rejected call does not discard the batch successes', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'farmbench-batch-rollback-'));
     const store = openRunStore(join(dir, 'run.sqlite'));
     try {
@@ -48,8 +48,9 @@ describe('invoke batch rollback', () => {
         { name: 'no_such_tool_xyz' },
       ]);
       expect(results.map((result) => result.ok)).toEqual([true, false]);
+      // The rejected call fails alone: no rollback of the successful call.
       expect(session.run.state.clock.ticks).toBe(ticksBefore);
-      expect(session.transcript.length).toBe(transcriptBefore);
+      expect(session.transcript.length).toBe(transcriptBefore + 2);
       expect(store.listDayLogs('batch-run')).toHaveLength(dayLogsBefore);
       expect(store.listSnapshots('batch-run')).toHaveLength(snapshotsBefore);
     } finally {
@@ -58,7 +59,7 @@ describe('invoke batch rollback', () => {
     }
   });
 
-  test('rollback preserves a usable grid world for realism sessions', async () => {
+  test('a mixed batch leaves the grid world usable', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'farmbench-grid-rollback-'));
     const store = openRunStore(join(dir, 'run.sqlite'));
     try {
@@ -90,8 +91,7 @@ describe('invoke batch rollback', () => {
 
       const restored = [...session.gridWorld.store.values()][0];
       expect(restored?.dirty.dirtyCount).toBeGreaterThanOrEqual(0);
-      // A failed batch with a raw structuredClone would leave a plain object
-      // here and this next grid tick would throw.
+      // The mixed batch leaves the grid world in a state the next tick can use.
       await expect(invokeTool(session, 'end_phase')).resolves.toMatchObject({
         code: 'OK',
       });

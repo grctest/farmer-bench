@@ -134,3 +134,21 @@ Legend: yes = the mode has a working surface today; partial = reachable but miss
 - Work-order pause and resume on access must be engine state, not a UI trick (`scheduler/index.ts:960-990`).
 - Storm damage and NAV pricing come from the engine (`infrastructure-assets.ts:1308-1420`, `infrastructure-service.ts:378-400`).
 - The 150-day inspection clock and its risk are engine rules (`infrastructure-service.ts:54-56`, `infrastructure-assets.ts:915-930`).
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-09-automation-infrastructure-energy.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: power & backup card, automation asset cards, nightly log, infrastructure watch, energy site card, rule-bound state.
+- **Still open** (this report's own Gaps):
+  - The blocked-work story is mislabelled: a failed lane pauses the order as `paused_weather` (`scheduler/index.ts:977-984`) even though the reason text names the lane. A student reads "weather" and looks at the sky, not the lane. - still open
+  - No banner connects `Field 5 cannot be reached` to lane `L-2` and offers `Repair lane`, `Queue work` or `Choose another field`; the gate data exists (`infrastructure-service.ts:319-360`). - still open
+  - The `assetWatch` row for a lane lists only `field_access` (`observe-views.ts:1982`), yet a lane is also in `DRAINAGE_ASSET_KINDS` and derates field drainage (`infrastructure-service.ts:168-174`, `infrastructure-service.ts:210-230`). The watch row under-reports the service. - still open
+  - Served fields are never shown: `Serves: Field 5, Field 6` requires the field gate or the asset's `fieldId`, and no desk renders it. - still open
+  - No inspect, repair or construct buttons: the action catalog has no infrastructure entries and the water desk quick actions only filter catalog actions (`water-desk.tsx:26-27`, `water-desk.tsx:1313-1330`). - still open
+  - No calendar that compares the 150-day inspection or a planned repair with planting and harvest windows; the season ribbon carries no field windows (`season-journey.tsx:4-15`). - still open
+  - No Deadline wall item or Inbox reminder for the lane inspection day, and no harvest-window warning. - still open
+  - The NA V change on failure and repair (`infrastructure-service.ts:378-400`) never appears in the journal as a readable line. - still open
+  - The empty state (`water-desk.tsx:1146-1149`) does not explain that lanes let machines reach fields; the glossary has no `lane`, `field access` or `work order paused` entry; `explainCode` has no `FIELD_BLOCKED_BY_LANE` or `WORK_ORDER_PAUSED` copy (`language.ts:47-57`). - still open
+  - `maintenanceDue` (`shop.ts:271-283`) computes overdue with `dueDay < day`, ignoring the year, while `infrastructureOverdueDays` is the authority (`infrastructure-service.ts:103-121`); the two can disagree across a year boundary. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

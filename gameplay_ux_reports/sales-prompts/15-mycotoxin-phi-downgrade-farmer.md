@@ -130,3 +130,19 @@ Primary flow: field card (PHI clock) -> spray or wait -> harvest guard -> wet-bi
 - PHI enforcement at harvest and the residue-test outcome model.
 - Whether traceability completeness gates buyer acceptance or is advisory.
 - Grade discount tables and buyer acceptance rules.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: in-progress.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`.
+- **Delivered since the report:** market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - PHI is a label fact, not a clock: `labelChecks` reads the interval from records (`input-plan.ts:553-594`) but there is no applied date, no earliest harvest day, no countdown and no field-map tag.
+  - The harvest dialog never mentions PHI. The breach is priced at harvest with a comment that says so ("Free will, priced", `crop-completion-harvest.ts:643-668`) and the lot is stamped `sample` (`:1334`), so the first warning a student gets is on the sale ticket.
+  - Wet holding is a ratio, not a risk: the lot shows `12h / 24h` (`lot-quality.ts:157-171`) but nothing says what happens next, when, or what to do about it.
+  - The mould index is a number with an "inspection recommended" reason (`lot-quality.ts:149-156`); it is never explained as a function of moisture, temperature and hours held, which is the actual lesson.
+  - Traceability is one boolean (`observe-views.ts:946-947`); the missing documents are not named, and the buyer gate does not show them before the sale.
+  - A residue test is a generic tool call; its result is prose in the Inbox with no measured value, limit, lab, date or cause card.
+  - There is no per-lot compliance panel and no empty state, so a clean farm has no "all clear" surface to teach what is being watched.
+  - The recovery routes (retest, clean, appeal, feed diversion, insurance) exist as scattered tools but no rejection letter links to them.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

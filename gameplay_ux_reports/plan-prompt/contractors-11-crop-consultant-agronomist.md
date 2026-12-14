@@ -131,3 +131,19 @@ Primary flow: notice spots or yellowing -> scout -> consult -> read the reply an
 - Crop-pest dynamics, nutrient response, advice accuracy/bias and the effect of a treatment are engine-owned (`consultation.ts:527`); the UX only makes them visible.
 - The full label/chemical catalog and PHI/REI rules are core compliance systems; the UI reflects them.
 - Whether the consultant's conflict should force a second opinion is a core rule question; the UX can strongly nudge but cannot change the rule.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-10-people-and-contractors.md`):
+  - consult reply card
+- **Still open** (this report's own Gaps):
+  - `Guided Farm`: no crop health card, no "Ask an agronomist" verb and no action-plan card. The consult is one line in the specialist catch-all (`action-catalog.ts:1250`) and its record sits in `InfoDesk` among sensors and weather subscriptions. - _likely addressed - verify_ (wave: "consult reply card")
+  - The conflict disclosure is invisible. The engine deliberately forces `seek_second_opinion` when a conflicted agronomist suggests treat/change plan (`consultation.ts:628`), but the player sees only a suggestion string with no ribbon, no "sells inputs" explanation and no reason the reply hedged. - _likely addressed - verify_ (wave: "consult reply card")
+  - `InfoDesk` does not distinguish a pending consult from a resolved reply, show the reply day, or link the suggestion to `spray_field`, `record_crop_plan` or `scout_field` (the enabling tools at `consultation.ts:1112`). - _likely addressed - verify_ (wave: "consult reply card")
+  - `spray_field` gates PHI/REI/plant-back/buffer in the engine (`field-work.ts:369`), but the action dialog shows no dates, no pollinator warning and no total cost before submit; a blocked spray returns a code the frontend does not translate. - still open
+  - No second-opinion flow: `resolve_second_opinion` exists (`registry/consultation.ts:279`) but needs a consultation id typed by hand, and the reconciled two-reply path (`consultation.ts:1031`) is invisible. - _likely addressed - verify_ (wave: "consult reply card")
+  - The information-source entry and the specialist panel cannot contradict each other today only because neither is rendered; the shared `$150` price and `0.12` bias live in tool status text (`registry/consultation.ts:194`) and in `SPECIALISTS.agronomist` (`consultation.ts:44`). - _likely addressed - verify_ (wave: "consult reply card")
+  - `JournalPanel` does not tie a treatment back to the advice that motivated it, so the fee and the spray cost are unrelated lines. - still open
+  - `AIScreen`: the trace shows `manage_consultation` and `spray_field` as tool names; no decision line records how the conflict was handled or whether a second opinion was sought. - _likely addressed - verify_ (wave: "consult reply card")
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

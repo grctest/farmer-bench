@@ -129,3 +129,19 @@ Legend: yes = the mode has the surface and the evidence behind it; partial = the
 - Scheduler capacity and truck-slot bounds are scheduler behavior; the UI shows the result.
 - Reputation and neighbour standing are engine authority (`community.ts`); the UI shows the adjusted percentage.
 - Crop completion from a work order is engine crop authority; the UI never settles it itself.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-16-testing-probes.md`.
+- **Delivered since the report:** proof receipt; envelope witness; call-id replay/conflict ledger; integrity "Try it" drawer with findings; provenance seal; honesty formatters. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - The desk is four tables and a calendar without a season frame: the player cannot see "which operation is due next and what will it cost me this week" in one line. `services` are static blurbs (`contractor-desk.tsx:39-49`, `:296-318`), not the actual due operations.
+  - Staleness is a real engine concept (quotes move by week, `crew-plan.ts:16-40` filters past weeks) but the UI never says a quote is old; the wizard silently uses `weeks[0]` (`contractor-booking-wizard.tsx:50`).
+  - The conflict is discovered late: `markerFor` can mark a week "Booked" (`contractor-desk.tsx:98-106`) yet the wizard's week list does not disable or tag booked weeks, so a student can complete a form that the engine will refuse.
+  - The estimate is not reconciled: the wizard warns "the engine quotes at booking and settles on completion" (`contractor-booking-wizard.tsx:114-118`) but after submit nothing compares the quoted crew cost with the ledger posting.
+  - Cancellation is invisible as a verb: the penalty is only a sentence in the wizard; there is no per-booking detail with "Cancel this booking (costs $X)" and no receipt afterwards.
+  - Reputation is shown as a band and score in one place and raw fields in another; the capacity percentage it produces is never attributed.
+  - Equipment has no contractor-only identity: a no-machinery farm sees empty machine chips (`equipment-desk.tsx:599-605`) rather than "You own no machines - work is hired from the Contractor desk."
+  - A dead end (no contractor can perform an operation) has no surface; the player would infer it from repeated refusals.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

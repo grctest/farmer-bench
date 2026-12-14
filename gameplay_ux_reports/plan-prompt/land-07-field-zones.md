@@ -124,3 +124,19 @@ Legend: yes = supported end to end; partial = reachable but unshaped; no = not r
 - Soil sampling, zone soil derivation, yield-potential effect on harvest and zone NAV are engine models (`crop-zones.ts`, `field-zones.ts`).
 - Spatial realism gating (`realism_v1`) and the bit-identical `standard` path are engine rules.
 - Per-zone weather and microclimate come from the weather system; the UI displays them.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-11-finance-programs-land-and-competitors.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: certification/program matching, capacity ownership split, lien release card, typed readouts, position book, lender/tax cards.
+- **Still open** (this report's own Gaps):
+  - Zones never reach `TurnContext`. The field observation is built by `projectFieldBlocks` (`observe-views.ts:2732-2870`) and carries no zones; zone data only exists inside tool results (`get_field_status`, `get_management_zones`, `get_zone_detail`). - still open
+  - No zone board. Nothing renders zone name, acres, texture, yield band, crop, stage, moisture, trafficability or an alert chip in one place. - still open
+  - No zone editor. The 1-6 count and acre-total validation is engine-side only (`advanced-systems.ts:2280-2400`); the player types a plan array into a generic form and learns about the gap from a refusal code. - still open
+  - No map overlay or zone chips; zones cannot be selected, compared or inspected from the farm map. - still open
+  - Zone-scoped work is recall-based: the player must type a zone id into a tool form. The 14-field target picker in `action-dialog.tsx:153-185` has no zone option, and `deriveInputs` falls back to a plain text input. - still open
+  - The work-order preview does not show zone chips, per-zone acres, seed or product, cost, or a blocked zone with its reason. - still open
+  - The rollup is averaged away: a lagging zone is not named anywhere, and `ZONE_STRESS_ALERT` cause chains (`observability.ts:1528-1570`) are never surfaced. - still open
+  - No per-zone journal lines; a batch result is one envelope per tool call (`language.ts:66-76`). - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

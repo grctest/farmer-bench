@@ -191,7 +191,7 @@ The dispatcher charges one round per batch (up to twelve calls), not per call. T
 - `end_phase` and `end_day` must be last in a batch.
 - A failed batch rolls back the batch's writes and charges a round, matching the dispatcher's behavior.
 
-Exact parity mode uses the phase table (`morning` 5, `afternoon` 4, `evening` 4, `night` 0, reflection 3). Practice mode may pass `maxRoundsPerPhase` to relax this. The session view always shows which budget is active.
+Exact parity mode uses the phase table (`morning` 10, `afternoon` 10, `evening` 10, `night` 0, reflection 10). Practice mode may pass `maxRoundsPerPhase` to relax this. The session view always shows which budget is active.
 
 ## 9. Phase and day advancement
 

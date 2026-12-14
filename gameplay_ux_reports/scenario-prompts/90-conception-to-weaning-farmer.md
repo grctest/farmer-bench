@@ -130,3 +130,21 @@ Legend: yes = the surface exists and is specific to the requirement; partial = a
 - Conception probability, dystocia risk, gestation and birth processing, colostrum window and mortality inputs, growth curves, sale gates and NAV are engine-owned; the UI displays their results.
 - The `mortalityCheck` compatibility stub with no live caller (C-01) is an engine issue; the UI relies on the live `dailyMortality`/colostrum path and never presents the stub as the mortality engine.
 - The sync protocol's actual resolution timing is engine behavior; the UI must state what the engine does, not what the calendar would prefer.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): unified sale-gate banner across livestock/milk/flower/grain; herd-work slice; workspace tabs; ~75 code sentences.
+- **Still open:**
+  - The herd page is a record viewer, not a reproductive workspace: the Breeding tab combines `section('reproduction')`, `ReproTimeline` and `LifecycleRows` (`animals-desk.tsx:722-727`), and both timelines render only status, due day and lactation day (`herd-plan.ts:241-273`, `433-467`).
+  - No gestation day or loss-risk band. `get_herd_status` has calving-interval and dam-side risk data (`foundation.ts:388-500`), but the frontend's `HerdSnapshot` never reads them.
+  - No single "birth-day authority" marker, so the player cannot see whether the species clock, the caller's gestation input or the Night tick decides the birth day.
+  - No calving pen: assist methods, fees, outcome bands and the final-week window are only inside the `manage_livestock` schema (`livestock.ts:92-100`).
+  - No newborn tray: colostrum hours left, fed or missed, and the survival effect are not shown; `give_colostrum` (`foundation.ts:181`) is reachable only as a generic form.
+  - No weaning card or growth curve, so "not heavy enough to sell" has no target or progress.
+  - No sale ticket with per-line estimate/settled markers for a herd; the herd sale uses the generic action dialog and settlement preview (`settlement-preview.ts:148-200`), and outlet gates (standstill, quarantine, certificate, deadstock, head count) are not laid out side by side.
+  - The sync protocol tool contradicts the prompt: its current description says timed AI resolves the next Night (`advanced-reproduction.ts:31-34`), while the prompt and the calendar model expect a published 7-14 day date.
+  - No breeding calendar: the Animals desk lists herds and records, not dams with condition, days since service, open or bred state and a primary action.
+  - No seasonal summary of live head, losses and weaning receipts; `season-recap.tsx` has money and score only.
+  - `suggestions.ts` has a herd-risk suggestion for heat, bedding or withdrawal (`suggestions.ts:229-266`) but nothing for a dam near calving, a newborn window closing or a calf ready to wean.
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

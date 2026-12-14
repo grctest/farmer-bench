@@ -5,9 +5,11 @@ import { Card, CardContent, CardTitle } from '@/components/ui/card';
 import {
   type DairyHerdRow,
   dairyHerdRows,
+  dumpThresholdText,
   milkSaleGate,
   milkSummary,
   tankBandLabel,
+  tankMarkText,
   withdrawalActive,
 } from '@/game/dairy-plan';
 import type { GameActionView } from '@/game/types';
@@ -163,9 +165,12 @@ function HerdMilkRoom({
             tone={BAND_TONE[row.tankBand]}
           />
           <p className={`text-[11px] ${MUTED}`}>
-            Tank {row.tankTempC} °C · display scale 0–20 °C · teaching bands:
-            cool at or below 4.5 °C, warm at or below 10 °C, critical above 10
-            °C. The engine's dump and sale rules remain the authority.
+            Tank {row.tankTempC} °C on a 0–20 °C display scale.{' '}
+            {tankMarkText(row) ?? 'Engine tank marks not reported.'}{' '}
+            {dumpThresholdText(row) ?? ''} Teaching bands - cool at or below 4.5
+            °C, warm at or below 10 °C, critical above 10 °C - are display
+            guidance, not engine limits; the engine's dump and sale rules remain
+            the authority.
           </p>
         </div>
       )}
@@ -207,16 +212,54 @@ function HerdMilkRoom({
             ? 'Not reported'
             : `${row.scc.toLocaleString('en-US')} cells/mL`}
         </dd>
+        <dt className={MUTED}>Mastitis cases</dt>
+        <dd className="text-right tabular-nums">
+          {row.mastitisCases === undefined
+            ? 'Not reported'
+            : String(row.mastitisCases)}
+        </dd>
         <dt className={MUTED}>Qualified crew</dt>
         <dd className="text-right tabular-nums">
           {row.qualifiedCrew === undefined ? 'Not reported' : row.qualifiedCrew}
         </dd>
+        <dt className={MUTED}>Milk fat</dt>
+        <dd className="text-right tabular-nums">
+          {row.milk?.fatPct === undefined
+            ? 'Not reported'
+            : `${row.milk.fatPct}%`}
+        </dd>
+        <dt className={MUTED}>Milk protein</dt>
+        <dd className="text-right tabular-nums">
+          {row.milk?.proteinPct === undefined
+            ? 'Not reported'
+            : `${row.milk.proteinPct}%`}
+        </dd>
+        <dt className={MUTED}>Last milk test</dt>
+        <dd className="text-right tabular-nums">
+          {row.milk?.testedDay === undefined
+            ? 'Not reported'
+            : `day ${row.milk.testedDay}${
+                row.milk.testedYearIndex === undefined
+                  ? ''
+                  : ` · year ${row.milk.testedYearIndex}`
+              }`}
+        </dd>
+        <dt className={MUTED}>Milk hold</dt>
+        <dd className="text-right tabular-nums">
+          {row.milkHold === undefined
+            ? 'Not reported'
+            : row.milkHold.active
+              ? `${row.milkHold.daysRemaining} day(s) left`
+              : 'Clear'}
+        </dd>
       </dl>
 
-      <NotPublished
-        field="Milk fat, protein and component price"
-        reason="The herd observation publishes SCC only; fat and protein are saved on the herd but not projected, and no milk price is published in this view. The processor settlement is the authority."
-      />
+      {row.milk === undefined ? (
+        <NotPublished
+          field="Milk fat and protein"
+          reason="No milk test has been recorded for this herd; the milk test action publishes fat and protein. The component price is settled at the outlet and is not published in this view."
+        />
+      ) : null}
       {row.nextStep === undefined ? null : (
         <p className={`text-[11px] ${MUTED}`}>
           Parlour next step: {row.nextStep}

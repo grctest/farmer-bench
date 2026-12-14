@@ -134,3 +134,18 @@ Legend: yes = surfaced and usable; partial = exists but incomplete, buried or re
 - Standstill lengths, reportable rules, indemnity rates and depopulation authorization are engine authority.
 - Sale gates across every outlet, certificate identity and movement records are engine rules.
 - If the engine does not publish an infection level or a final indemnity, the UI shows an honest unavailable or estimate state rather than inventing a number.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-15-scenario-personas-business.md`): desk KPI chrome; inbox receipt with state hash/NAV/entity refs.
+- **Still open:**
+  - The most important state is invisible: `HerdObservation.standstill` (`observe.ts:1345-1348`) and `care.disease` are published, and `HerdChoice` (`entity-choices.ts:83-153`) drops both, so the herd card and header cannot show quarantine days, standstill end or the disease word.
+  - The Sell tab can say "No sale block" while the engine refuses the sale for a standstill: `saleBlock` (`herd-plan.ts:625-652`) scores withdrawal clocks only, and the engine gate returns `STANDSTILL_BLOCK` with `daysRemaining` (`livestock-sale-gate.ts:304,530-532`) that the UI never renders.
+  - Quarantine is a one-shot form: the guided action has no days input in the guided surface, no end date on the herd, and no link to `standstill_status` (`quarantineHerd` returns `enablingTool` at `registry-livestock-sales.ts:1776-1778`).
+  - No movement paperwork surface: certificates, destinations, expiry and the outlets that will refuse are in `movementReport` and the gate, not on screen.
+  - The outbreak and depopulation paths are tool-only, with no plain-language pathogen, no order length, no indemnity basis and no typed confirmation.
+  - Disease is not routed to the herd flags or suggestions: `suggestions.ts:222-258` watches heat, bedding and withdrawal only.
+  - `language.ts:3-30` lacks `STANDSTILL_BLOCK`, `QUARANTINE` and movement rejection codes, so rejections read as bare code words.
+  - No season attribution for prevention cost, blocked sales, mortality or indemnity.
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

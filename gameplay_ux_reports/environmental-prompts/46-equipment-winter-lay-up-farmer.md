@@ -138,3 +138,23 @@ Legend: yes = dedicated player-facing surface; partial = reachable through a gen
 - Lay-up as a state mutation is engine authority (`machinery-logistics.ts:1564-1800`); the UI reflects the machine's state and never claims protection it did not receive.
 - A winter log and a spring comparison need retained history, which the engine does not currently keep.
 - Any value the engine does not publish keeps an honest unavailable state with a reason.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
+- **Delivered since the report:** regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - **The banner counts fields, not machines.** `dueCount` filters `state.fields` by overdue winterisation (`observe-views.ts:2346-2358`; `water-rights.ts:1002-1003`) while the copy says "N machines not yet winterised" (`equipment-desk.tsx:675-681`).
+  - **The banner deadline is the irrigation deadline.** Day 280 (`water-rights.ts:951`) is not the machine freeze window at day 330 (`machinery.ts:1589-1600`); the machine countdown is never shown ahead of time.
+  - **The burst estimate is a burst-pipe repair.** It is `BURST_PIPE_REPAIR_COST_CENTS` (`water-rights.ts:965`, `:1037`), and the alert says "burst pipes are possible" on the Equipment desk (`equipment-desk.tsx:686-688`); it is not the cost of a seized engine or a flat battery.
+  - **No dedicated lay-up dialog.** The quick action opens the generic `ActionDialog` (`action-dialog.tsx:94-151`) with raw machine, shed, days and fuel inputs; there is no checklist, no cover capacity, and no statement of what lay-up protects or does not.
+  - **No receipt.** The result posts a notice (`machinery-logistics.ts:1739-1748`) and returns `costCents`, `layUpDay` and `daysUntilFreeze` (`:1785-1788`), but the desk shows neither as a receipt.
+  - **No winter log.** `coldExposureCount` and the last exposure day are not in any observation (`machinery-system.ts:2669`, `:2685`; `observe-views.ts:2265-2284`).
+  - **No spring card.** `unlay_machine` and `draw_machine_from_layup` are the only de-winterisation surfaces (`machinery-logistics.ts:1805`, `:1935-1940`), and both are raw tool forms.
+  - **Automatic lay-up spends without review.** `applyMachineLayUp` is hard-coded `automatic = true` (`machinery-system.ts:2477`) and posts the fee per machine at Night while shed space lasts (`:2537-2542`).
+  - **The banner truncates the stored list.** At most four laid-up ids are shown with no "and N more" (`equipment-desk.tsx:699-702`).
+  - **No exposed or worst-condition sort.** The fleet has only a free-text search (`equipment-desk.tsx:714-719`).
+  - **No cover state on the row.** `MachineView` carries `laidUp` but not `layUpStructureId` (`protocol.ts:1039-1077`).
+  - **The winterisation slice is untyped.** `desks.infrastructure` is `unknown` (`protocol.ts:941`) and the desk reads it defensively with `asRecord` (`equipment-desk.tsx:326-343`).
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

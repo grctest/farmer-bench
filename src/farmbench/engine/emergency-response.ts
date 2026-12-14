@@ -169,6 +169,9 @@ export const REPLANT_SEED_UNITS = 100;
 
 export const REPLANT_YIELD_FACTOR = 0.85;
 
+/** Late-response surcharge on an escalated incident, as a cost multiplier. */
+export const INCIDENT_LATE_COST_MULTIPLIER = 1.5;
+
 /** True when a string names a published incident kind. */
 export function isIncidentKind(value: string): value is IncidentKind {
   return Object.hasOwn(INCIDENT_PLAYBOOKS, value);
@@ -470,7 +473,7 @@ export function respondToIncident(
   const chargedCents =
     priorPosting === undefined
       ? late
-        ? Math.round(step.costCents * 1.5)
+        ? Math.round(step.costCents * INCIDENT_LATE_COST_MULTIPLIER)
         : step.costCents
       : priorPosting.entries
           .filter(

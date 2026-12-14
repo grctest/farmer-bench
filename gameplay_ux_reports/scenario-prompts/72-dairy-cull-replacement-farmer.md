@@ -133,3 +133,20 @@ Legend: yes = the requirement is fully available in that surface; partial = a na
 - Cull value curves, default cull weight and price, auction fees and bid spread, processor capacity, housing caps, arrival standstill rules and sale-gate authority are engine-owned (`livestock-breeding.ts:90-166`; `livestock-processing.ts:44-260`; `livestock-husbandry.ts:1376-1439`); the UI displays their results.
 - The `buyLivestock` lactation premium is engine settlement (`dairy-operations.ts:366-440`); the UI must show the basis rather than re-deriving it. Any remaining catalog-price mismatch is an engine issue, not a UI estimate.
 - Replacement-rate projections are advisory engine output; the UI must label them as advice if it shows them at all.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): flower stand/lot detail; unified sale-gate banner across livestock/milk/flower/grain; herd-work slice; workspace tabs; ~75 code sentences.
+- **Still open:**
+  - **No roster table.** The herd board is a stack of cards (`animals-desk.tsx:930-997`) and the housing panel a set of gauges (`:999-1034`); there is no single sortable table with cull-score, value, production, SCC, days-to-dry-off and an empty-stall count.
+  - **The cull quote is buried in raw records.** `cullQuoteForHerd` returns class, months late, reason and price per head (`registry-livestock.ts:2588-2621`), and `SalesCullObservation` carries the same fields (`observe.ts:1950-1959`), but the Sell tab renders them as generic linked-record rows (`animals-desk.tsx:739-744`) and the Market desk renders `Culls` through `EngineSlice` (`market-desk.tsx:725`; `market-depth.tsx:594-638`). The class and the "timing is the margin" reason are not explained.
+  - **The cull quote's day is not shown.** Nothing stamps the quote with the day it was read, so a stale quote looks current; the prompt's prevention ("refreshes before confirm") has no surface.
+  - **No replacement market sheet.** `buy_livestock` is one form in the tool picker; the Shop dialog lists machines and inputs, not heifers with age, weight, price and housing requirement (`shop-dialog.tsx`). The housing cap error `HOUSING_CAP_EXCEEDED` (`registry-livestock-sales.ts:2085-2098`) is a code, not a guided "assign a stall or cull".
+  - **The lactation premium is invisible.** The engine now prices a lactating replacement from persisted state and books the premium (`dairy-operations.ts:366-440`; `registry-livestock.ts:3432-3520`), so DC-01 is no longer a silent heifer price. But the purchase UI shows neither the premium line nor the price basis, so the player cannot see what they paid for.
+  - **No arrival checklist.** The standstill, quarantine and certificate states exist in the engine (`livestock-husbandry.ts:1376-1439`; `livestock-movements.ts:253-320`) and the herd observation carries `standstill` (`observe.ts:1338-1341`), but `herd-plan.ts` never reads it and the herd card shows only withdrawal (`herd-plan.ts:625-652`). A blocked resale is explained only by a refusal code. - likely addressed - verify
+  - **No outlet comparison.** Processor, auction and live sale differ by commission, yield spread, yardage and capacity (`livestock-processing.ts:44-56`, `:529-560`), and the prompt's "net per outlet side by side" has no panel; the outlets are separate generic actions.
+  - **Processor capacity and receivable are not player-visible.** The slot ledger and daily capacity (`livestock-processing.ts:52-260`) are only in refusals, and the receivable sits in the ledger but not in `FinanceView` (`protocol.ts:629-634`), so the "coming" money is invisible.
+  - **Empty-stall pressure is not summarised.** Occupancy is shown, but days empty and lost milk are not.
+  - **Glossary covers cull and biosecurity** (`glossary.ts:178-190`) but not receivable, commission, bid spread or standstill-release day.
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

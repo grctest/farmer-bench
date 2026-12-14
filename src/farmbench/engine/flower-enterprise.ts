@@ -4,6 +4,7 @@ import { uniform } from '../core/rng.ts';
 import type { SimClock } from './clock.ts';
 import {
   FLOWER_CROP_IDS,
+  FLOWER_GRADES,
   FLOWER_SALE_UNIT,
   type FlowerCropId,
   type FlowerGrade,
@@ -11,6 +12,7 @@ import {
   isFlowerLot,
 } from './flower-contract.ts';
 import { persistedFlowerSaleGrade } from './flower-quality.ts';
+import { GRADE_DISCOUNTS } from './grade-discounts.ts';
 import { flowerLotHoldingFailed } from './infrastructure-assets.ts';
 import {
   accountBalanceCents,
@@ -188,8 +190,21 @@ export interface FlowerEnterpriseBudget {
   readonly headroomBunches: number;
 }
 
+/** One rung of the published florist grade ladder with its price haircut. */
+export interface FlowerGradeLadderRow {
+  readonly grade: FlowerGrade;
+  /** Share of the reference price docked at this grade, in percent. */
+  readonly haircutPct: number;
+}
+
 export interface FlowerEnterpriseObservation {
   readonly byCrop: readonly FlowerEnterpriseBudget[];
+  /**
+   * The canonical A/B/C/cull ladder with each rung's haircut. The settled
+   * price of a lot also applies the market quote and its own quality, so this
+   * is the ladder only - never a per-grade price.
+   */
+  readonly gradeLadder: readonly FlowerGradeLadderRow[];
   readonly revenueCents: number;
   readonly labourCents: number;
   readonly coolerCents: number;
@@ -929,6 +944,10 @@ export function flowerEnterpriseObservation(
   const cullBunches = total((budget) => budget.cullBunches);
   return {
     byCrop,
+    gradeLadder: FLOWER_GRADES.map((grade) => ({
+      grade,
+      haircutPct: Math.round((GRADE_DISCOUNTS[grade] ?? 0) * 1000) / 10,
+    })),
     revenueCents,
     labourCents,
     coolerCents,

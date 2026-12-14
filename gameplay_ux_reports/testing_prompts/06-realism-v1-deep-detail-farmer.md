@@ -128,3 +128,19 @@ Legend: yes = the mode has the surface and the evidence behind it; partial = the
 - Livestock detail caps, SEIR spread and EPD expression are engine authority; the UI pages and displays.
 - Canonical system order and the divergence guard are tick authority; the UI reports the refusal.
 - Whether standard and realism remain two selectable rulesets or one ruleset with fidelity switches is a product/engine decision; the UI must follow whatever the engine declares.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-16-testing-probes.md`.
+- **Delivered since the report:** proof receipt; envelope witness; call-id replay/conflict ledger; integrity "Try it" drawer with findings; provenance seal; honesty formatters. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - There is no ruleset surface in the game. The only mention is a row on the benchmark run detail (`RunDetail.tsx:261`); the HUD's "Standard · scored" (`farm-summary.tsx:39`) is a fixed label that does not reflect the run's ruleset, spatial resolution or livestock detail.
+  - Zone truth is invisible in the player dashboard. `FarmFieldObservation.zones` (`observe.ts:1005-1015`) is mapped at `:3718-3740`, but `field-desk.tsx` treats "zone" only as a searchable record kind (`:305`, `:350`) and the Farm board draws fields as flat treemap tiles (`farm-board.tsx:118-235`).
+  - Grid status is a benchmark readout, not a field chip: one summary row in `RunDetail.tsx:160-166` versus a tool that pages cells at 25 with dirty-zone highlights (`registry/grid.ts:136-150`).
+  - Zone work orders are a schema capability, not a game verb: the zone arguments exist on `plant_field`, `spray_field`, `start_work_order` and others (`field-work.ts:240-283`), but `action-dialog.tsx` renders only generic inputs (`:84-92`, `:447-550`), so a student cannot pick zones or see coverage.
+  - No reconciliation exists between zone and field effects anywhere in the frontend.
+  - The herd is deep but not individual: `HerdPage` (`animals-desk.tsx:552-745`) offers sections for condition, reproduction, lifecycle and history, but no per-animal page, cap or truncation reason.
+  - Tick-order divergence has no UI; the run simply stops in the engine if the system set differs.
+  - Comparison does not refuse mixed rulesets in the UI; `CompareScreen` has no ruleset field to check, even though the runs route carries `rulesetId` (`routes/runs.ts:90-91`).
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

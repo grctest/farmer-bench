@@ -28,7 +28,11 @@ import {
   sprayModeOfAction,
   waterStressKyDiagnostics,
 } from './agronomy.ts';
-import { fishGrade, fishPondStatus } from './animal-enterprises.ts';
+import {
+  fishGrade,
+  fishPondStatus,
+  woolGradeForHerd,
+} from './animal-enterprises.ts';
 import { apiaryStorageQuality } from './apiary-quality.ts';
 import {
   DEFAULT_HERBICIDE_CARRYOVER,
@@ -109,7 +113,7 @@ import {
   withdrawalDaysRemaining,
   withdrawalTicksRemaining,
 } from './livestock-health.ts';
-import { arrivalStandstill } from './livestock-husbandry.ts';
+import { arrivalStandstill, daysSinceShearFor } from './livestock-husbandry.ts';
 import {
   assessCopperRisk,
   colostrumStatus,
@@ -201,6 +205,7 @@ import { HEAT_STRESS_TEMP_C } from './safety-system.ts';
 import { carryOverFieldMarkers } from './scheduler/carry-over.ts';
 import type { WorkOrderState } from './scheduler/work-orders.ts';
 import {
+  applyLime,
   DENITRIFICATION_ONSET_WFPS,
   LIME_NEUTRAL_PH,
   PH_OPTIMAL_BAND,
@@ -227,6 +232,7 @@ import {
   deepCompactionCarryover,
   limeStaleStatus,
 } from './soil-grading.ts';
+import { limeRecommendationTonsPerAcre } from './soil-variable-rate.ts';
 import { signedSpecialtyContractsFor } from './specialty-contracts.ts';
 import type {
   FarmState,
@@ -3484,6 +3490,37 @@ export function fieldDecisionProjection(
   return {
     ph: Math.round(field.soil.ph * 100) / 100,
     limeStale,
+    // Lime advisory: the rate comes from the engine's single recommendation
+    // curve and the expected step from the same lime response `apply_lime`
+    // settles with, so the card never re-derives either number.
+    limeAdvice: (() => {
+      const targetPh = LIME_NEUTRAL_PH;
+      const status: 'acidic' | 'in-band' | 'at-ceiling' =
+        field.soil.ph >= PH_OPTIMAL_BAND.max
+          ? 'at-ceiling'
+          : field.soil.ph >= PH_OPTIMAL_BAND.min
+            ? 'in-band'
+            : 'acidic';
+      const tonsPerAcre =
+        status === 'at-ceiling'
+          ? 0
+          : limeRecommendationTonsPerAcre({ ph: field.soil.ph, targetPh });
+      const expectedPh =
+        tonsPerAcre > 0 ? applyLime(field.soil, tonsPerAcre).ph : field.soil.ph;
+      return {
+        ph: Math.round(field.soil.ph * 100) / 100,
+        targetPh,
+        optimalBand: { min: PH_OPTIMAL_BAND.min, max: PH_OPTIMAL_BAND.max },
+        status,
+        tonsPerAcre,
+        totalTons: Math.round(tonsPerAcre * field.acres * 1000) / 1000,
+        expectedPh: Math.round(expectedPh * 100) / 100,
+        expectedPhDelta: Math.round((expectedPh - field.soil.ph) * 1000) / 1000,
+        basis: 'advisory-projection' as const,
+        settlementInput: false as const,
+        enablingTool: 'apply_lime',
+      };
+    })(),
     // Nutrient advisory: the same sufficiency profile get_nutrient_status
     // reads, plus the calibrated corn MRTN band and the rotation/soil credits
     // that price it. The dashboard shows these as words and bands; no rate is
@@ -4212,6 +4249,18 @@ export function herdDecisionProjection(
             },
           };
         })()
+      : {}),
+    ...(herd.speciesId === 'sheep'
+      ? {
+          wool: {
+            grade: woolGradeForHerd(herd, clock),
+            daysSinceShear: daysSinceShearFor(
+              herd,
+              clock.yearIndex * 365 + clock.day,
+            ),
+            clipTakenThisYear: herd.woolLastShearYearIndex === clock.yearIndex,
+          },
+        }
       : {}),
     silageDaysRemaining: reserve.feedDaysRemaining,
     mineral: {

@@ -128,3 +128,19 @@ Legend: yes = dedicated player-facing surface; partial = reachable through a gen
 - Whether the Night tick applies the loss and regrades the lot is engine behaviour (`agronomy.ts`).
 - Market pricing by grade is a market system; the UI shows the ticket it settles.
 - Night minimum temperatures come from the weather engine; the UI always shows the band, never a false precise low.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
+- **Delivered since the report:** regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - The frost night is never announced for the cellar: the weather card shows a daily low (`weather-card.tsx:76,125-130`), but no surface joins it to root lots or their threshold.
+  - Protection state is stored (`storage-state.ts:218-231`) but not projected (`protocol.ts:838-858`), so the player cannot see which lots are covered.
+  - The `ROOT_FROST_EXPOSURE` notice and its regrade are invisible (`crop-quality.ts:480-535`; notices skipped at `records.ts:17-30`), leaving only a silently smaller lot.
+  - `protect_clamp` is a real costed action (`storage.ts:273-370,2386-2388`) with no button, cost preview or deadline.
+  - No estimated-loss preview exists even though the pure function is exported (`crop-quality.ts:471-478`).
+  - Grade history and the season comparison are absent; the sale estimate shows one haircut with no cause.
+  - The root empty state is wrong for this desk (`storage-desk.tsx:78`).
+  - The clamp-hold overrun and its `CLAMP_HOLD_EXCEEDED` alert live in the coop observation (`observe.ts:420-470`), not the storage desk.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

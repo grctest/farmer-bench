@@ -125,3 +125,18 @@ Legend: yes = supported end to end; partial = reachable but unshaped; no = not r
 - Exact CRP payment rates, practice rules, eligibility flags and the FSA calendar are engine/catalog truth (`calibrated-finance.ts:359-424`, `programs.ts:275-278`).
 - Soil-quality NAV adjustment, rent-band multipliers and auction bids are engine math.
 - Annual payment posting and the NAV bucket live server-side (`transfers-night.ts:349-430`); the UI can only display what the engine settles.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-11-finance-programs-land-and-competitors.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: certification/program matching, capacity ownership split, lien release card, typed readouts, position book, lender/tax cards.
+- **Still open** (this report's own Gaps):
+  - The strip is not a place: no parcel tile on the map, no Land section in Holdings, and no leaf badge anywhere. The only parcel view is a table inside the Manual-style Land desk (`land-desk.tsx:366-442`). - still open
+  - Eligibility is engine-only. The catalog marks `crp_ready_strip_35` program-eligible and `enroll_crp` refuses ineligible parcels (`leases.ts:2160-2181`), but the player learns eligibility only by failing a form. - still open
+  - The CRP contract never becomes a record. `programsState.applications` holds string keys (`crp:<parcelId>`, `leases.ts:2207`) and `collectEntityRecords` only walks objects (`records.ts:178-245`), so the Programs desk cannot list it; the Programs timeline/financials (`programs-desk.tsx:420-442`) never see the CRP payment or deadline. - still open
+  - The deadline is passive. The card names a tool chip but cannot pre-fill acres/crops from the parcel, and there is no late-report path card even though the engine has a `DEADLINE_PASSED` refusal with `ACREAGE_REPORT_LATE` (`finance.ts:1848-1875`). - still open
+  - The payment arrives silently. `crpRentalNight` posts the October sweep, but the inbox only carries informational tool output (`inbox-card.tsx:1-120`); the player sees a cash delta in "Since last turn" at best (`feedback.ts:1-115`). - still open
+  - No duty, cover or breach surface. The engine keeps a conservation restriction and a CRP breach notice (`observe-alerts.ts:3874`), but nothing shows cover state, nesting windows or the payment at risk. - still open
+  - The decision is invisible: no per-acre rate, no contract value, no five-year comparison, no cliff between enrolling and farming the strip. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

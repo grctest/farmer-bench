@@ -1,6 +1,8 @@
 /** Acceptance regressions for the lime-capable spreader findings (LCS-001..015). */
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { PHASES_PER_DAY } from '../../../src/farmbench/core/calendar.ts';
+import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
 import { applyLimeWorkOrder } from '../../../src/farmbench/engine/crop-operations.ts';
 import {
   factoryOptionCapabilityMismatch,
@@ -21,6 +23,11 @@ import { isKnownToolCode } from '../../../src/farmbench/tools/tool-codes.ts';
 
 const catalog = await loadCatalogBundle();
 const catalogView = { machines: catalog.equipment.machines };
+
+/** Morning clock on the given day, with tick/day/phase dimensions agreeing. */
+function clockOnDay(day: number) {
+  return clockAtTick((day - 1) * PHASES_PER_DAY);
+}
 const SPREADER_ID = 'M-LCS-SPREADER';
 const SPREADER_EQUIPMENT_ID = 'lime_capable_spreader';
 const TRACTOR_EQUIPMENT_ID = 'utility_tractor_75';
@@ -367,7 +374,7 @@ describe('LCS-005 late orders cannot clear the seven-day lead', () => {
     const state = baseState();
     const ordered = invoke(
       'buy_machine',
-      { ...state, clock: { ...state.clock, day: 60 } },
+      { ...state, clock: clockOnDay(60) },
       {
         equipmentId: SPREADER_EQUIPMENT_ID,
         machineId: 'M-LCS-ON_TIME',
@@ -378,7 +385,7 @@ describe('LCS-005 late orders cannot clear the seven-day lead', () => {
   });
 
   test('negative: a day-360 purchase is refused before any posting', () => {
-    const state = { ...baseState(), clock: { ...baseState().clock, day: 360 } };
+    const state = { ...baseState(), clock: clockOnDay(360) };
     const refused = invoke('buy_machine', state, {
       equipmentId: SPREADER_EQUIPMENT_ID,
       machineId: 'M-LCS-TOO_LATE',
@@ -395,7 +402,7 @@ describe('LCS-005 late orders cannot clear the seven-day lead', () => {
 
   test('negative: a day-360 lease is refused as well', () => {
     const base = baseState();
-    const state = { ...base, clock: { ...base.clock, day: 360 } };
+    const state = { ...base, clock: clockOnDay(360) };
     const refused = invoke('lease_machine', state, {
       equipmentId: SPREADER_EQUIPMENT_ID,
       machineId: 'M-LCS-LEASE_LATE',

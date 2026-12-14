@@ -12,7 +12,9 @@ import {
   densityStore,
   devModeStore,
   eventRailStore,
+  reduceMotionStore,
   seedVisibilityStore,
+  soundStore,
   themeStore,
 } from '@/state/ui-state';
 
@@ -23,6 +25,8 @@ function SettingsScreenInner() {
   const eventRail = useStore(eventRailStore);
   const seedVisibility = useStore(seedVisibilityStore);
   const devMode = useStore(devModeStore);
+  const sound = useStore(soundStore);
+  const reduceMotion = useStore(reduceMotionStore);
 
   return (
     <div className="space-y-6">
@@ -125,6 +129,16 @@ function SettingsScreenInner() {
             label="Show seeds in local views"
             checked={seedVisibility}
             onChange={(value) => seedVisibilityStore.set(value)}
+          />
+          <Toggle
+            label="Sound effects (off by default)"
+            checked={sound}
+            onChange={(value) => soundStore.set(value)}
+          />
+          <Toggle
+            label="Reduce motion"
+            checked={reduceMotion}
+            onChange={(value) => reduceMotionStore.set(value)}
           />
         </CardContent>
       </Card>

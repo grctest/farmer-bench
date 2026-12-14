@@ -136,3 +136,18 @@ Legend: yes = the mode has a working surface for this requirement; partial = a g
 - Forage production, ration evaluation, pollination factors and manure nutrient math are engine models; the UI displays their results.
 - Shared scheduler capacity, preemption and carry-over are engine authority; the UI explains the decisions.
 - Separate lot settlement, combined NAV and scoring are engine authority; the UI reconciles the tickets.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): unified sale-gate banner across livestock/milk/flower/grain; herd-work slice; workspace tabs; ~75 code sentences.
+- **Still open:**
+  - There is no Loop board component. `farm-board.tsx` renders fields, herds and buildings as independent tiles, and `selected-entity.tsx` shows one entity at a time with no relationship to the other.
+  - No flow diagram and no loop-health model: the client has no arrow, quantity or state between two enterprises, and the apiary does not even appear on the map.
+  - No shared strip: `TurnContext` has workers, machines and cash in separate places (`protocol.ts:1200-1203`, `finance`), with no capacity projection.
+  - No feed-budget card with head-days and days of cover. `herd-plan.ts` shows reserve meters and ration facts, but not the herd's days of cover or a budget-versus-measured warning.
+  - No nutrient ledger: the manure wizard previews one application, but nothing accumulates manure in, applied, remaining and soil-pool change across the year.
+  - No dual sale tickets or combined cash line; sales are one lot at a time.
+  - No pollination placement surface: the Apiary channel lists market and contract facts in the Neighbours desk, and the only pollinator mention in field work is a spray warning.
+  - No order preemption view with winner, loser and resume path, even though the carryover observation publishes the paused orders.
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

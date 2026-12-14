@@ -134,3 +134,21 @@ Legend: yes = the mode exposes the task end to end; partial = something exists b
 - Line capital, throughput, yield, shelf-life and price tables.
 - Quality development during curing, spoilage behaviour, lot minting and ids.
 - Sale gates, lien checks and NAV.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-12-processing-manure-and-logistics.md`):
+  - stable record kinds
+  - typed manure/value-added/postharvest slices
+  - line cards + aging ladder
+- **Still open** (this report's own Gaps):
+  - Curing has no identity: it is a record kind inside a regex-driven desk (`processing-desk.tsx:13-17`) whose hints show the same seven rows for every line (`95-132`). - _likely addressed - verify_ (wave: "stable record kinds")
+  - The premium story is untold. Nothing contrasts the 72% small-batch line with the 97% volume line, and the $68,000 against 90 kg/day is never stated as a slow payback (`value-added-processing.ts:129-150`). - still open
+  - Quality is not a first-class choice. The picker shows grade but does not sort by it or say which lots suit curing (`processing-batch-wizard.tsx:138-142`), so the "quality over volume" lesson has no surface. - still open
+  - The preview cannot show `500 kg -> 360 kg` or `est. $10,800 gross`; it only echoes fields the lot already carries (`processing-plan.ts:142-147`), and the shelf row can pick an unrelated `days` field (`116-119`). - still open
+  - The output lot's grade is the line grade `cured` for non-flower inputs (`value-added-processing.ts:944-952`), so the raw lot's quality survives only in the output value; the UI shows neither the source link nor the carried value, so "quality carries through" is invisible. - still open
+  - The 90-day clock is a single 7-day alert (`observe-alerts.ts:2110-2190`) with no 20/5 ladder, no kg at risk and no "this lot will spoil" sentence. - still open
+  - The batch cap is invisible until commit (`value-added-processing.ts:786-800`); an over-capacity attempt wastes a round. - still open
+  - There is no reconciliation of the previewed gross against the sale ticket, which is the prompt's trust requirement. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

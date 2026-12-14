@@ -135,3 +135,21 @@ Legend: yes = the mode has a working surface today; partial = reachable but miss
 - Storm damage and NAV pricing come from the engine (`infrastructure-assets.ts:1358-1440`, `scoring-nav-helpers.ts:35-48`).
 - The 180-day inspection clock and seeded risk are engine rules (`infrastructure-service.ts:55-56`).
 - Resume-on-repair must be engine state, not a browser assumption.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-09-automation-infrastructure-energy.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: power & backup card, automation asset cards, nightly log, infrastructure watch, energy site card, rule-bound state.
+- **Still open** (this report's own Gaps):
+  - The entrance row never says which field it serves, even though `fieldId` is on the asset and the gate already resolves it (`infrastructure-service.ts:319-344`); `Serves: Field 7` has no home. - still open
+  - The pause is stored as `paused_weather` (`scheduler/index.ts:977-984`) even when the reason is `field blocked by field_entrance asset(s) ...`; `machine-dossier.ts:516-517` then prints "paused by weather - resume when conditions clear", pointing the student at the sky. - still open
+  - No banner connects the paused order to the entrance and offers `Repair entrance` / `Resume work`; the notice carries `enablingTool` (`infrastructure-assets.ts:3358-3368`) but the Inbox/Alerts tabs drop it (`journal-panel.tsx:346-362`). - still open
+  - No `Inspect`, `Repair` or `Construct` buttons anywhere: the action catalog has no infrastructure definitions at all (`action-catalog.ts` `DEFINITIONS`), and the Water desk quick actions can only filter catalog actions (`water-desk.tsx:421-430`). - still open
+  - `desks.infrastructure.assetWatch` is projected into every turn (`observe-views.ts:2253`) and never consumed; a grep for `assetWatch` in `src/_astro` returns nothing. - still open
+  - `get_infrastructure_status` already returns `overdueDays`, `daysUntilDue`, `serviceFactor`, `blockingCode` and `enablingTool` (`registry/infrastructure.ts:391-443`), but the observation slice exposes only five raw fields (`observe-views.ts:2288-2296`). - still open
+  - No deadline item or Inbox reminder for the entrance inspection, no harvest-window warning, and no calendar comparing a planned repair with planting. - still open
+  - NAV loss on failure and recovery on repair never appear as a readable line; the value is folded into the aggregate (`scoring-nav-helpers.ts:35-48`). - still open
+  - The empty state and glossary never explain an entrance: `GLOSSARY` has no `entrance`, `inspection`, `work order paused` or `field access` term (`glossary.ts:18-430`), and `explainCode` has no copy for `INFRASTRUCTURE_FAILED_*`, `FIELD_BLOCKED_BY_*` or `WORK_ORDER_PAUSED` (`language.ts:3-30`). - still open
+  - The 180-day clock is longer than a season, so a student can finish a run without ever meeting the entrance; nothing surfaces it before it fails. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

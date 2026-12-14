@@ -123,3 +123,19 @@ Legend: yes = the mode has a dedicated, legible surface; partial = reachable but
 - Turnaround randomness, composite math, sampling-condition rules, credit decay, recommendation math, nutrient uptake and yield/quality settlement are engine-owned.
 - Soil nutrient state is owned by the soil system; the UI reads and displays it.
 - Product prices and availability come from the input market; the UI quotes them.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-11-finance-programs-land-and-competitors.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: certification/program matching, capacity ownership split, lien release card, typed readouts, position book, lender/tax cards.
+- **Still open** (this report's own Gaps):
+  - The field desk has a hint group named `Nutrients` (`field-desk.tsx:84-90`) but no soil-test section: no sample date, lab status, result day, depth, cores or conditions note. - still open
+  - There is no nitrate credit concept anywhere in `src/_astro/src`: grepping `nitrate` finds only the field hint regex (`field-desk.tsx:90`) and the input key matcher (`input-plan.ts:103`). - still open
+  - No freshness or half-life display exists; a player cannot see the credit shrinking, so it will feel permanent and then silently vanish. - still open
+  - `get_nitrogen_recommendation` and `get_soil_report` are not in `action-catalog.ts`, so Guided Farm cannot invoke them; only Manual's raw tool browser can. - still open
+  - The fertilizer preview shows engine dry-run lines but not the credit it assumes, so the player cannot check `160 - 40 = 120`. - still open
+  - There is no harvest-quality summary linking sufficiency or grade to the nitrogen that was actually available. - still open
+  - A voided or stale result surfaces only as an engine code in the inbox, with no resample guidance and no link to the field history. - still open
+  - The AI trace groups `soil_test` under `crops` (`decision-trace.ts:66`) with a call count, but shows no credit, recommendation or override. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

@@ -230,3 +230,47 @@ html[data-event-rail='off'] [data-event-rail] {
     transform: none !important;
   }
 }
+
+@keyframes fb-burst {
+  0% { opacity: 0.9; transform: scale(0.98); }
+  100% { opacity: 0; transform: scale(1.05); }
+}
+
+.fb-burst {
+  animation: fb-burst 0.7s ease-out both;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+@keyframes fb-fanfare {
+  0% { transform: scale(0.96); }
+  60% { transform: scale(1.02); }
+  100% { transform: none; }
+}
+
+.fb-fanfare {
+  animation: fb-fanfare 0.6s ease-out both;
+}
+
+.fb-pip {
+  transition: background-color 200ms ease, transform 200ms ease;
+}
+
+html[data-motion='reduced'] .fb-rise,
+html[data-motion='reduced'] .fb-pulse-dot,
+html[data-motion='reduced'] .fb-stamp,
+html[data-motion='reduced'] .fb-burst,
+html[data-motion='reduced'] .fb-fanfare,
+html[data-motion='reduced'] [class*="animate-"] {
+  animation: none !important;
+}
+
+html[data-motion='reduced'] .fb-press,
+html[data-motion='reduced'] .fb-pip,
+html[data-motion='reduced'] [class*="transition"] {
+  transition: none !important;
+}
+
+html[data-motion='reduced'] .fb-press:active {
+  transform: none !important;
+}

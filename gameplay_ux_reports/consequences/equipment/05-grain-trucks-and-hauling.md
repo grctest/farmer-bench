@@ -136,3 +136,20 @@ Legend: yes = the dashboard does this today; partial = some of it exists; no = n
 - Payload gates, axle limits, wet holding, spoilage and elevator settlement are engine models (`crop-haul.ts:391-465`, `elevator.ts:29-90`); the UI displays them.
 - Truck capacity, fuel burn, receipts and lot provenance are engine/catalog truth (`equipment.json:250-280`).
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-01-consequence-chains.md`.
+- **Delivered since the report** (wave run, per the area plan): work-window strip with wrap-around, alert ranking/dedupe/critical floor, HUD deadline pin, herd care-due card.
+- **Still open:**
+  - `haul-settle-wizard.tsx` is a two-step lot/delivery launcher. It never shows payload, GVW, axle weights, CDL or spring frost, even though the engine's `haulLoadGate` refuses all of them (`crop-haul.ts:391-465`).
+  - `MachineView` (`protocol.ts:1018-1053`) projects fuel, grain tank and odometer but not `payload_tons`, axle count or trailer-bed state, so no truck tile can be built from the current wire contract even though the catalog carries `payload_tons` (`equipment.json:250-280`).
+  - `settlement-desk.tsx:362-455` is a table of bookings, not a board: there is no per-truck slot, no in-transit card and no wet-holding clock on a delayed load.
+  - The haul estimate (`haul-plan.ts:35-73`) prices quantity x net quote minus handling; it does not show distance, freight (`ElevatorView.freightCentsPerKm`, `protocol.ts:738-746`), fuel burn (`fuel_l_per_km` 0.35 in the catalog) or the drying dock as a line.
+  - The elevator queue is one line in the wizard (`haul-settle-wizard.tsx:121-126`); `queueCostCentsPerHour` and the booked slot list are not shown anywhere.
+  - No trailer-clean step in the guided flow: `clean_implement` is only reachable through the All tools dialog, and the engine's `clean_trailer_bed` enabling tool (`crop-haul.ts:40`) has no guided entry.
+  - No provenance card: `harvest-attribution.ts:104-164` links lots to fields, but the field -> source lot -> received lot -> buyer chain is never assembled.
+  - A truck breakdown does not visibly pause a combine: there is no harvest dashboard and no cross-desk binding between the truck and the field.
+  - Delivery bookings are readable (`deliveryBookings`, `integrity-plan.ts:303-329`) but are not tied to a truck id in the UI, so double-booking cannot be seen or refused in the frontend.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

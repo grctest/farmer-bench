@@ -138,3 +138,25 @@ Legend: yes = the mode exposes the task end to end; partial = an action exists b
 - Wear, fuel burn, service and breakdown are engine mechanics.
 - Auction and lien settlement are server-side.
 - Field pace being implement-governed is a core simulation detail the UI can only reflect.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-08-equipment-fleet.md`):
+  - dealer browser/compare
+  - machine identity page
+  - calibration state
+- **Still open** (this report's own Gaps):
+  - The 21-day lead is the prompt's whole design and it is invisible until after the purchase. The dealer catalog and lead time are only in `get_machinery_status` (`machinery.ts:655-840`) and the catalog file (`equipment.json:59-85`), neither of which the dashboard shows. - _likely addressed - verify_ (wave: "dealer browser/compare")
+  - No order planner: the overlap between an order date, a delivery date and the planting window is computed server-side (`latePlantingWindowVerdict`, `machinery.ts:519-560`) but only as a refusal after a form is submitted. A player cannot see "order by day 42 to plant spring" anywhere. - still open
+  - The on-order experience is a dossier section, not a card: `availableDay`/`daysLeft`/`ordered`/`onOrder` are rendered as a `DateWindow` (`equipment-desk.tsx:901-931`), with no deposit, queue position or cancel terms surfaced even though `buy_machine` returns them (`machinery.ts:955-970`). - still open
+  - No T3 explanation: `MachineView` has no `tier` or `powerHp` (`protocol.ts:1015-1060`), so the 300 hp cannot be compared with the 75 or 150, and the implement picker cannot say why a 12-row planter needs it. - _likely addressed - verify_ (wave: "dealer browser/compare")
+  - The tier certification gate is a surprise: `machineTierAllowedFor` refuses with `TIER_NOT_QUALIFIED` and a `manage_workforce`/`equipment_training` path (`machinery.ts:866-878`), but the Shop card and form do not mention that certification comes first. - still open
+  - The Guided `buy_machine` form has no fields at all: `equipmentId` is optional in the generated schema, and optional inputs are hidden (`action-catalog.ts:1188-1266`). Manual at least shows a text field, but the player must know `row_crop_tractor_300` by memory (`entity-options.ts:46-72`). - still open
+  - No asset card: condition, hours, fuel (500 L), service countdown, calibration, lease expiry and resale exist in the dossier and `MachineView`, but there is no single "this is a $160,000 machine" view with book value and resale. - _likely addressed - verify_ (wave: "calibration state")
+  - No service history: `calibrationBoard` shows stamps (`machine-dossier.ts:730-820`) and `serviceQueue` shows due days, but a per-machine history of repairs and services is not presented. - _likely addressed - verify_ (wave: "calibration state")
+  - Breakdown does not acknowledge the 21-day replacement lead. The repair dialog shows a quote and downtime; nothing says "a replacement takes 21 days, so repair is the fast path". - still open
+  - Mud/frost, fuel range and expected hours are not in the work-order flow, only in the desk's field-conditions block when a field is already linked (`equipment-desk.tsx:866-899`). - still open
+  - Auction is blind: no hammer estimate, commission, transport, relist or lien before listing (`equipment-desk.tsx:1281-1322`). - still open
+  - No hints, suggestions, achievements or tutorial cover the big-tractor order (`hints.ts:4-30`; `suggestions.ts:97-330`; `achievements.ts:45-100`; `tutorial.ts:82-120`). - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

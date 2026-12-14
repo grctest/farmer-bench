@@ -128,3 +128,19 @@ Legend: yes = fully supported for that mode; partial = some support with a named
 - Whether yard containment is an input to the Night drainage pass or hardcoded at the caller is engine behaviour (`automation.ts:323-324`, `scheduler/index.ts:2236-2242`); the UI can only show what the engine consumes.
 - Manure setbacks, complaint posting and community standing are engine authority.
 - Where a derived value is not published, the UI keeps an honest unavailable state instead of reconstructing it.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Needs core work - status: core-deferred.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
+- **Delivered since the report:** area wave work only - regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. The partial plan still lists this report among the open items.
+- **Still open:**
+  - No yard exists as an entity, so there is no card, no containment state and no last-rain event to show.
+  - The only live Night caller omits containment (`scheduler/index.ts:2236-2242`), so `contained` defaults to true (`automation.ts:323-324`) and `yardRunoffRouting` returns no routing on every real session (`tile-drainage.ts:695-697`).
+  - Even when routed, the engine writes a notice only - no contamination event, no complaint, no standing hit linked to the yard (`automation.ts:384-400`).
+  - The share is computed but discarded; nothing lands in the observation, so no desk can show "34% of yard runoff reaches the ditch".
+  - The `YARD_RUNOFF_TO_DITCH` notice is invisible in the dashboard: notices are skipped from records (`records.ts:17-29`) and the code is missing from the enabling-tool map (`observe-alerts.ts:3800-3935`).
+  - The setback distinction the prompt demands (yard runoff versus manure application) is never shown; only manure setbacks appear in records.
+  - No season view of standing or of containment spend against avoided events.
+  - **Core-blocked:** yard containment is not wired into the Night caller.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

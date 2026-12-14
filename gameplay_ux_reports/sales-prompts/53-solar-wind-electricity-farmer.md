@@ -129,3 +129,19 @@ Legend: yes = the mode supports it today; partial = a raw readout or one leg exi
 - Field conversion and energy-asset state come from the diversification engine.
 - NAV treatment of energy assets and liabilities comes from scoring.
 - Retiring an enterprise and discharging the payable is engine lifecycle work (`diversified-enterprises.ts:1360-1480`).
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: in-progress.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`.
+- **Delivered since the report:** market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - There is no Diversify hub and no energy hub. The Water & Energy desk is a water/irrigation desk with an energy count badge (`water-desk.tsx:26-32,446`); the only energy economics live in `get_enterprise_status` (`diversification.ts:453-504`), which no frontend file references.
+  - The conversion's best numbers never reach a player-facing surface. `convertFieldToEnergy` returns capital, annual revenue, `paybackYears`, `navDeltaCents`, decommission liability and its total (`diversified-enterprises.ts:780-800`), but the guided preview only builds a cents waterfall (`action-dialog.tsx:264-357`; `settlement-preview.ts:246-279`), so `paybackYears` (not cents) is dropped entirely.
+  - The decommission liability is shown as if it were income. `decommissionLiabilityCents` is a positive number in the result, so the waterfall renders it as a credit line next to capital (`settlement-preview.ts:224-229,262-279`), and Manual's grouped ticket puts every cents key under Money as a positive value (`preview-ticket.tsx:105-137,140-201`).
+  - Settlement has no designed entry: `settle_energy_contracts` (`diversification.ts:258-297`) is not a guided definition (`action-catalog.ts:48-947`); it is reachable only as a generic specialist action (`action-catalog.ts:1262-1277`) with a raw form and no payment ticket, so the annual cheque has no moment.
+  - Weather honesty has inverted. Revenue is `max(floor, contracted kWh x buy tariff)` with `ENERGY_CONTRACTED_FLOOR_SHARE = 0.4`, `ENERGY_GRID_EXPORT_SHARE = 0.5`, and a season solar total or wind multiplier passed from state (`diversified-enterprises.ts:885-935`; constants `108-110,284-301`). A card saying "this contract pays a flat annual amount" would now be false; the honest version is a floor plus weather-linked contract revenue plus a separate export meter.
+  - End of life has only a generic entry: `retire_enterprise` (`diversification.ts:641-726`) is a specialist action, not a guided definition, and the liability sits in `accounts_payable` (`diversified-enterprises.ts:724-740`) without any reserve card naming the amount against cash.
+  - The export leg is unexplained: `sell_power_export` is a one-click action (`action-catalog.ts:852-858`) with no note that half of generation is metered for export (`diversified-enterprises.ts:905-920`) and settled at the export tariff.
+  - No glossary terms for payback, capital recovery, capacity factor, decommission or contracted floor (`glossary.ts:18-427`).
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

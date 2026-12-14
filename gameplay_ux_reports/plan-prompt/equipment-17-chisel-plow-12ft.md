@@ -132,3 +132,20 @@ Legend: yes = the mode exposes the task end to end; partial = an action exists b
 - Tractor horsepower requirement and working width come from the catalog (`equipment.json` chisel row: 150 hp, 3.7 m).
 - Repair quotes, downtime and auction economics are engine numbers.
 - Whether a field can be switched out of no-till and what that costs is an engine policy question.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-08-equipment-fleet.md`):
+  - machine identity page
+  - calibration state
+- **Still open** (this report's own Gaps):
+  - The verb is generic. `till` is one of four `start_work_order` definitions (`action-catalog.ts:54-93`) and its dialog shows only a field select; the depth and passes the engine actually consumes (`registry-work-orders.ts:546-580`) are buried in a raw JSON editor (`action-dialog.tsx:200-210`), so a student cannot express "deep pass" at all. - still open
+  - The no-till promise is enforced but not taught. The engine returns the system and conflict reason (`registry-work-orders.ts:534-539`), yet the banner (`outcome-banner.tsx`) does not name the field's policy, and the crop desk's Tillage chip (`crop-plan.ts:161-164`) is a muted fact with no link to the refusal. - still open
+  - Wet ground is warned in the wrong place: `season-plan.ts:82-83` covers the plan preview, and `machine-dossier.ts:1160-1235` needs a machine-field link in the Equipment desk. The till dialog itself shows nothing, and no surface estimates the next dry window. - still open
+  - Residue - the whole point of a chisel pass - is not a first-class number on the crop desk; the player must find `residueKgHa` in a generic fact list. There is no seedbed-quality readout at all even though the engine stamps `seedbedPrepared`/`seedbedQuality` (`crop-interventions.ts:61-64`). - still open
+  - Depth is not honest in the UI. Because passes and depth are invisible, a 5 cm single pass and a 20 cm triple pass look identical before commitment, while the engine's seedbed factor differs substantially (`crop-operations.ts:1568-1571,1860-1906`) and an overdue depth calibration multiplies it by 0.8 (`crop-operations.ts:124,1853-1865`). - _likely addressed - verify_ (wave: "calibration state")
+  - There is no failed-stand story: the stand card offers `Replant this field` (`field-stand-card.tsx:241-256`) but never says a tillage pass clears the stand and makes replant legal, so the player may replant into the same problem. - still open
+  - No before/after strip, no pass animation, and no field-history entry per pass; the journal line is the only trace. - still open
+  - The machine page is a dossier, not a flow: condition, power check, calibration, repair and resume are separate sections (`equipment-desk.tsx:758-1074`) with no "this plow is due" summary or winter lay-up action beside them. - _likely addressed - verify_ (wave: "calibration state")
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

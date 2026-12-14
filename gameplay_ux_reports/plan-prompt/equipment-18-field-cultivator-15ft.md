@@ -133,3 +133,20 @@ Legend: yes = the mode exposes the task end to end; partial = an action exists b
 - Tractor horsepower requirement and working width come from the catalog (150 hp, 4.6 m).
 - A weed-flush interval must exist in the engine before the UI can teach it; do not show a flush timer the simulation does not model.
 - Repair quotes, downtime and auction economics are engine numbers.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-08-equipment-fleet.md`):
+  - machine identity page
+  - calibration state
+- **Still open** (this report's own Gaps):
+  - The seedbed is the feature, and it is invisible. The engine computes `tillPassQuality(depth, passes)` (`crop-operations.ts:1573-1577`), stamps `seedbedQuality` for the year (`crop-operations.ts:1899-1904`), and pays a bounded establishment bonus at planting (`crop-interventions.ts:108-127`); no component reads `seedbedQuality` or `seedbedPrepared`. - still open
+  - Depth and passes are unreachable for a student: the dialog exposes only the field, and even the optional arguments are collapsed (`action-dialog.tsx:187-198`). A 5 cm single pass and a 20 cm triple pass are indistinguishable before commitment. - still open
+  - There is no "ready to plant" state. The planting action is always offered and the seedbed credit silently applies or not; the field tile shows stage and crop, not readiness (`view-model.ts:129-148`). - still open
+  - The weed story is adjacent but not the flush story. `FieldPassPlanner` teaches the *mechanical weed pass* window from `weedStage`/`weedPressure` (`field-ops-plan.ts:104-175`), while cultivation's flush effect (`tillWeedMultiplier`, `crop-operations.ts:1580-1583`) has no surface and no planting interval guidance. - still open
+  - Refusals are codes, not teaching: the no-till conflict carries `tillageSystem` and `reason` (`registry-work-orders.ts:534-539`) but the banner does not render them as a named policy, and there is no wet-ground next window. - still open
+  - Calibration is again silent: an overdue `cultivator_depth` routine multiplies seedbed quality by 0.8 (`crop-operations.ts:124,1853-1865`; interval 365 days, `calibration.ts:84-98`), and the dossier only prints days since (`equipment-desk.tsx:1010-1037`). - _likely addressed - verify_ (wave: "calibration state")
+  - The wear link is missing: a low-condition cultivator lowers residue retention and raises compaction retention (`crop-operations.ts:1872-1893`) but the dialog preview does not reflect it. - still open
+  - No cultivation log; a second shallow pass has no cost/benefit readout, and the player cannot tell it apart from the first. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

@@ -127,3 +127,21 @@ Legend: yes = the mode has a working, feature-specific path; partial = reachable
 - Cost-share math, practice cost basis, payment lag, eligibility checks, calibration bands and posting are engine-owned; the UI presents the split and reconciles the result.
 - CRP enrollment state belongs to the CRP program; the UI reads it for the conflict check.
 - Field conservation condition is derived by the environmental systems; the UI displays it.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-11-finance-programs-land-and-competitors.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: certification/program matching, capacity ownership split, lien release card, typed readouts, position book, lender/tax cards.
+- **Still open** (this report's own Gaps):
+  - The three-step ribbon, the practice picker and the split bar do not exist; the EQIP tools are only specialist buttons labelled by humanized tool name (`action-catalog.ts:1222-1243`). - still open
+  - The preapproval is invisible as status: it is a string marker in `programsState.applications` (`tools/registry/programs.ts:213-219`), and `collectEntityRecords` cannot turn strings into records (`records.ts:189-224`), so `ProgramsDesk` never lists it. - still open
+  - `apply_eqip_preapproval` ignores caller cost, acres and approved (`tools/registry/programs.ts:1413-1415`) and returns `ignoredArgs` (`:1502`); the form still invites those inputs, inviting the exact "I typed it, so it counts" misconception. - still open
+  - The CRP conflict is only a post-submit `PROGRAM_CONFLICT` with the raw applications array (`tools/registry/programs.ts:1479-1485`); no parcel list, no alternative-field affordance. - still open
+  - The practice planner has no cost basis; the claim computes it from work-order or recorded cost with a calibrated fallback (`tools/registry/programs.ts:962-985`) and discloses the fallback note (`:1119-1130`), but the player sees that only after committing. - still open
+  - There is no status tracker and no preapproval decision date; the only cost-share deadline is keyed to `cost_share:`/`program_doc:cost_share` markers (`observe-alerts.ts:938-946`), which an `eqip_preapproval:` or `eqip:` marker does not match. - still open
+  - The payment appears as a `grant_payment` deadline with an amount and no enabling tool (`observe-alerts.ts:471-490`); the receipt has no reconciliation line, and `settlementPreview` returns undefined because `paymentCents` is not a recognised net key (`settlement-preview.ts:36-52`). - still open
+  - `language.ts` has no entries for `PRACTICE_BEFORE_APPROVAL`, `ALREADY_PREAPPROVED`, `CONSERVATION_NONCOMPLIANCE`, `ALREADY_APPLIED` or `PROGRAM_CONFLICT`, so refusals fall back to humanized codes (`language.ts:3-38`). - still open
+  - `hints.ts` has no EQIP hint (`hints.ts:3-32`), `glossary.ts` has no cost-share, preapproval or CRP entry, and `suggestions.ts` never proposes a conservation practice (`suggestions.ts:97-341`). - still open
+  - The application, work and payment history is not inspectable: there is no list of past EQIP preapprovals, claims or receipts anywhere. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

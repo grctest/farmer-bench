@@ -138,3 +138,21 @@ Legend: yes = the requirement is fully available in that surface; partial = a na
 - Complaint recording, neighbour standing and Night settlement are engine rules.
 - A noise range around the scouted pressure is an engine statistic; until it exists the UI shows the point estimate with its confidence word.
 - If the engine does not publish hidden pressure or a damage forecast, the UI shows an honest unavailable state rather than a UI guess.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): unified sale-gate banner across livestock/milk/flower/grain; herd-work slice; field-card primitive; workspace tabs; ~75 code sentences.
+- **Still open:**
+  - There is no Wildlife tab and no field wildlife card. `wildlifeObservation` (pressure, age, confidence, stale, bird damage) is projected into `context.fields` but no component renders it.
+  - Scouting is a generic action: the fee, the dated observation and the species hint appear only in the engine preview/result, never before the walk.
+  - The control catalogue at `desks.ecology.wildlife` is unread, so a player cannot compare targets, crop coverage, cost, efficacy or duration.
+  - The install dialog is the one-size `ActionDialog`; there is no "this netting covers corn against deer" match line, no expected reduction and no expiry before confirm.
+  - No control timeline: expiry is a bare number of days on a row, not a dated strip with the pressure line underneath.
+  - No complaint card: `wildlifeCropDamageComplaint` (`wildlife.ts:633-648`) becomes a high-severity alert (`:864-884`), and the Neighbours desk only shows aggregate counts.
+  - No standing panel that ties a complaint to a standing delta or shows what improves it.
+  - No protected-versus-unprotected comparison, so the defence cannot be measured.
+  - No suggestion card for a stale observation or a control expiring this week; the pest alert path only offers the generic scout action.
+  - Glossary has no entries for exclusion, repellent, habituation or standing, so the first-use explanation the prompt asks for is missing.
+  - Rows are matched by regex against the bounded generic record walk (`pest-plan.ts:521-522`; `sessions/records.ts:178-231`, 14-field cap at `:125`), so a renamed field silently drops a row.
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

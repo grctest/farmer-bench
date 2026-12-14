@@ -128,3 +128,19 @@ Legend: yes = the mode supports it today; partial = a raw readout or one leg exi
 - Commission, transport and relist fees are engine values (`machinery.ts:1899-1907`).
 - Work-order binding comes from the machinery system.
 - Auction scheduling and buyer demand come from the market calendar.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: in-progress.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`.
+- **Delivered since the report:** market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - The estimate never reaches the player: `get_auction_quote` computes the realised gross, the settlement fees and ignored caller args (`quotes.ts:532-615`), but no `*-plan.ts` or desk calls it, and the auctions engine slice with `grossEstimateCents`/`reserveMet` (`observe-views.ts:1084-1093`) is collapsed to a count by `sliceFacts` (`market-depth.tsx:594-611`).
+  - Reserve risk is invisible: the reserve is compared against the gross hammer, not the net (`machinery-auction.ts:221-246`), and a reserve above the estimate simply fails as `not_sold` with no warning before the player commits.
+  - Fees are not stated before commitment: the first listing posts no fee at all, and the 7,500¢ relist fee is charged only on a passed lot (`machinery-auction.ts:448-482`); the form says none of this, so the player cannot see that a pass costs money.
+  - The passed lot is a dead end in the UI: the data carries `grossCents`, `reservePriceCents`, `relistCostCents` and `reason: 'reserve_not_met'` (`machinery-auction.ts:240-270`), but no card offers `Relist at $X` or `Withdraw`.
+  - The settlement has no ticket: the sold branch returns hammer, commission, transport, proceeds and gain/loss (`machinery-auction.ts:330-345`) but the player sees only the code sentence; the journal details expander is the only place the raw keys appear (`journal-panel.tsx:203-225`).
+  - A bound machine blocks listing with a bare `MACHINE_IN_USE` and no enabling tool (`machinery-auction.ts:57`, `179`, `411`); the dependency check warns but offers no Finish/Reassign control (`equipment-desk.tsx:1296-1300`).
+  - No auction calendar or next date: listings live in `machineAuctions` with `listedYearIndex`/`listedDay` but no scheduled sale day or next-auction date is projected.
+  - The reveal is not an event: there is no flip, no `SOLD`/`PASSED` stamp, and no top-bid ladder (the bid ladder exists only in the livestock variant of `get_auction_quote`, `quotes.ts:600-614`).
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

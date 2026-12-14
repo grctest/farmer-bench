@@ -132,3 +132,19 @@ Legend: yes = reachable and complete for the requirement; partial = reachable bu
 - Credit price and NAV booking are engine and catalog truth; the UI shows the settled receipt.
 - Program definitions and practice lists come from the catalog; the UI renders them without inventing programs.
 - The permanence window and reversal rules are engine rules; the UI explains them in plain language.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): workspace tabs; ~75 code sentences.
+- **Still open:**
+  - There is no `CreditsDesk` component under `src/_astro/src/components/game/`. The closest surfaces are `programs-desk.tsx` (generic program records, financials, timeline, audit, NAV delta) and `certification-desk.tsx` (certifications and audits).
+  - The engine publishes an ecosystem slice - records with `programId`, `status`, `creditsIssued`, `settlementQuoteCents`, `evidenceLogged` and `enablingTool` (`observe.ts:2077-2088`, assembled at `observe-views.ts:1359-1375`) - but `SalesDeskView.ecosystem` is `unknown` (`protocol.ts:815`) and no desk reads it; `market-desk.tsx:731` dumps it through `EngineSlice`.
+  - There is no claim-map matrix, no practice-by-program grid and no single-owner check in the UI; `ecosystemStackingConflict` (`ecosystem-markets.ts:288`) is never surfaced.
+  - No evidence timeline: `programTimeline` reads the record's own deadline/end/spot-check/audit fields, not dated practice evidence with stale detection (`ecosystemEvidenceValid`, `ecosystem-markets.ts:201`).
+  - No verification wizard: `ProgramApplicationWizard` is for applications, and the `eco-credits` action goes straight to a one-screen form and confirm.
+  - No permanence ledger and no clawback card; `ecosystemPermanenceClawback` and `ecosystemPendingClawbackCents` have no consumer, and `finance-desk.tsx` NAV buckets would not label at-risk credits.
+  - `src/_astro/src/game/suggestions.ts:97-335` has no "evidence missing", "record stale" or "verification window closing" nudge.
+  - `src/_astro/src/game/glossary.ts:18-423` lacks "permanence", "clawback" and "program-year".
+  - `src/_astro/src/components/game/programs-desk.tsx:106-440` shows financials, timeline, spot check, audit and NAV delta per record but has no program-level aggregation, no at-risk value and no estimate/settled legend.
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

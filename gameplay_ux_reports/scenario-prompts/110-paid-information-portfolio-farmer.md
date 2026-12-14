@@ -144,3 +144,22 @@ Legend: yes = a dedicated, complete surface exists; partial = the capability exi
 - Purchase prices, renewal dates and lag are engine and catalog authority; the UI displays them.
 - Forecast scoring and strip-trial statistics are engine models; the UI presents their published results.
 - Information cost posting and NAV are engine authority; the UI reconciles the ledger.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): unified sale-gate banner across livestock/milk/flower/grain; ~75 code sentences.
+- **Still open:**
+  - The `information` desk slice is `unknown` (`protocol.ts:943`), so `info-desk.tsx:238-239` reads `context.desks?.information` as a loose record and every card is a heuristic over records rather than a typed portfolio.
+  - No portfolio table: the desk has separate "My sensors", "Subscriptions" and "Advice reads" blocks (`info-desk.tsx:468-691`), each missing cost, purchase date or band before/after.
+  - No band-comparison card: `readBands` (`sensor-plan.ts:282-330`) produces one row per analyte with its current band, never the wide/narrow pair, and `info-desk.tsx:399-453` renders it without an "estimate" label.
+  - Freshness is binary: only a `daysLeft <= 14` banner (`info-desk.tsx:235-237`), no `fresh / ageing / stale` words with an age in days and a renew action.
+  - Forecast scoring is aggregate (`sensor-plan.ts:385-426`): no per-forecast horizon, realised outcome or plain-language skill line; pending forecasts have no "horizon passed, not scored" row.
+  - Strip trials show interval, confidence and replicates (`info-desk.tsx:821-839`) but never say whether the interval spans zero, and there is no "use in a decision" link.
+  - No decision ledger, so information spend never connects to the sale or input it informed.
+  - `buy_sensor`, `subscribe`, `run_strip_trial`, `get_sensors`, `get_subscriptions`, `get_trial_results`, `get_forecast_calibration` and `get_value_of_information` are specialist rows; only `submit_forecast` is mapped (`action-catalog.ts:590-595`).
+  - No cancel-subscription verb is surfaced (`subscribe` at `info-economy.ts:453`; the desk only warns).
+  - No suggestion card for an expiring feed or a wide band; `suggestions.ts` has no information branch.
+  - Sensor duplicate refusal is not shown: no highlighted existing row.
+  - `get_value_of_information` exists (`info-value.ts:80`) but the UI never says `unavailable` - it simply omits the concept.
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

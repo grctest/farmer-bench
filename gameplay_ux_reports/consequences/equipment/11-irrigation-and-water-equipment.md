@@ -137,3 +137,21 @@ Legend: yes = the surface shows it with real values today; partial = only some v
 - Water application, drought severity, uniformity, burst outcomes, well capacity and right checks are engine models; the UI displays them.
 - Energy cost, repair cost, structure condition and settlement are engine/catalog truth.
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-01-consequence-chains.md`.
+- **Delivered since the report** (wave run, per the area plan): work-window strip with wrap-around, alert ranking/dedupe/critical floor, HUD deadline pin, herd care-due card.
+- **Still open:**
+  - `IrrigationPassWizard` lets the player open the irrigation form while the water-right gate reads `unknown` or `0 ML left`; `rightOk` only drives a muted text line, not `canNext` or the confirm button (`irrigation-pass-wizard.tsx:181-207`, `365-372`). The engine already refuses with `WATER_RIGHT_EXPIRED` / `NO_WATER_RIGHT` (`water-rights.ts:1471-1472`).
+  - The plan shows the field's current `soilWaterMm` but not the target band, deficit or excess, so the prompt's central misconception - "more water is always better" - is not corrected anywhere (`irrigation-pass-wizard.tsx:403-407`; `water-plan.ts:686-754` publishes Kc, stress and stage weight but no band).
+  - No expected yield benefit is shown before a run; the preview prices litres, kWh and $ but not the crop outcome (`irrigation-pass-wizard.tsx:275-324`).
+  - The well margin is not in the preview: `wellCapacityLpm` feeds a daily-capacity gauge on the desk (`water-desk.tsx:518-538`) but the wizard's gate list shows only machine, right and field (`irrigation-pass-wizard.tsx:182-207`).
+  - The Pivot panel has no condition, hours, fuel, service ring or winterisation state; it reads `pivotUniformityPct` from fields plus machine LPM/status (`water-desk.tsx:830-888`), while those facts sit in the machine dossier under Equipment (`equipment-desk.tsx:758-1074`).
+  - A burst is one global alert with one id and one repair button (`water-desk.tsx:466-482`; `water-plan.ts:409-428`). It neither lists the blocked fields nor shows the repair window per field, though the engine models both (`water-rights.ts:951-968`, `1021-1121`).
+  - There is no water-system status card and no stock-water trough card. Trough freezing is represented only by the herd water action and a herd reserve number (`action-catalog.ts:225-232`; `view-model.ts:168-172`).
+  - The desk reads only `infrastructure.assets` and `infrastructure.winterisation` from the server projection (`water-desk.tsx:350-373`); the published `power`, `structures`, `assetWatch` and `binDustRisk` slices go unused (`observe-views.ts:2240-2352`).
+  - Source comparison has no caption and no unit toggle, and energy appears only for passes already posted today (`water-desk.tsx:611-692`, `539-545`).
+  - The empty state names the absence, not the fix: there is no "buy a pivot, secure a right" next action (`water-desk.tsx:568-571`).
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

@@ -21,14 +21,17 @@ import {
   pestGroups,
   type PlantBackGate,
   plantBackGate,
+  protectionLabelCatalog,
   type ProtectionOption,
   protectionCompare,
   protectionReadouts,
   type ResistanceBand,
   type ResistanceHistoryEntry,
+  type ResistanceProgram,
   type ResistanceRisk,
   resistanceAdvice,
   resistanceHistory,
+  resistancePrograms,
   resistanceRisk,
   type ThresholdStatus,
   thresholdStatus,
@@ -197,6 +200,8 @@ export function PestDesk({ context, actions, onOpenAction }: DeskProps) {
     return args;
   };
   const history = resistanceHistory(context.records);
+  const programs = resistancePrograms(context.fields);
+  const labelCatalog = protectionLabelCatalog(context.desks?.pest);
   const plantBack = plantBackGate(
     asRecord(asRecord(context.observation)['v6'])['labelGateInputs'],
   );
@@ -331,6 +336,8 @@ export function PestDesk({ context, actions, onOpenAction }: DeskProps) {
         onOpenAction={onOpenAction}
         plantBack={plantBack}
       />
+
+      <ProtectionLabelCatalogPanel catalog={labelCatalog} />
 
       <WeedScreen context={context} />
 
@@ -1031,16 +1038,18 @@ export function PestDesk({ context, actions, onOpenAction }: DeskProps) {
                     variant={
                       chip.stale
                         ? 'destructive'
-                        : (chip.ageDays ?? 0) > 14
+                        : chip.ageDays === null || chip.ageDays > 14
                           ? 'outline'
                           : 'secondary'
                     }
                   >
                     {chip.stale
                       ? 'stale'
-                      : (chip.ageDays ?? 0) > 14
-                        ? 'aging'
-                        : 'fresh'}
+                      : chip.ageDays === null
+                        ? 'age not published'
+                        : chip.ageDays > 14
+                          ? 'aging'
+                          : 'fresh'}
                     {chip.ageDays === null ? '' : ` · ${chip.ageDays} d`}
                   </Badge>
                   {chip.confidencePct === null ? null : (
@@ -1120,6 +1129,7 @@ export function PestDesk({ context, actions, onOpenAction }: DeskProps) {
               </Badge>
             )}
           </div>
+          <ResistancePrograms programs={programs} />
           <ResistanceHistory entries={history} />
         </CardContent>
       </Card>
@@ -1852,5 +1862,206 @@ function StageWindowStrip({ entries }: { entries: readonly Fact[] }) {
         </span>
       ))}
     </div>
+  );
+}
+
+function ResistancePrograms({
+  programs,
+}: {
+  programs: readonly ResistanceProgram[];
+}) {
+  if (programs.length === 0) {
+    return (
+      <p className={`text-xs ${MUTED}`}>
+        No field publishes a persisted resistance factor yet.
+      </p>
+    );
+  }
+  return (
+    <div className="overflow-auto">
+      <h3 className={LABEL}>Persisted field resistance</h3>
+      <table className="w-full text-xs tabular-nums">
+        <caption className="sr-only">
+          Same-mode resistance persisted on each field
+        </caption>
+        <thead>
+          <tr className="border-b text-left text-muted-foreground">
+            <th scope="col" className="py-0.5 font-medium">
+              Field
+            </th>
+            <th scope="col" className="py-0.5 text-right font-medium">
+              Same-mode
+            </th>
+            <th scope="col" className="py-0.5 text-right font-medium">
+              Last spray
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {programs.map((program) => (
+            <tr key={program.fieldId} className="border-b border-border/50">
+              <th scope="row" className="py-0.5 text-left font-mono font-normal">
+                {program.fieldId}
+              </th>
+              <td className="py-0.5 text-right">
+                <span
+                  className={
+                    program.resistance >= 0.75
+                      ? 'text-destructive'
+                      : program.resistance >= 0.5
+                        ? 'text-warning'
+                        : ''
+                  }
+                >
+                  {Math.round(program.resistance * 100)}%
+                </span>
+              </td>
+              <td className="py-0.5 text-right">
+                {program.lastSprayMode === undefined ? (
+                  <span className={MUTED}>not reported</span>
+                ) : (
+                  <span>
+                    {program.lastSprayMode}
+                    {program.lastSprayDay === undefined
+                      ? ''
+                      : ` · day ${program.lastSprayDay}`}
+                  </span>
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className={`mt-1 text-[11px] ${MUTED}`}>
+        Same-mode factor from the field record. The engine&apos;s spray gate is
+        not published here, so alternate modes before a pass is refused; the
+        mode history below is a record-based proxy, not the persisted factor.
+      </p>
+    </div>
+  );
+}
+
+function labelMetric(value: number, unit: string): string {
+  return `${Math.round(value * 100) / 100} ${unit}`;
+}
+
+function ProtectionLabelCatalogPanel({
+  catalog,
+}: {
+  catalog: ReturnType<typeof protectionLabelCatalog>;
+}) {
+  const [productId, setProductId] = useState<string | undefined>();
+  if (catalog.labels.length === 0) return null;
+  const selected =
+    catalog.labels.find((label) => label.productId === productId) ??
+    catalog.labels[0];
+  if (selected === undefined) return null;
+  const rows: readonly { label: string; value: string }[] = [
+    {
+      label: 'Max rate',
+      value: labelMetric(selected.maxRateLPerAcre, 'L/ac'),
+    },
+    ...(selected.annualMaxRateLPerAcre === undefined
+      ? []
+      : [
+          {
+            label: 'Season max',
+            value: labelMetric(selected.annualMaxRateLPerAcre, 'L/ac'),
+          },
+        ]),
+    {
+      label: 'Wind cap',
+      value: `${labelMetric(selected.maxWindMph, 'mph')} (${labelMetric(selected.maxWindMs, 'm/s')})`,
+    },
+    { label: 'PHI', value: `${selected.phiDays} d` },
+    { label: 'REI', value: `${selected.reiHours} h` },
+    { label: 'Rainfast', value: `${selected.rainfastHours} h` },
+    { label: 'Buffer', value: `${selected.bufferM} m` },
+    ...(selected.plantBackDays === undefined
+      ? []
+      : [{ label: 'Plant-back', value: `${selected.plantBackDays} d` }]),
+    ...(selected.stageCutoffStage === undefined
+      ? []
+      : [{ label: 'Stage cut-off', value: titleCase(selected.stageCutoffStage) }]),
+    ...(selected.stageWindow === undefined
+      ? []
+      : [
+          {
+            label: 'Stage window',
+            value: selected.stageWindow.map(titleCase).join(' - '),
+          },
+        ]),
+    ...(selected.minTemperatureF === undefined &&
+    selected.maxTemperatureF === undefined
+      ? []
+      : [
+          {
+            label: 'Temperature',
+            value: `${selected.minTemperatureF ?? '?'}-${selected.maxTemperatureF ?? '?'} °F`,
+          },
+        ]),
+  ];
+  const flags = [
+    ...(selected.restrictedUse === true ? ['restricted use'] : []),
+    ...(selected.bloomRestricted ? ['no bloom spray'] : []),
+    ...(selected.crops === undefined
+      ? []
+      : [`labelled crops: ${selected.crops.join(', ')}`]),
+  ];
+  return (
+    <Card>
+      <CardContent className="space-y-2">
+        <div className="flex flex-wrap items-baseline gap-2">
+          <h2 className="font-medium">Crop protection labels</h2>
+          <Badge variant="secondary">provisional magnitudes</Badge>
+        </div>
+        <div className="flex flex-wrap gap-1">
+          {catalog.labels.map((label) => (
+            <Button
+              key={label.productId}
+              size="sm"
+              variant={
+                label.productId === selected.productId ? 'secondary' : 'outline'
+              }
+              aria-pressed={label.productId === selected.productId}
+              onClick={() => setProductId(label.productId)}
+            >
+              {titleCase(label.productId.replace(/-/g, ' '))}
+            </Button>
+          ))}
+        </div>
+        <div className="flex flex-wrap items-baseline gap-2 text-xs">
+          <span className="font-mono font-semibold">{selected.productId}</span>
+          {flags.map((flag) => (
+            <Badge key={flag} variant="outline">
+              {flag}
+            </Badge>
+          ))}
+        </div>
+        <dl className="grid grid-cols-2 gap-x-3 gap-y-0.5 text-xs sm:grid-cols-3">
+          {rows.map((row) => (
+            <div key={row.label} className="contents">
+              <dt className={MUTED}>{row.label}</dt>
+              <dd className="text-right tabular-nums">{row.value}</dd>
+            </div>
+          ))}
+        </dl>
+        {catalog.stageLadder.length === 0 ? null : (
+          <p className={`text-[11px] ${MUTED}`}>
+            Stage ladder: {catalog.stageLadder.map(titleCase).join(' → ')}
+          </p>
+        )}
+        {catalog.reiModes.length === 0 ? null : (
+          <p className={`text-[11px] ${MUTED}`}>
+            REI entry modes: {catalog.reiModes.join(', ')}
+          </p>
+        )}
+        <p className={`text-[11px] ${MUTED}`}>
+          {catalog.basis === undefined
+            ? 'Engine label magnitudes, not a settlement input.'
+            : `Basis: ${catalog.basis}. These magnitudes drive advisories and dockage, never a block.`}
+        </p>
+      </CardContent>
+    </Card>
   );
 }

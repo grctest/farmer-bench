@@ -124,3 +124,18 @@ Legend: yes = the mode supports it today; partial = a raw readout or one leg exi
 - Disease-control movement restrictions come from the herd-health system.
 - Cull pricing and gates come from the livestock engine (`livestock-sale-gate.ts:123-143`).
 - Rendering contracts and biosecurity infrastructure depend on the building/catalog system.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: in-progress.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`.
+- **Delivered since the report:** market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - Deadstock is invisible in the Herd page: deaths are herd `movements` (`observe-views.ts:1154-1157`) and the Health tab shows only the sale block from withdrawal clocks plus alerts (`animals-desk.tsx:711-721`); `saleBlock` never reads deadstock (`herd-plan.ts:625-652`), so a herd with a dead animal looks normal until a sale is refused.
+  - The disposal slice is thrown away visually: `slices.disposal` carries `herdId`, `deathDay`, `deadlineHours`, `disposed`, `daysSinceDeath` and `enablingTool` (`observe-views.ts:1154-1185`), but `EngineSlice` collapses an array to "N rows" (`market-depth.tsx:594-611`, `market-desk.tsx:726`).
+  - The refusal is misclassified and unactionable: `DEADSTOCK_NOT_SALEABLE` is absent from `HELD_CODES` (`outcome-banner.tsx:20-28`), `CODE_TEXT` has no sentence for it (`language.ts:3-30`), and the next-step button cannot resolve `manage_livestock action:depopulate` because no action has that `toolName` (`GameScreen.tsx:1116-1119`), so the player sees "Next step: manage_livestock action:depopulate" as text.
+  - Disposal is not a first-class verb: only `husbandry-vaccinate`, `-deworm`, `-shear` and `-bedding` are catalog actions (`action-catalog.ts:354-390`), and the `dispose` catalog id is `collect_waste` for manure/compost (`action-catalog.ts:574-581`), not deadstock.
+  - No countdown or compliance banner anywhere: `deadStockDeadlineHours` and the compounding clock (`livestock-husbandry.ts:1523-1600`) have no surface, so an overdue carcass is discovered only when a fine posts.
+  - No paired inbox contrast: the inbox is a flat list of informational results (`inbox-card.tsx:1-120`), and the journal receipt shows one code sentence per call (`journal-panel.tsx:166-187`).
+  - The deadstock refusal cannot be retried from the card because it stays in the transient outcome area, not in a persistent inbox entry.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

@@ -132,3 +132,20 @@ Legend: yes = the mode supports it today; partial = a raw readout or one leg exi
 - Haircut percentages, bucket definitions and scoring formulas are engine and scoring calibration (`scoring.ts:1077-1109`).
 - What counts as a saleable asset and its realized price is catalog and market truth.
 - Rank thresholds and outcome bands are scoring rules; the UI explains them but cannot change them (`scoring.ts:1318-1330`).
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: in-progress.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`.
+- **Delivered since the report:** market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - NAV is demoted: it is appended to the Cash/Debt line (`view-model.ts:286-290`), while the Money desk spends its top panels on Exposure, Credit line and Borrowing base before NAV (`finance-desk.tsx:524-581`), so the scoreboard number is not glanceable.
+  - There is no liquidation basis in the UI: `FORCED_LIQUIDATION_HAIRCUTS` (`scoring.ts:1077-1109`) and `forcedLiquidationNav` (`scoring.ts:1270-1290`) are never projected, so the player cannot see the gap the prompt calls the haircut.
+  - The NAV panel shows a residual `pass`/`fail` (`finance-desk.tsx:791-806`) but not the holding-minus-forced difference, which is the number that matters when a bank asks what the farm would fetch.
+  - The basis is silently dropped at the wire: `RunNavSnapshot.navBasis` (`facade.ts:126-140`) exists, `FinanceView.navBasis` is declared (`protocol.ts:132-138`), yet `buildTurnContext` sets only `navCents` (`observation.ts:1035-1043`) - a bankrupt farm could show a forced NAV in the HUD without saying so.
+  - No bucket inspection: the ledger rows (`finance-desk.tsx:275-283`) are static labels and amounts, with no item list, valuation note, or sale comparables behind them.
+  - The Settlement desk's priority/recovery/discharge tabs read generic records (`settlement-plan.ts:268-364`), so they stay empty until an insolvency-shaped record exists; there is no "what if I had to sell?" sandbox at all.
+  - The season rank is not a rank: the recap shows terminal NAV, components and gates (`season-recap.ts:165-232`), but the score payload has only `outcome`, `profitable`, `profitCents`, `opening` and `terminal` (`protocol.ts:148-154`), so no band or comparison to previous runs can be shown.
+  - A shortfall is a deadline row, not a decision surface: `forcedWindowDeadline` (`scoring.ts:1854-1900`) surfaces as text in the deadline list (`finance-desk.tsx:1021-1045`) with no ranked options, no "sell this first", and no preview.
+  - The overdraft distress path (`credit.ts:574-650`) posts a fee and a rating downgrade with no dedicated bank-sheet explanation.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

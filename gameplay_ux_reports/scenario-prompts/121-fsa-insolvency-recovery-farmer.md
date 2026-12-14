@@ -133,3 +133,19 @@ Legend: yes = surfaced and usable; partial = exists but incomplete, buried or re
 - The terminal settlement posting, ledger balance and NAV are engine-owned (`season/attempt.ts:155-186`).
 - FSA program rules, election dates and support eligibility are catalog and engine truth.
 - The settlement helpers are not all provider-visible today; where a step has no tool, the UI must say so rather than simulate it.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): workspace tabs; ~75 code sentences.
+- **Still open:**
+  - No Distress surface projects the live conditions: `insolventDays`, `negativeCashDays`, `defaultedLoanId`, `mandatoryPaymentFailure` and the forced-liquidation haircut exist in engine state (`scoring.ts:1817-1836`, `1859-1900`) but only a deadline line reaches the dashboard.
+  - `get_insolvency_status` returns `insolvent`, `reason`, `liquidationOrder`, `recoveredCents`, `dischargedCents`, `remainingDebtCents`, `payoutCents` and `advisoryOnly` (`finance.ts:1657-1700`), and no desk calls or renders it; the Money desk's action filter does not even match the tool name (`finance-desk.tsx:43-44`).
+  - The Settlement desk's four tabs are useful but read from entity records with regexes (`settlement-plan.ts:71-207`), so they can show a creditor band or a discharge step only if some record happens to carry the matching field; they cannot show the engine's actual `liquidationOrder`, `recoveredCents`, `dischargedCents` or `payoutCents`.
+  - No trigger checklist with met/not met and evidence; no FSA obligations readout; no election-day explainer beyond a deadline row.
+  - No estimated recovery range before settlement, and no settled figure beside it afterwards.
+  - No terminal banner, no "this ends the run" confirmation, no link to the recap, and no per-action terminal response in the UI.
+  - No second-settlement refusal linked to a receipt; the engine blocks post-terminal calls with `BANKRUPT` (`runner/dispatcher.ts:1206-1218`) but the player sees a bare code.
+  - The recap is generic and does not date the decisive decisions or state what would have changed the outcome.
+  - `get_insolvency_status` is advisory and neutral while solvent (`finance.ts:1657-1690`), which is exactly the quiet early state the Distress card should show - but nothing does.
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

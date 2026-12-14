@@ -138,3 +138,21 @@ Legend: yes = the surface shows it with real values today; partial = only some v
 - Structure decay, storm and flood damage, spoilage, power, fuel burn, greenhouse climate and predation are engine models; the UI displays them.
 - Condition, capacity, energy contracts, decommission liability and settlement are engine/catalog truth.
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-01-consequence-chains.md`.
+- **Delivered since the report** (wave run, per the area plan): work-window strip with wrap-around, alert ranking/dedupe/critical floor, HUD deadline pin, herd care-due card.
+- **Still open:**
+  - There is no farmstead overview. Structures are split between the Equipment desk record list and the Storage desk, so the barn, bin, tank, water system and fence are never shown as one set of living assets (`equipment-desk.tsx:668-684`; `storage-desk.tsx:320-356`).
+  - The engine already publishes structure condition, resale, `stormDamagePct`, `floodProtected` and `cause` (`observe-views.ts:2274-2287`), plus `binDustRisk` and `assetWatch`, but no frontend reads them; only `winterisation` and `assets` are read from that projection (`water-desk.tsx:350-373`).
+  - `PowerPanel` rebuilds power state from machines and records (`power-panel.tsx:119-127`; `power-plan.ts:213-231`) instead of the engine's `power` slice, so an active outage can still read "outage ok" when fuel is adequate (`riskLine` `:49-73`). Outage day count, cause and generator reserve hours are never shown.
+  - Automation load is never compared with generator backup. The automation card lists a per-asset `Power kW` badge and upkeep (`equipment-desk.tsx:1344-1395`), while the engine publishes the installed load and reserve hours (`observe-views.ts:2307-2308`).
+  - There is no fuel board: tank levels are per asset, with no aggregate tank, reserve line, diesel price, grade at the machine or delivery action. `LOW_FUEL_PCT` exists as a constant only (`power-plan.ts:23`).
+  - No storm forecast card and no protection comparison; `SANDBAGGING_COST_CENTS` and the storm-damage bounds exist in the engine (`infrastructure-assets.ts:122-157`) with no surface.
+  - No incident center. Storage heating and dust risk surface as small badges, not as status cards with cleanup quotes and containment (`storage-desk.tsx:349-356`).
+  - No protected-cultivation climate card, no fence/predation card, and no energy-site or decommission-liability card; the `energy` and `digester` actions are generic catalog buttons (`action-catalog.ts:842-864`).
+  - Contents saved or lost are not itemised when a structure fails; the bin card lists lots but does not reconcile a loss.
+  - Fuel and energy entries reach the journal as generic turn lines (`language.ts:66-76`), not as a receipt the player can reconcile.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

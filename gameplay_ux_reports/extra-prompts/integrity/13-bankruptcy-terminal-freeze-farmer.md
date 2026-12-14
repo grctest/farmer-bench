@@ -129,3 +129,21 @@ Legend: yes = fully supported today; partial = some evidence or engine backing b
 - Bankruptcy detection, terminal call guards and scoring are engine authority (`scoring.ts:1071-1074`, `1817-1845`; `dispatcher.ts:1207-1217`); the UI displays one resolved outcome and never decides it.
 - The persisted terminal snapshot belongs to the store; the table compares what it says with the live and scored values.
 - If the terminal outcome is not published, the report keeps an honest unavailable state.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-04-information-integrity-interaction-validity.md`.
+- **Delivered since the report** (wave run, per the area plan): evidence drawer, release panel + `GET /release`, integrity and run-verify tabs (Boundaries/Records/Money), info workbench, scheduler fairness.
+- **Still open:**
+  - Bankruptcy is displayed as completion. `finalize` sets `status = 'completed'` whenever the outcome is not `interrupted` (`manager.ts:1065-1072`), and the game opens the recap on `status === 'completed'` (`GameScreen.tsx:249-254`). The recap is headed "Season complete" (`season-recap.tsx:76-81`) and the bankruptcy appears only as one outcome row deep in the score section (`game/season-recap.ts:222`).
+  - The outcome never reaches the client: `session_completed` carries `outcome` (`manager.ts:1081-1085`) but both screens subscribe only to refresh (`GameScreen.tsx:102-112`, `205-214`), and `SessionView` has no outcome field (`protocol.ts:572-600`).
+  - There is no plain-language reason. `bankruptcyReason` returns codes - `loan_default`, `payment_failure_cascade`, `insolvent`, `persistent_negative_cash` (`scoring.ts:1817-1845`) - and the dispatcher's blocked envelope passes `reason` straight through (`dispatcher.ts:1207-1217`), which the turn summary copies as `message` (`manager.ts:901-915`). `explainCode('BANKRUPT')` falls back to "Bankrupt." (`language.ts:32-38`).
+  - The blocked action is misleading rather than explained: after bankruptcy `availableTools` is empty (`dispatcher.ts:1632-1636`), so every action renders disabled with the generic reason "Not available in this phase" or "Requires <prerequisite>" (`action-catalog.ts:1227-1244`). Nothing says the season is over.
+  - Freeze is engine-correct but only partly mirrored in the UI. The Manual screen disables advance and submit on terminal status (`PlayScreen.tsx:250-256`, `598-614`, `947`), while the Guided screen's buttons are gated by `busy` and the empty tool list, not by a terminal state.
+  - The three views are never compared: live run (session status), snapshot (replay state shows cash, debt, NAV and ledger counts, `protocol.ts:203-214`; `RunDetail.tsx:418-444`) and score (`FarmScoreView`, `protocol.ts:148-154`). A player cannot see that they agree, and a disagreement would be invisible.
+  - The manager stores the terminal score with `scoreRunAtStop` for `completed` and `bankrupt` alike (`manager.ts:1026-1030`), which is correct, but the recap presents it without naming bankruptcy.
+  - The forced-liquidation window is engine-aware: `forcedWindowDeadline` emits a deadline with the haircut gap and affected ids (`scoring.ts:1859-1905`), surfaced in the obligations list (`finance-desk.tsx:1020-1045`) - useful, but it is a deadline chip, not a terminal explanation.
+  - `RunDetail` Summary shows outcome and score (`RunDetail.tsx:147-248`), so the truth exists one navigation away, not at the terminal moment.
+  - No terminal report export, no empty state, and no override probe exist.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

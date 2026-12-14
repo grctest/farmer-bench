@@ -135,3 +135,20 @@ Legend: yes = a dedicated surface exists today; partial = reachable through a ge
 - The ration, gain, disease and mortality models are engine calibration; the UI displays them.
 - Carcass grading, processor capacity and the slot ledger are engine/catalog truth.
 - Settlement, disposal compounding and NAV are engine settlement; the UI reconciles but never recomputes.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-01-consequence-chains.md`.
+- **Delivered since the report** (wave run, per the area plan): work-window strip with wrap-around, alert ranking/dedupe/critical floor, HUD deadline pin, herd care-due card.
+- **Still open:**
+  - Pen condition is published but never shown, so the player cannot see that a muddy pen cuts gain to 85% and a frozen pen to 75% (`observe-views.ts:3629-3636`, `livestock-husbandry.ts:1843-1850`).
+  - The thermal card is a pair of booleans. `thi`, `windChillC`, `thermalThreshold` and `heatDanger` are all in the observation (`observe-views.ts:3548-3571`) but no component renders them beyond a flag and a warning sentence.
+  - The ration card is a list of linked records, not a balance sheet: no component, bunk centimetres per head, phase need or abrupt-switch penalty is previewed (`herd-plan.ts:557-562`, `season-plan.ts:168-189`).
+  - Processor capacity is invisible. `processorCapacityGate` and the per-processor slot ledger (`livestock-processing.ts:110-171`) are only touched inside a tool call, and `processing-desk.tsx` is a generic record desk.
+  - The housing gauge is farm-wide occupancy (`animals-desk.tsx:999-1034`); it never says "this pen is 12 head over its cap and disease pressure is rising".
+  - Mortality is not in the herd observation; the only death trace is the deadstock deadline in the sales slice (`observe.ts:2005-2012`), which the Animals desk does not render.
+  - `readiness.herdCare` carries the due chores, neglect flag, disease severity, bedding age, housing headroom and enabling tool (`observe.ts:1629-1648`) and is unread (`observe.ts:3929`).
+  - The journal feedback is global only - cash, inbox, alerts, deadlines, day, phase (`feedback.ts:13-21`) - so intake or pen-condition losses never appear as their own line.
+  - There is no feedlot empty state or teaching copy; the herd board just says "No herds on the farm yet." (`animals-desk.tsx:934-935`).
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

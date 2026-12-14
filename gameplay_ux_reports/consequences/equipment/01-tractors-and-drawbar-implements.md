@@ -136,3 +136,22 @@ Legend: yes = shipped and reachable; partial = a readout or one path exists but 
 - Wear, breakdown, fuel burn, calibration uplifts and soil effects are engine models (`machinery.ts:277-441`); the UI displays them and never recomputes them.
 - Machine capacity, repair quotes, auction reserves and NAV are engine/catalog truth.
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-01-consequence-chains.md`.
+- **Delivered since the report** (wave run, per the area plan): work-window strip with wrap-around, alert ranking/dedupe/critical floor, HUD deadline pin, herd care-due card.
+- **Still open:**
+  - No fleet board grouped Tractor / Tillage with mode badges: `MachineRow` (`equipment-desk.tsx:233-274`) shows only a Down badge, a repair-days badge and a condition gauge, although `MachineView` carries `laidUp` (`protocol.ts:1051`) and the booking board knows bound orders.
+  - No fuel board: the only fuel readout is a percent gauge inside the dossier (`equipment-desk.tsx:775-787`); there is no reserve line, litres-to-full, price per litre or stranded-order list, and no refuel entry in `action-catalog.ts`.
+  - Calibration is a stamp table (`equipment-desk.tsx:979-1039`) with days since calibration but no overdue verdict, no fuel or seedbed consequence and no calibrate action in the catalog.
+  - Power match is buried after selection and shows kW, not the 75/150/300 hp the prompt uses; `powerCheck` converts hp to kW (`machine-dossier.ts:997-999`, `:1057-1115`) and the gauge plots engine kW against required kW (`equipment-desk.tsx:837-843`).
+  - The tillage action has no machine input at all: `start_work_order` with `operation: 'till'` (`action-catalog.ts:54-62`) declares no `extraInputs`, so the power check cannot gate dispatch.
+  - No tillage depth panel: depth is not an input anywhere; compaction appears only as a post-hoc warning from field fields (`machine-dossier.ts:1204-1214`).
+  - Repair quote has no "what this does not restore": `RepairQuote` (`machine-dossier.ts:20-25`) carries parts, labour, total and days only; wear history is not a tab.
+  - Auction check names dependent orders and fields (`machine-dossier.ts:617-631`) but has no quote, deduction reasons or lien line.
+  - No machine-scoped alert rows or inbox filter; alerts are a flat journal list (`journal-panel.tsx:346-362`).
+  - No year-boundary card for compaction, deep compaction or rooting depth; only machine fields carry over.
+  - No mode badge or lay-up action in the catalog despite `machineLaidUpForYear` (`machinery.ts:769`).
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

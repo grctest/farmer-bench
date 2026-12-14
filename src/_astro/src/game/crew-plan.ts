@@ -11,6 +11,10 @@ const CONTRACTOR_SERVICES = [
   'till',
   'plant',
   'drill',
+  'hauling',
+  'tiling',
+  'baling',
+  'trucking',
 ] as const;
 
 const CLOSED_BOOKING = /cancel|complete|settled|paid|closed/i;
@@ -71,6 +75,8 @@ export interface ContractorQuoteWeekRow {
   readonly crewDays?: number;
   readonly poolCrewDays?: number;
   readonly bookedCrewDays?: number;
+  /** Crew-days the engine says are still bookable this week. */
+  readonly availableCrewDays?: number;
   /** Exact share of the pool already booked, when both counts are published. */
   readonly bookedSharePct?: number;
   readonly baseRateCents?: number;
@@ -102,16 +108,15 @@ export function contractorQuoteTable(
       startDay: week.weekIndex * 7 + 1,
       rateCentsPerAcre: week.quotedRateCents,
       remainingCapacityPct: week.remainingCapacityPct,
-      ...(week.availableCrewDays === undefined &&
-      week.poolCrewDays === undefined
-        ? {}
-        : { crewDays: week.availableCrewDays ?? week.poolCrewDays }),
       ...(week.poolCrewDays === undefined
         ? {}
         : { poolCrewDays: week.poolCrewDays }),
       ...(week.bookedCrewDays === undefined
         ? {}
         : { bookedCrewDays: week.bookedCrewDays }),
+      ...(week.availableCrewDays === undefined
+        ? {}
+        : { availableCrewDays: week.availableCrewDays }),
       ...(week.poolCrewDays === undefined ||
       week.bookedCrewDays === undefined ||
       week.poolCrewDays <= 0
@@ -580,11 +585,7 @@ export const FATIGUE_GAP_THRESHOLD = 70;
 export const LOW_MORALE_GAP_THRESHOLD = 40;
 
 export type CoverageGapReason =
-  | 'injured'
-  | 'ill'
-  | 'time-off'
-  | 'fatigued'
-  | 'low-morale';
+  'injured' | 'ill' | 'time-off' | 'fatigued' | 'low-morale';
 
 export interface CoverageGap {
   readonly workerId: string;
@@ -666,6 +667,13 @@ export interface PayrollRow {
   readonly name: string;
   readonly role: string;
   readonly wageCentsPerHour: number;
+  /** The owner works unpaid, so the row says so instead of pricing labour. */
+  readonly owner: boolean;
+  readonly hoursToday?: number;
+  readonly overtimeHours?: number;
+  readonly payAccruedCents?: number;
+  readonly withheldPayCents?: number;
+  readonly payrollOverdueDays?: number;
 }
 
 export interface PayrollRoleCount {
@@ -680,23 +688,37 @@ export interface PayrollBoard {
 }
 
 /**
- * Hourly rates only. The engine reports wages per hour and no projected
- * hours, so this board never derives a daily or weekly cost. Rows sort by
- * rate, then name and id; role counts sort by count, then role.
+ * Per-worker payroll detail from the published crew projection: the hourly
+ * rate plus the hours, overtime, accrued pay, withheld pay and overdue days
+ * the readiness slice already carries. It never derives a daily or weekly
+ * cost. The owner sorts first and is marked unpaid; the rest sort by rate,
+ * then name and id. Role counts sort by count, then role.
  */
 export function payrollBoard(workers: readonly unknown[]): PayrollBoard {
   const rows = workers
     .map((raw, index) => {
       const record = asRecord(raw);
       const worker = workerIdentity(raw, index);
+      const hoursToday = firstNumber(record, ['hoursUsedToday']);
+      const overtimeHours = firstNumber(record, ['overtimeHours']);
+      const payAccruedCents = firstNumber(record, ['payAccruedCents']);
+      const withheldPayCents = firstNumber(record, ['withheldPayCents']);
+      const payrollOverdueDays = firstNumber(record, ['payrollOverdueDays']);
       return {
         ...worker,
         wageCentsPerHour:
           firstNumber(record, ['wageCentsPerHour', 'hourlyWageCents']) ?? 0,
+        owner: record['owner'] === true || /owner/i.test(worker.role),
+        ...(hoursToday === undefined ? {} : { hoursToday }),
+        ...(overtimeHours === undefined ? {} : { overtimeHours }),
+        ...(payAccruedCents === undefined ? {} : { payAccruedCents }),
+        ...(withheldPayCents === undefined ? {} : { withheldPayCents }),
+        ...(payrollOverdueDays === undefined ? {} : { payrollOverdueDays }),
       };
     })
     .sort(
       (left, right) =>
+        Number(right.owner) - Number(left.owner) ||
         left.wageCentsPerHour - right.wageCentsPerHour ||
         left.name.localeCompare(right.name) ||
         left.workerId.localeCompare(right.workerId),
@@ -773,7 +795,10 @@ export function payrollHold(readinessCrew: readonly unknown[]): PayrollHold {
     const record = asRecord(raw);
     withheldCents += finite(record['withheldPayCents']) ?? 0;
     accruedCents += finite(record['payAccruedCents']) ?? 0;
-    overdueDays = Math.max(overdueDays, finite(record['payrollOverdueDays']) ?? 0);
+    overdueDays = Math.max(
+      overdueDays,
+      finite(record['payrollOverdueDays']) ?? 0,
+    );
   }
   return { withheldCents, accruedCents, overdueDays };
 }
@@ -876,6 +901,50 @@ export function fatigueBand(fatigue: number): FatigueBand {
   if (fatigue >= 80) return 'Overloaded';
   if (fatigue >= 50) return 'Tired';
   return 'Rested';
+}
+
+export interface DayRing {
+  readonly usedHours: number;
+  readonly limitHours?: number;
+  /** Share of the shift cap used, clamped to 0..1; absent without a cap. */
+  readonly usedFraction?: number;
+  /** Where the long-day tick sits on the ring, when the cap passes 10 h. */
+  readonly tickFraction?: number;
+  readonly budgetHours?: number;
+  readonly overtimeHours?: number;
+}
+
+/** Published long-day tick in hours; the ring marks it when the cap allows. */
+export const DAY_RING_TICK_HOURS = 10;
+
+/**
+ * Ring data for a worker card, from published hours only. The fraction is the
+ * used hours over the shift cap; the tick marks the 10-hour long day when the
+ * cap is longer than it. Anything the engine did not publish stays absent.
+ */
+export function dayRing(worker: unknown): DayRing | undefined {
+  const record = asRecord(worker);
+  const usedHours = finite(record['hoursUsedToday']);
+  if (usedHours === undefined) return undefined;
+  const limitHours = finite(record['shiftHours']);
+  const budgetHours = finite(record['hoursBudget']);
+  const overtimeHours = finite(record['overtimeHours']);
+  const fraction =
+    limitHours === undefined || limitHours <= 0
+      ? undefined
+      : Math.max(0, Math.min(1, usedHours / limitHours));
+  return {
+    usedHours,
+    ...(limitHours === undefined ? {} : { limitHours }),
+    ...(fraction === undefined ? {} : { usedFraction: fraction }),
+    ...(fraction === undefined ||
+    limitHours === undefined ||
+    limitHours <= DAY_RING_TICK_HOURS
+      ? {}
+      : { tickFraction: DAY_RING_TICK_HOURS / limitHours }),
+    ...(budgetHours === undefined ? {} : { budgetHours }),
+    ...(overtimeHours === undefined ? {} : { overtimeHours }),
+  };
 }
 
 export interface WorkerReadiness {
@@ -982,9 +1051,7 @@ export function workerReadiness(worker: unknown): WorkerReadiness {
     ...(payrollOverdueDays === undefined ? {} : { payrollOverdueDays }),
     ...(rampDaysRemaining === undefined ? {} : { rampDaysRemaining }),
     ...(nightExposureCount === undefined ? {} : { nightExposureCount }),
-    fatigueBand: fatigueBand(
-      finite(record['fatigue']) ?? 0,
-    ),
+    fatigueBand: fatigueBand(finite(record['fatigue']) ?? 0),
     owner: record['owner'] === true,
   };
 }

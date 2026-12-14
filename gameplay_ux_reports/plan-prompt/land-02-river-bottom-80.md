@@ -137,3 +137,22 @@ Legend: yes = the mode exposes the task end to end; partial = something exists b
 - Whether tile blowouts occur by probability and how repair cost is set are engine rules (`agronomy-field-weather.ts:70-97`; `tile-drainage.ts`).
 - Crop insurance and water rights are separate features.
 - Neighbour auction bid behaviour is engine-driven (`lease-engine.ts:900-967`).
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-11-finance-programs-land-and-competitors.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: certification/program matching, capacity ownership split, lien release card, typed readouts, position book, lender/tax cards.
+- **Still open** (this report's own Gaps):
+  - The flood-risk fact is thrown away in the frontend: the catalog declares `flood_risk` (`parcels.json:20-27`), but `ParcelRow` has no soil class or features (`land-plan.ts:8-15, 139-164`), so the desk cannot show the chip even though the data exists. - still open
+  - No flood brief: the player never sees the low spots, the waterway, drainage capacity, the last flood day or the next storm outlook before buying or planting. - still open
+  - The storm outlook is stranded in Manual: `WeatherView.days` is projected (`protocol.ts:1152-1166`) and rendered by `WeatherCard` (`weather-card.tsx:71-140`), but Guided Farm prints one line of today's weather (`farm-summary.tsx:83-87`). - still open
+  - Drainage is record-shaped, not field-shaped: the water desk lists records and assets (`water-desk.tsx:1152-1210`) but does not summarise tile acres, spacing or depth, outlet mode and condition, blowout history, or the yield risk of waiting. - still open
+  - A blowout is a generic alert line: the engine posts `drainage:blowout:<field>` with a message (`observe-alerts.ts:1157-1160`), and the Alerts tab renders it as plain text (`journal-panel.tsx:346-362`) with no `Repair 12 ac - $X` action. - still open
+  - Zones are a table without a map or history (`water-desk.tsx:1017-1084`), so variable wet spots cannot be read spatially. - still open
+  - History has no wet-year flag (`protocol.ts:1060-1071`), so the flood risk cannot be checked against the field's own past. - still open
+  - The planting form does not surface trafficability or ponding for the chosen field (`action-dialog.tsx:152-185`), so the compaction warning arrives after the choice, not before it. - still open
+  - The auction gives no A-soil rent multiplier in words and no flood-risk premium explanation (`land-desk.tsx:563-624`). - still open
+  - Purchase and sale quotes omit the flood-risk explanation and the capital-gain line (`action-catalog.ts:829-841`; `action-dialog.tsx:241-330`). - still open
+  - `floodProtected` is projected in the machines slice (`protocol.ts:833`) but nothing links it to the field's flood story. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

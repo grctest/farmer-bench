@@ -137,3 +137,22 @@ Legend: yes = the mode exposes the task end to end; partial = something exists b
 - Whether a parcel can be bought at all is catalog state; the UI must not offer a purchase the catalog does not allow.
 - Crop-share and flex lease settlement rules are engine rules.
 - The soil-quality NAV adjustment is engine scoring.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-11-finance-programs-land-and-competitors.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: certification/program matching, capacity ownership split, lien release card, typed readouts, position book, lender/tax cards.
+- **Still open** (this report's own Gaps):
+  - The parcel is a record id, not a place: the map card summarises a field as crop, stage and acres (`selected-entity.tsx:13-42`), and the Land desk's only parcel identity is a table row (`land-desk.tsx:401-435`) with no soil-class chip, feature chips or soil bar. - still open
+  - Tenure is a column, not a concept: `leased` / `owned` appear in the table (`land-desk.tsx:415-421`) but nothing explains that rent is a cost while owned land is an asset, and the glossary note is buried (`glossary.ts:356`). - still open
+  - No lease calendar and no countdown: installments and the notice day exist in the lease record and deadline list (`land-desk.tsx:626-644`; `leases.ts:229-249`) but are never laid out on a year strip before they arrive. - still open
+  - The notice-day decision has no home: `Guided renewal` opens on a lease picker and a 1/3/5-year term choice (`lease-renewal-wizard.tsx:156-195`), with no `renew`, `renegotiate` or `roll` framing and no consequence text for missing it. - still open
+  - Renegotiation is unreachable: the engine records a pending request with a decision deadline (`land-auctions.ts:735-790`), but no card shows the request, the offered rent or the deadline, and the action is not in the catalog. - still open
+  - The auction reads as a purchase: the table shows opening bid and reserve (`land-desk.tsx:583-617`) but not the current high bid, the day it closes or whether your bid is under the reserve. - still open
+  - Purchase has no quote: `buy_land` is not curated (`action-catalog.ts:829-841`), so down payment, closing costs, mortgage, monthly cash effect and NAV change are not framed before the form. - still open
+  - Sale has no settlement story: capital gain and tax are only whatever the generic result payload happens to contain (`action-dialog.tsx:241-330`). - still open
+  - The field information is scattered across three desks instead of the four tabs the prompt describes (`field-desk.tsx`, `water-desk.tsx`, `crop-desk.tsx`), and there is no erosion or soil-quality bar on a parcel card. - still open
+  - Deadlines are one-line `kind · in Nd · amount` entries (`land-desk.tsx:130-140`), not a calendar with a next step. - still open
+  - NAV is a finance panel (`finance-desk.tsx:779-810`; `finance-plan.ts:367-474`) with no link from a parcel or a lease decision. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

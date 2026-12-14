@@ -140,3 +140,20 @@ Legend: yes = the mode exposes the task end to end; partial = something exists b
 - Control values, habituation and persistence are engine and catalog data (`wildlife.ts:96-133`).
 - Plant-count stand loss and lot-quality settlement are engine rules; today damage is a yield factor and a bird-exposure lot effect.
 - A scare device and a guardian animal as crop controls are catalog and engine additions; only bird netting targets crows today.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-05-livestock-and-wildlife.md`):
+  - pond/wildlife/beneficial cards
+- **Still open** (this report's own Gaps):
+  - **The crow card does not exist.** `desks.ecology.wildlife` carries the control catalogue (`src/_elysia/app/src/sessions/observation.ts:646-651`; `src/_elysia/app/src/protocol.ts:945-949`), but no file in `src/_astro` reads `ecology`; the Pest desk is the only wildlife surface. - _likely addressed - verify_ (wave: "pond/wildlife/beneficial cards")
+  - **The pressure estimate is invisible.** `field.wildlifeObservation` publishes pressure, age, confidence and staleness (`observe.ts:3478-3513`), and no frontend reads it; the field card has no wildlife chip. - _likely addressed - verify_ (wave: "pond/wildlife/beneficial cards")
+  - **The season cannot be read.** Peak day 200, a 100-day spread and a 40-260 vulnerability window (`wildlife.ts:55-64`) produce a pressure curve from roughly day 100 to 300 (`wildlife.ts:223-228`) that disagrees with the damage window at both ends, and nothing shows either. - _likely addressed - verify_ (wave: "pond/wildlife/beneficial cards")
+  - **The stand-loss story is not modelled.** Wildlife damage is a yield multiplier at harvest (`src/farmbench/engine/agronomy.ts:1693`) plus sunflower bird exposure on the lot (`src/farmbench/engine/crop-completion-harvest.ts:1108-1157`); plant count is never reduced, so a "stand thinning" line would be fabricated. - _likely addressed - verify_ (wave: "pond/wildlife/beneficial cards")
+  - **Controls are opaque.** No cost, efficacy, duration or habituation appears before purchase, and the only crow-targeting control is bird netting (`wildlife.ts:106-114`); there is no scare device. - _likely addressed - verify_ (wave: "pond/wildlife/beneficial cards")
+  - **No removal path.** `install_wildlife_control` is the only control tool (`registry/wildlife.ts:27-266`), so a habituated net cannot be taken off the field. - _likely addressed - verify_ (wave: "pond/wildlife/beneficial cards")
+  - **Staleness is unprotected.** A 31-day-old sighting is labelled stale in data but silently replaced by hidden pressure for the payback check (`wildlife.ts:699-703`). - _likely addressed - verify_ (wave: "pond/wildlife/beneficial cards")
+  - **No crow suggestion or glossary anchor.** `suggestions.ts` has no wildlife branch (`src/_astro/src/game/suggestions.ts:291-305`), and `glossary.ts` has no wildlife, threshold or habituation term. - _likely addressed - verify_ (wave: "pond/wildlife/beneficial cards")
+  - **Scouting has a hidden consequence.** `scout_wildlife` activates the damage model on the field (`registry/wildlife.ts:36, 102-103`), and the player UI never says so. - _likely addressed - verify_ (wave: "pond/wildlife/beneficial cards")
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

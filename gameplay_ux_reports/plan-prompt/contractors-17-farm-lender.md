@@ -133,3 +133,19 @@ Legend: yes = a dedicated surface exists today; partial = reachable through a ge
 - Credit pricing, covenant math, collateral valuation and guarantee economics are engine-owned; the UX presents them faithfully.
 - The lender catalog is a stub with no named counterparty wired in; a named provider identity is catalog/content work.
 - Full tax and accounting depth belongs to the accountant engagement; the lender desk only consumes the projection it produces.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-10-people-and-contractors.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: crew readiness + worker cards, counterparty standing, contractor shelf/peak marker, consult reply card, delegation board.
+- **Still open** (this report's own Gaps):
+  - The lender projection exists but is unread: `desks.lender` (`protocol.ts:952`, `observation.ts:633`) carries pledged lots, payoff-ready and released lien ids, enforcement, next covenant check day and the enabling tools (`observe.ts:3271-3320`), yet no `_astro` component references it. - still open
+  - `get_lender_status` already returns `package`, `standingBand`, `lineLimit`, `persistedSpreadPts`, `guarantee`, `rollover`, `covenants`, `covenantInputs` and `lenderIdentity` (`finance.ts:1540-1620`), but the Finance desk never calls it or displays its result. - still open
+  - The six documents, seven covenants, published thresholds and 80%/+1 spread rule are not visible anywhere; the desk only derives covenant status from whatever generic records happen to exist (`finance-desk.tsx:1248-1312`, `finance-plan.ts:320-355`). - still open
+  - There is no review-window timeline or deadline banner for day 30, 275 and 306; the calendar is limited to loan payments, policy expiry and capital calls (`finance-plan.ts:742-803`). - still open
+  - The standing band and the 80% limit / spread penalty exist only after the fact in tool output; a player cannot see the terms before filing. - still open
+  - The collateral table shows value and lien but no "sale blocked" state and no Release lien button; the pledge action is buried in the quick-action list (`finance-desk.tsx:1047-1070`). - still open
+  - No guarantee quote, no rollover refusal explanation, and no card for denial, returned payment or supplier hold. - still open
+  - The only lender glossary entries are Operating line, Collateral and Covenant (`glossary.ts:231-252`); there is no package, spread, standing or guarantee term. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

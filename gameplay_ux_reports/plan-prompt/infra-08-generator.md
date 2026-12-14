@@ -138,3 +138,22 @@ Legend: yes = the mode has a working surface today; partial = reachable but miss
 - Grid outage events and automation pausing must be exposed in state (`observe-views.ts:2297-2313`).
 - The auto-transfer automation is a separate engine asset; the UI can explain but not merge them (`automation-profiles.ts:148-158`).
 - Storm damage and NAV pricing come from the engine (`scoring-nav-helpers.ts:35-48`).
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-09-automation-infrastructure-energy.md`):
+  - power & backup card
+  - automation asset cards
+- **Still open** (this report's own Gaps):
+  - The power seam is projected and unused: `desks.infrastructure.power` carries `gridUp`, `cause`, `outageDaysRemaining`, `generatorFuelL`, `installedAutomationLoadKw`, `generatorReserveHours` and `pausedAutomation` (`observe-views.ts:2297-2313`), and no astro component reads it. - _likely addressed - verify_ (wave: "power & backup card")
+  - The Power & outage panel is record-driven, not seam-driven: it infers backup from machine/record fields (`power-plan.ts:209-236`) and can miss a real installed generator entirely. - _likely addressed - verify_ (wave: "power & backup card")
+  - No outage banner exists, so the drama of an outage - fuel, loads on backup, paused automation - never reaches the player. - still open
+  - No refuel or shed-load action: `refuel_generator` (`registry/infrastructure.ts:730-800`) is Manual-only through the tool browser, with no preview of litres, cost or nights added. - still open
+  - The low-reserve alert has no card, no gauge and no amber/red line; it is one text line among many (`journal-panel.tsx:346-362`). - still open
+  - The generator asset and the transfer automation are easy to conflate because registration auto-installs power (`registry/infrastructure.ts:215-220`) and `installGenerator` sets `autoTransfer: true` (`power-system.ts:477-530`); no UI explains the split. - still open
+  - There is no load list with priorities, so `Shed load` has nothing to act on; only an aggregate kW figure exists (`power-system.ts:160-167`). - still open
+  - A failed generator condition derates backup in the engine (`power-system.ts:117-140`) but the panel shows no condition or failed state. - still open
+  - No generator deadline beyond the fuel-exhausted item (`observe-alerts.ts:860-900`), and no test-run surface with a receipt. - still open
+  - `explainCode` has no `GENERATOR_LOW_RESERVE`, `POWER_UNAVAILABLE` or `FUEL_EXHAUSTED` copy (`language.ts:3-30`), and `GLOSSARY` has no `standby`, `transfer switch`, `load shedding` or `outage` term (`glossary.ts:18-430`). - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

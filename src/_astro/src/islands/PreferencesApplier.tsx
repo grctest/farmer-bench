@@ -1,11 +1,17 @@
 import { useEffect } from 'react';
 import { useStore } from '@/hooks/use-store';
-import { densityStore, eventRailStore, themeStore } from '@/state/ui-state';
+import {
+  densityStore,
+  eventRailStore,
+  reduceMotionStore,
+  themeStore,
+} from '@/state/ui-state';
 
 export function PreferencesApplier() {
   const theme = useStore(themeStore);
   const density = useStore(densityStore);
   const eventRail = useStore(eventRailStore);
+  const reduceMotion = useStore(reduceMotionStore);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -30,6 +36,12 @@ export function PreferencesApplier() {
   useEffect(() => {
     document.documentElement.dataset['eventRail'] = eventRail ? 'on' : 'off';
   }, [eventRail]);
+
+  useEffect(() => {
+    document.documentElement.dataset['motion'] = reduceMotion
+      ? 'reduced'
+      : 'full';
+  }, [reduceMotion]);
 
   return null;
 }

@@ -125,3 +125,17 @@ Legend: yes = fully supported for that mode; partial = some support with a named
 - The nightly herd pass owns condition and health outcomes; the UI reports them and never invents a health effect.
 - Sale gating during withdrawal is engine authority; the UI shows the block and countdown.
 - A fixed-seed graze/rest counterfactual is benchmark tooling; the UI can only report one that actually ran.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
+- **Delivered since the report:** regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - `desks.infrastructure.derived.graze` is already in the payload (`observe-views.ts:826-828`) but no `components/game/` component reads it; `water-desk.tsx:350` reads only `winterisation`.
+  - No paddock card, sparkline, floor line or load band anywhere; the rotation map does not exist.
+  - The herd cards show no parasite load, intake factor or health cost, so the load's consequence is invisible even though `livestock-tick.ts:840` consumes it.
+  - The health board has no fecal egg count: `parasiteProgramme.fecEpg` is not published in the herd observation, only read inside the drench tool (`herd-work.ts:41-50`).
+  - `manage_herd_work` (drench) and `move_herd`/`rotate_pasture`/`graze_paddock` are absent from the Guided catalog; only `create_housing` and `run_herd_diagnostic` appear (`action-catalog.ts:293-300,395-410`).
+  - No drench receipt in the journal beyond the generic turn receipt, and no recap comparison.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

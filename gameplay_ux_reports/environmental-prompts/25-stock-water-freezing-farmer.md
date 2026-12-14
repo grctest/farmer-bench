@@ -131,3 +131,20 @@ Primary flow: forecast freeze -> water card -> the frozen trough row -> Heat tro
 - The nightly herd pass owns water consumption, thirst and deaths; the UI previews and reports.
 - Weather generation decides the freezing nights; the UI attributes them.
 - Trough persistence and heater inventory for paddocks are engine/state work; the UI needs a stable trough list before it can render one.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
+- **Delivered since the report:** regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - No trough entity reaches the client. `TurnContext` has herds, fields, records and housings, but no trough records; `water-desk.tsx` is organised around water rights, sources, pivots and winterisation, so the herd's drinking water has no home.
+  - `entity-choices.ts:136-143` silently substitutes `drinkableWaterL` for `waterReserveL`. When a herd only reports the filtered share, `animals-desk.tsx:124` and `herd-plan.ts:172-179` present it as the full tank volume with no frozen-share label - exactly the trust failure the prompt warns about.
+  - `observe-views.ts:3572-3594` computes the drinkable share from `waterReserveL * (1 - frozen) * quality`, but the percentage is never surfaced anywhere in the dashboard.
+  - `thirstTierForShare` exists but no observation field carries it, so the UI cannot show a tier even though `herdReserveMeters` (`herd-plan.ts:371-420`) already estimates water days from a 30 L/head/day default (`herd-plan.ts:350`).
+  - The only freeze warning is `water:freeze`, and it points at `manage_water_ops`; the paddock heater is a different verb (`heat_paddock_water`), so a player following the alert may never find it.
+  - `water-desk.tsx:892-920` labels its card "Frost watch & winterisation" and warns about irrigation bursts; a student will read it as the herd's water card and be misled about what is at risk.
+  - No paddock layer exists on the farm board, so "rest this paddock because its water is locked" cannot be shown or understood.
+  - `heaterEffective` is a boolean with no capacity, troughs served or power draw, so a heater purchase cannot be previewed honestly.
+  - No season recap of freeze nights, heater nights, thirsty days, head lost or power spent exists (`season-recap.ts:295-303` covers money, score and decision counts only).
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

@@ -130,3 +130,21 @@ Legend: yes = a dedicated, legible path in that mode; partial = the desk or raw 
 - Prairie's seeded behaviour, its contractor share and the shared-capacity math are core/runner-owned (`competitor-arena.ts`, `contractor-capacity.ts`); the UI presents them.
 - The exact acreage and opening economics come from the competitor catalog; the UI should show bands rather than private state.
 - Whether NPC demand should be attributed per named neighbour in the quote curve, rather than as one seeded regional share, is a core market-model decision.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-11-finance-programs-land-and-competitors.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: certification/program matching, capacity ownership split, lien release card, typed readouts, position book, lender/tax cards.
+- **Still open** (this report's own Gaps):
+  - The holder column misleads: every slot's `bookedUnits` is the pooled total of all four NPCs (capped at capacity) while `ownerId` rotates by day (`competitor-arena.ts:124-150`); the per-owner summary that would correct it (`competitor-arena.ts:240-260`) is not in the elevator slice. - still open
+  - The elevator is effectively always full in an arena run: the four NPC shares sum to 120% of daily capacity, so `bookedUnits` hits the 5,000-unit cap on every slot (`competitor-arena.ts:106-160`), yet the UI shows a neutral `5000/5000` line with no explanation (`market-depth.tsx:337-360`). - still open
+  - The player's own reservation is invisible: `farmBookedUnits` is deliberately mirrored onto the slot (`logistics.ts:300-327`) but no panel renders it. - still open
+  - `npcContractorCapacityPct` is published in `ContractorDeskView` (`protocol.ts:912-924`, `observation.ts:604-607`) and never read by the desk. - still open
+  - The contractor quote board shows `remainingCapacityPct` and crew-days but not the pool/booked split (`crew-plan.ts:79-115`), so Prairie's share cannot be separated from the player's own booking. - still open
+  - The tight-week tip is dead code in practice because slot records have no `available` field (`neighbours-desk.tsx:273-279`). - still open
+  - A capacity refusal is a dead end in the UI: `OutcomeBanner` surfaces only `enablingTool`/`nextEnablingTool` (`outcome-banner.tsx:193-237`), and the contractor refusal sets neither, while `nextAvailableWeek` stays in a raw details list (`journal-panel.tsx:200-224`). - still open
+  - The capacity calendar marks only the player's bookings (`crew-plan.ts:135-176`); Prairie's draws never appear, and there is no "you have booked" marker. - still open
+  - Prairie has a name collision: `Prairie Grain Partners` (competitor) and `Prairie Growers Co-op` (neighbour/co-op, `neighbours.json:73-83`) both appear in the Neighbours desk with no disambiguation. - still open
+  - No fairness explanation and no determinism note, though both are design-critical in a benchmark. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

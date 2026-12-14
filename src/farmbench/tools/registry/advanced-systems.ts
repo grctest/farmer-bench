@@ -73,6 +73,7 @@ import {
   negotiationAgreedPriceCents,
   type PersistedNegotiationSession,
   submitNegotiationOffer,
+  withdrawNegotiationSession,
 } from '../../engine/negotiation.ts';
 import {
   type OptionExpirySeries,
@@ -778,6 +779,75 @@ const settleNegotiatedSaleTool: OrderedToolDefinition = {
             : null,
           revenueCents: sale.revenueCents,
           counterpartyId: session.counterpartyId,
+        },
+      };
+    },
+  },
+};
+
+const withdrawNegotiationTool: OrderedToolDefinition = {
+  order: 120.2,
+  tool: {
+    name: 'withdraw_negotiation',
+    domain: 'negotiation',
+    action: 'withdraw',
+    phase: 'M/A/E',
+    description:
+      'Walk away from an open negotiation without settling. The session closes as withdrawn, keeps its relationship score and offer history, and stays available to reopen_negotiation later. A session that is already accepted, refused, expired or withdrawn is left unchanged.',
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        sessionId: { type: 'string' },
+        session_id: { type: 'string' },
+      },
+      anyOf: [
+        { required: ['sessionId'] },
+        { required: ['session_id'] },
+      ],
+    },
+    invoke: (state, args) => {
+      const input = asRecord(args);
+      const sessionId =
+        stringArg(input, 'sessionId') || stringArg(input, 'session_id');
+      const sessions = state.negotiation?.sessions ?? [];
+      const session = sessions.find((candidate) => candidate.id === sessionId);
+      if (session === undefined) {
+        return { state, code: 'UNKNOWN_SESSION', data: { sessionId } };
+      }
+      const withdrawn = withdrawNegotiationSession(session);
+      if (withdrawn.status === session.status) {
+        return {
+          state,
+          code: 'SESSION_NOT_OPEN',
+          data: { sessionId, status: session.status },
+        };
+      }
+      return {
+        state: {
+          ...state,
+          negotiation: {
+            ...state.negotiation,
+            sessions: sessions.map((candidate) =>
+              candidate.id === sessionId ? withdrawn : candidate,
+            ),
+            lastNegotiationYearIndex: state.clock.yearIndex,
+            lastNegotiationDay: state.clock.day,
+          },
+        },
+        code: 'OK',
+        data: {
+          sessionId,
+          status: withdrawn.status,
+          relationshipScore: withdrawn.relationshipScore,
+          note: 'The buyer remains available for a future lot; reopen_negotiation restores this session.',
+          session: publicNegotiationSessions(
+            {
+              ...state,
+              negotiation: { sessions: [withdrawn] },
+            },
+            sessionId,
+          )[0],
         },
       };
     },
@@ -2893,6 +2963,7 @@ export const advancedSystemsToolEntries: readonly OrderedToolDefinition[] = [
   negotiationTool,
   openNegotiationTool,
   makeNegotiationOfferTool,
+  withdrawNegotiationTool,
   settleNegotiatedSaleTool,
   rollForwardContractTool,
   rollFuturesTool,

@@ -127,3 +127,19 @@ Legend: yes = dedicated player-facing surface; partial = reachable through a gen
 - Community standing settlement after a complaint is engine-owned; the UI attributes and explains it.
 - Where label and settlement authorities disagree, the receipt shows the settled value; the UI never invents a number.
 - Any value the engine does not publish keeps an honest unavailable state with a reason.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
+- **Delivered since the report:** regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - **No spray desk or drift surface.** Spray is a chore button (`src/_astro/src/game/action-catalog.ts:106-114`) that opens the generic action dialog; there is no wind block, plume, setback or deposition bar anywhere in Guided Farm.
+  - **The wind is one number.** `WeatherCard` prints `wind N m/s` (`src/_astro/src/components/play/weather-card.tsx:101-103`) with no direction, gust band or trend, and `Hud` shows no wind at all (`src/_astro/src/components/game/farm-summary.tsx:83-89`).
+  - **The computed drift read is dead data.** `sprayStop` (work-window verdict, code, next-day band, drift decision) and `driftGeometry` (setback metres and deposition factor) are projected per field (`src/farmbench/engine/observe-views.ts:3122-3166,671-720`) but no `src/_astro` file reads either key.
+  - **The only exposure tool is uncurated.** `get_drift_risk` has exactly the numbers the prompt wants (`src/farmbench/tools/registry/community.ts:1888-1920`), but it exists only in the Manual tool browser.
+  - **The refusal is the first warning.** The player learns about drift when `spray_field` rejects the booking (`src/farmbench/tools/registry/field-work.ts:402-415`), not before.
+  - **The complaint is anonymous.** The journal shows a summary sentence; the field, the wind at the time, the off-target estimate and the standing delta are spread across engine state with no card.
+  - **No automation visibility.** A rule that holds sprays above tolerance has no surface naming its tolerance or next window.
+  - **No recap lesson.** Wind-smart versus drifting passes are never tallied.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

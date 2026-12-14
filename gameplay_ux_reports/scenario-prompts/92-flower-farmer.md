@@ -129,3 +129,18 @@ Legend: yes = fully supported for that mode; partial = some support with a named
 - Grade tables, vase-life days, bloom fractions, heat sensitivity and channel prices are engine models; the UI displays their output.
 - Repeat-cut regrowth rules and per-cut labour are engine authority.
 - If the engine cannot publish an expected price before a sale, the ticket shows "price at settlement" rather than an estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): flower stand/lot detail; unified sale-gate banner across livestock/milk/flower/grain; workspace tabs; ~75 code sentences.
+- **Still open:**
+  - There is no Flower desk and no flower-desk component in `src/_astro/src/components/game/`; the only flower-specific surface is the finance panel (`finance-desk.tsx:727-766`).
+  - `flowerCutting` (cuts taken, expected cuts, GDD to next cut) and `vaseLifeDaysRemaining` reach the client payloads but are dead data; no `game/*-plan.ts` reader exists.
+  - The finance panel shows revenue, cost, margin and settled/cap bunches, but drops the published cost stack (labour, cooler, packing, cull loss) and headroom that `FlowerEnterpriseObservation` already carries (`src/farmbench/engine/flower-enterprise.ts:191-205`); `FlowerEnterpriseView` also omits them (`src/_elysia/app/src/protocol.ts:1105-1123`).
+  - A cut can be booked only through the generic harvest action; nothing tells the player this is cut 2 of 4 or that the stand stays open, and no cut preview shows expected stems, grade band or labour.
+  - `hold_flowers` is buried under More tools -> `manage_storage` with a free-text `action`; the cooler strip, slots, energy and condition have no UI.
+  - Sale of a flower lot is gated on a serviceable cooler (`src/farmbench/tools/registry/market-channels.ts:761-775`), and a missing cooler surfaces as `COOLING_REQUIRED` with no flower-specific explanation or path. - likely addressed - verify
+  - The florist action card shows no standing, order window, accepted grade, capacity or estimate-versus-settled price; `settle_florist_demand` silently culls unsold supply (`src/farmbench/engine/flower-enterprise.ts:540-640`).
+  - No flower terms exist in the glossary or hints, and flower codes (`COOLING_REQUIRED`, `COOLER_FULL`, `QUALITY_REFUSED`, `FLOWER_BUNCH_ONLY`) fall through to the generic `explainCode` humanizer (`src/_astro/src/game/language.ts:34-40`).
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

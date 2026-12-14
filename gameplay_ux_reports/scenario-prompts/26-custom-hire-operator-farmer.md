@@ -137,3 +137,19 @@ Legend: yes = reachable and complete for the requirement; partial = reachable bu
 - Contractor capacity, booking and cancellation terms are engine authority; the UI displays the week and the cost.
 - Standing, reputation multipliers and the ancillary cap are engine rules; the UI shows the changes.
 - Ledger, NAV and tax obligations are engine authority; the UI reconciles the P&L.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-15-scenario-personas-business.md`): typed infrastructure/farm-plan/negotiation/custom-hire/land-enterprise slices; desk KPI chrome; inbox receipt with state hash/NAV/entity refs.
+- **Still open:**
+  - The Contractor desk is the *buy* side. `contractor-desk.tsx:295-341` lists services to hire and `contractor-booking-wizard.tsx:67-87` opens `hire_contractor`; nothing in the desk issues a quote to a neighbour or tracks your own booked work.
+  - The sell-side data exists but is unshaped: `observe-views.ts:1390-1408` sends offer id, rate, units, licence, standing and cap, while `protocol.ts:809-811` types it only as `customHire?: unknown`, so the UI cannot label an amount, a unit or a cap.
+  - Owner hours, machine qualification and the hour-conflict refusal (`custom-job-market.ts:380-388`) never reach `ContractorBookingView` (`protocol.ts:893-910`) or the custom-hire slice, so the player cannot see the constraint before accepting. - likely addressed - verify
+  - There is no job ticket: `contractor-plan.ts:57-70` computes only acres x rate, and `settlement-preview.ts:148-198` can itemize a settlement when the engine sends one, but no service-job preview supplies fuel, wear, travel, labour or late liability.
+  - Standing is one band and score (`protocol.ts:920-921`) with no last-three changes or causes; the prompt's "quiet asset that is your reputation" has no UI at all.
+  - `suggestions.ts:91-93` maps frost to spray and heat to irrigate, and `suggestions.ts:102-333` covers harvest, feed, pest, storage and deadlines, but no card ever says "a machine needs service" or "an offer expires today".
+  - `hints.ts:3-32` has no contractor, custom-job or machinery-maintenance hint, so the generic chore browser teaches none of these verbs.
+  - `glossary.ts` defines crew day (`glossary.ts:381-387`) but not standing, ancillary cap, header width, wear or custom hire, all of which the prompt says to explain on first use. - likely addressed - verify
+  - The AI cockpit is a job log (`AIScreen.tsx:98-101`, `343-345`); rejected service calls are only visible as raw text, not as a coded list with the next valid action.
+- **Verification:** spot-checked in source: `CustomHireBoard` lives in `market-depth.tsx:620` and `customHire` is projected in `protocol.ts`/`observation.ts`.

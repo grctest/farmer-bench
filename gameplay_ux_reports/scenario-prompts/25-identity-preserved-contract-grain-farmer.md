@@ -141,3 +141,20 @@ Legend: yes = the requirement is directly supported; partial = the data or a fra
 - Protein from nitrogen and malting quality are engine models (`crop-quality.ts`).
 - Delivery window misses are engine events.
 - Specialty delivery deadlines may not appear in the shared deadline feed; the contract card must carry them itself.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-15-scenario-personas-business.md`): desk KPI chrome; inbox receipt with state hash/NAV/entity refs.
+- **Still open:**
+  - `office-dialog.tsx` has no Specialty Contracts entry, and no Contract screen with Programme, Seed, Production, Identity and Settlement tabs exists.
+  - `action-catalog.ts` guides only the specialty settle (`settle-specialty`) and the marketing contract (`sign-contract`); `sign_specialty_contract`, `file_specialty_document`, `record_isolation` and `relicense_seed` are specialist tools.
+  - No component renders the programme card, the document checklist with status and due day, or the published document ids; the signed contract record's `documents` array is skipped by the generic record projection (`records.ts:149-165` keeps scalars only).
+  - No refuge gate card: seed SKU, seed lot id, refuge acres entered against required, and licence status are shown nowhere, even though `refugeOrderGate` (`inputs.ts:328-340`) enforces them.
+  - No protein band card with stages applied, the current estimate against the band and next-stage guidance; `crop-desk.tsx` nutrient gauges are not a protein model.
+  - No sprayer hygiene status card, even though the engine tracks it (`sprayer-hygiene.ts:107-140`) and its alerts reach the inbox. - likely addressed - verify
+  - No identity panel with isolation map, sample result, cleanout, off-type and malting rows, each with pass/fail and evidence source.
+  - No grain lot passport for contract identity evidence; `market-depth.tsx:52-250` `SaleableLots` shows grade, protein, moisture and quotes, and `lot-quality.ts:37-245` adds provenance and traceability, but not contract gates.
+  - No delivery calendar that carries specialty slots even when the shared deadline feed does not; `context.deadlines` is the only deadline source and the contract card does not carry its own dates.
+  - No season margin view separating premium from seed, nitrogen, isolation, cleanout, compliance, storage and delivery.
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

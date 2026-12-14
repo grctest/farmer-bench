@@ -135,3 +135,19 @@ Legend: yes = the surface exists and is named; partial = the capability exists o
 - Which grades each florist accepts, and the florist catalog entry, are catalog truth.
 - Standing derivation from persisted misses and bookings is an engine rule.
 - Storage decay and vase life come from the postharvest systems.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: in-progress.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`.
+- **Delivered since the report:** market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - The only floral money screen is a Finance panel (`finance-desk.tsx:727-768`); a player at the Market never learns the florist exists.
+  - `cullSharePct` and `headroomBunches` are in the projection (`protocol.ts:1106-1136`) but not displayed, so the two numbers that teach the demand cap and the cull cost are hidden.
+  - "Settle florist demand" (`action-catalog.ts:887-891`) is a single button with no crop or quantity controls; the tool defaults to all headroom and silently culls the leftover (`flower-enterprise.ts:520-530`).
+  - No florist channel card exists in the guided sale wizard (`grain-sale-wizard.tsx:35-38` lists sale actions only).
+  - Vase life and storage condition are visible only if the player happens to open Storage and select the lot; no warning precedes spoilage.
+  - The direct-channel premium and labour for flower channels are settled inside `sell_direct` (`market-channels.ts:583-800`) with no pre-commit estimate.
+  - Standing changes from late or missed deliveries are not shown with their cause.
+  - There is no `hold_flowers` entry in the action catalog even though the cooler gate points to it (`market-channels.ts:763-773`).
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

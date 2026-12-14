@@ -134,3 +134,20 @@ Legend: yes = the mode exposes the task end to end; partial = something exists b
 - Water-system failure and storm/flood damage are engine-side.
 - Whether trough heating consumes energy or labour is decided by the engine; the UI shows the cost it receives.
 - Diesel price shocks and grade authority (winter versus summer) are engine facts; the UI never relabels a lot.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-08-equipment-fleet.md`):
+  - dealer browser/compare
+- **Still open** (this report's own Gaps):
+  - The diesel tank has no card. PowerPanel aggregates fuel across assets into one estimate (`power-panel.tsx:183-189,238-258`) and never shows the yard tank alone, its 2,000 L capacity, or the reserve band. - still open
+  - The tier ladder is invisible. The engine prices 500 L at 2% and 1,000 L at 5% (`fuel-pricing.ts:15-35`, applied at `machinery-logistics.ts:1309-1311`), while the order form is a bare number input. - still open
+  - The delivery fee and elevator premium are never compared: 15 cents/L delivery and the 20 cents/L pump premium (`fuel-pricing.ts:23`, `machinery.ts:1458`) exist only inside the settlement math. - _likely addressed - verify_ (wave: "dealer browser/compare")
+  - Next-morning timing is invisible: the delivery is scheduled for the next day (`machinery-logistics.ts:1232,1347-1352`) but `scheduled` records are skipped by the record collector (`records.ts:46-56`), so the pending state and double-claim refusal have no UI. - still open
+  - Stock water is not a card. `waterSystemStatus` (`water-operations.ts:272-319`) knows supply litres, condition, freeze fraction, heater effectiveness, failed pumps and failure, but the frontend receives only scattered herd fields (`observe-views.ts:3497`). - still open
+  - Freeze and failure are not separated in the UI, so a frozen point can be mistaken for a broken one. - still open
+  - Trough heating is an action without a nearby display: `heat_paddock_water` (`housing.ts:1316`) is not attached to a freeze fraction or a refusal forecast. - still open
+  - Refusals are not surfaced as such; the herd row may show a water reserve but not "cattle refused the frozen point". - still open
+  - The water system's condition, flood exposure and resale live in generic records with no utility detail. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

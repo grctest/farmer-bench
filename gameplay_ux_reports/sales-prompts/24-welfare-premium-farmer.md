@@ -132,3 +132,20 @@ Primary flow: welfare card → herd meter → care drawer → preview gain and c
 - Care-action costs and effects are livestock-system rules.
 - Processor acceptance policy comes from the processing system.
 - A welfare trend history would need persisted score readings.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: in-progress.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`.
+- **Delivered since the report:** market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - The score is projected but hidden: `welfare` reaches the herd observation (`engine/observe-views.ts:3463`; `engine/observe-alerts.ts:3648-3653`) and the tile parser keeps only the band (`view-model.ts:175-215`), which no component renders (`farm-board.tsx:102-115`). Health always wins in the herd page (`herd-plan.ts:486-496`).
+  - The thresholds are invisible. 65 (premium floor), 50 (minimum standard and premium floor of the penalty curve) and 8% (max premium) are engine constants (`livestock-welfare.ts:24-35`) with no UI, and the glossary does not define them (`glossary.ts` has no welfare topic).
+  - The premium/penalty never appears before a sale, and the settled multiplier is not itemized after one. The result data carries `welfareScore` and `welfareMultiplier` (`registry-livestock-sales.ts:1637`), but the outcome banner shows only code and message (`components/game/outcome-banner.tsx:194-240`).
+  - Processor acceptance - weight, welfare floor, quarantine, withdrawal, capacity - is decided in the engine (`livestock-processing.ts:931-1015`) and never previewed, so a below-standard load is a surprise rejection.
+  - Care actions are generic husbandry forms: the player pays a cost but sees no expected welfare gain, no cooldown and no history of what the last action did.
+  - No herd meter, no chip for animals below the minimum, no farm-level average card.
+  - The welfare report tool returns rich data - components, issues, procedure and facility scores - that the dashboard drops.
+  - No trend or history exists, so the player cannot see whether bedding and feed are moving the score.
+  - Mood is not represented at all; the herd tiles show heat, bedding and withdrawal alerts but no welfare expression (`farm-board.tsx:102-115`).
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

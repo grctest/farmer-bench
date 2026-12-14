@@ -57,6 +57,13 @@ type StandRow = {
   readonly outletBlocked?: boolean;
   readonly drainageMmPerDay?: number;
   readonly pest?: StandPest;
+  readonly populationBonusSplit?: {
+    readonly population: number;
+    readonly target: number | null;
+    readonly establishmentBonusPct: number;
+    readonly basis: string;
+    readonly enablingTool: string;
+  };
 };
 
 function textIn(
@@ -152,6 +159,23 @@ function standRow(entry: unknown, index: number): StandRow | undefined {
       ? field['outletBlocked']
       : undefined;
   const drainageMmPerDay = numberIn(field, ['effectiveDrainageMmPerDay']);
+  const bonusSplit = asRecord(field['populationBonusSplit']);
+  const bonusPopulation = numberIn(bonusSplit, ['population']);
+  const bonusCredit = numberIn(bonusSplit, ['establishmentBonusPct']);
+  const bonusTarget =
+    bonusSplit['target'] === null ? null : numberIn(bonusSplit, ['target']);
+  const bonusBasis = textIn(bonusSplit, ['basis']);
+  const bonusTool = textIn(bonusSplit, ['enablingTool']);
+  const populationBonusSplit =
+    bonusPopulation === undefined || bonusCredit === undefined
+      ? undefined
+      : {
+          population: bonusPopulation,
+          target: bonusTarget ?? null,
+          establishmentBonusPct: bonusCredit,
+          basis: bonusBasis ?? '',
+          enablingTool: bonusTool ?? '',
+        };
   const pestRecord = asRecord(field['pestPressure']);
   const pestName = textIn(pestRecord, ['profileName', 'name']);
   const pestPressure = numberIn(pestRecord, ['pressure']);
@@ -236,6 +260,7 @@ function standRow(entry: unknown, index: number): StandRow | undefined {
     ...(outletBlocked === undefined ? {} : { outletBlocked }),
     ...(drainageMmPerDay === undefined ? {} : { drainageMmPerDay }),
     ...(pest === undefined ? {} : { pest }),
+    ...(populationBonusSplit === undefined ? {} : { populationBonusSplit }),
   };
 }
 
@@ -512,6 +537,35 @@ export function FieldStandCard({
                           : ' Engine verdict: no replant call.'}
                       </p>
                     </div>
+                  )}
+                  {row.populationBonusSplit === undefined ||
+                  row.populationBonusSplit.establishmentBonusPct <= 0 ? null : (
+                    <p className={`mt-1 text-[11px] ${MUTED}`}>
+                      <span className="font-medium text-foreground">
+                        Establishment credit
+                      </span>{' '}
+                      <span className="tabular-nums">
+                        {row.populationBonusSplit.establishmentBonusPct}%
+                        {row.emergedPlantsPerAcre === undefined
+                          ? ''
+                          : ` · stand ${Math.round(
+                              row.emergedPlantsPerAcre,
+                            ).toLocaleString('en-US')}${
+                              row.targetPlantsPerAcre === undefined ||
+                              row.targetPlantsPerAcre <= 0
+                                ? ''
+                                : ` of ${Math.round(
+                                    row.targetPlantsPerAcre,
+                                  ).toLocaleString('en-US')} target`
+                            }`}
+                      </span>
+                      {row.populationBonusSplit.basis === ''
+                        ? ''
+                        : ` · ${row.populationBonusSplit.basis}`}
+                      {row.populationBonusSplit.enablingTool === ''
+                        ? ''
+                        : ` · next step ${row.populationBonusSplit.enablingTool}`}
+                    </p>
                   )}
                   {row.outlook === undefined ? null : (
                     <OutlookLine outlook={row.outlook} />

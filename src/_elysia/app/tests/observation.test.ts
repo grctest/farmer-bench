@@ -62,23 +62,29 @@ describe('turn context desk projections', () => {
     expect(context.desks?.community?.regulatorStanding).toBeDefined();
     expect(context.desks?.beneficials?.profiles.length).toBeGreaterThan(0);
     expect(context.desks?.beneficials?.maxActivePerField).toBeGreaterThan(0);
-    expect(
-      context.desks?.ecology?.wildlife?.controls.length,
-    ).toBeGreaterThan(0);
-    expect(
-      context.desks?.ecology?.wildlife?.species?.length,
-    ).toBeGreaterThan(0);
+    expect(context.desks?.ecology?.wildlife?.controls.length).toBeGreaterThan(
+      0,
+    );
+    expect(context.desks?.ecology?.wildlife?.species?.length).toBeGreaterThan(
+      0,
+    );
     expect(context.desks?.ecology?.wildlife?.maxDamageShare).toBe(0.18);
     expect(context.desks?.equipment?.fuel?.yardCapacityL).toBe(2000);
     expect(context.desks?.speciesChores?.due).toBeGreaterThanOrEqual(0);
     expect(Array.isArray(context.desks?.speciesChores?.chores)).toBe(true);
+    expect(context.desks?.disaster?.aid.map((row) => row.kind)).toEqual([
+      'feed',
+      'grazing',
+    ]);
+    expect(Array.isArray(context.desks?.disaster?.events)).toBe(true);
+    expect(context.desks?.disaster?.response.advisory).toBe(true);
+    expect(context.desks?.disaster?.response.gradePublished).toBe(false);
+    expect(context.desks?.disaster?.unpublished.length).toBeGreaterThan(0);
     expect(context.desks?.equipment?.fuel?.yardDieselL).toBeGreaterThanOrEqual(
       0,
     );
     expect(context.guards).toBeUndefined();
-    expect(
-      context.desks?.equipment?.fuel?.quoteCentsPerL,
-    ).toBeGreaterThan(0);
+    expect(context.desks?.equipment?.fuel?.quoteCentsPerL).toBeGreaterThan(0);
     expect(
       context.desks?.equipment?.fuel?.deliveryFeeCentsPerL,
     ).toBeGreaterThan(0);
@@ -202,6 +208,27 @@ describe('typed machine and field-history projections', () => {
     expect(JSON.stringify(context.machines)).not.toContain('"seed"');
   });
 
+  test('machines publish fitted factory options such as the lime kit', async () => {
+    const run = await createRun({ seed: 'machine-options-projection' });
+    const target = run.state.machinery.machines[0];
+    if (target === undefined) throw new Error('missing machine');
+    (
+      target as { configure?: { installedOptions?: readonly string[] } }
+    ).configure = { installedOptions: ['lime_spreader_kit'] };
+    const session = createSession(run);
+    const context = buildTurnContext({
+      session,
+      sessionView: sessionView('run-ref'),
+      turnId: 'turn-1',
+      round: 0,
+      phase: 'morning',
+    });
+    const projected = context.machines.find(
+      (machine) => machine.machineId === target.machineId,
+    );
+    expect(projected?.installedOptions).toEqual(['lime_spreader_kit']);
+  });
+
   test('field history is bounded to four seasons with a diversity index', async () => {
     const run = await createRun({ seed: 'history-projection' });
     const session = createSession(run);
@@ -301,6 +328,13 @@ describe('market, flower and forage projections', () => {
           },
         ],
       },
+      extendedSystems: {
+        ...(state.extendedSystems ?? {}),
+        marketSalePaths: {
+          contracts: state.extendedSystems?.marketSalePaths?.contracts ?? 0,
+          blacklistedBuyers: ['elevator'],
+        },
+      },
       negotiation: {
         sessions: [
           {
@@ -312,6 +346,7 @@ describe('market, flower and forage projections', () => {
             openedYearIndex: 0,
             openedDay: 30,
             maxRounds: 4,
+            fairPriceCents: 500,
             reservationPriceCents: 1234,
             offers: [
               {
@@ -401,6 +436,17 @@ describe('market, flower and forage projections', () => {
       agreedPriceCents: null,
       enablingTool: 'get_negotiation_status',
     });
+    expect(contracts?.negotiations?.[0]).toMatchObject({
+      markCents: 500,
+      bandMinCents: 250,
+      bandMaxCents: 1000,
+      bandMinMultiple: 0.5,
+      bandMaxMultiple: 2,
+      tradeBlock: {
+        code: 'BUYER_SUSPENDED',
+        enablingTool: 'appeal_contract_default',
+      },
+    });
     expect(contracts?.negotiations?.[0]?.offers).toHaveLength(2);
     expect(JSON.stringify(contracts)).not.toContain('reservationPriceCents');
     expect(JSON.stringify(contracts)).not.toContain('1234');
@@ -428,6 +474,57 @@ describe('market, flower and forage projections', () => {
       rationingPct: 60,
       expiresDay: 20,
     });
+  });
+
+  test('the flower enterprise publishes the grade ladder with monotonic haircuts', async () => {
+    const run = await createRun({ seed: 'flower-ladder-projection' });
+    const state = {
+      ...run.state,
+      ledger: {
+        ...run.state.ledger,
+        postings: [
+          ...run.state.ledger.postings,
+          {
+            id: 'FL-LADDER-COOLER',
+            day: 1,
+            phase: 'morning' as const,
+            tick: 0,
+            memo: 'Build flower cooler FL-LADDER',
+            entries: [
+              {
+                accountId: 'structures',
+                direction: 'debit' as const,
+                amountCents: 2_000,
+              },
+              {
+                accountId: 'cash',
+                direction: 'credit' as const,
+                amountCents: 2_000,
+              },
+            ],
+          },
+        ],
+      },
+    };
+    const session = createSession({ ...run, state });
+    const context = buildTurnContext({
+      session,
+      sessionView: sessionView('run-ref'),
+      turnId: 'turn-1',
+      round: 0,
+      phase: 'morning',
+    });
+    const ladder = context.desks?.flowerEnterprise?.gradeLadder ?? [];
+    expect(ladder.map((row) => row.grade)).toEqual([
+      'florist_a',
+      'florist_b',
+      'florist_c',
+      'cull',
+    ]);
+    const haircuts = ladder.map((row) => row.haircutPct);
+    expect(haircuts).toEqual([...haircuts].sort((left, right) => left - right));
+    expect(haircuts[0]).toBe(0);
+    expect(haircuts.at(-1)).toBeGreaterThan(0);
   });
 
   test('equipment desk exposes forage lots with bounded risk fields', async () => {
@@ -496,9 +593,9 @@ describe('market, flower and forage projections', () => {
         typeof windrow?.daysToBaleWindow === 'number',
     ).toBe(true);
     expect(context.desks?.equipment?.forageEarlyCutPremium).toBeGreaterThan(1);
-    expect(
-      typeof context.desks?.equipment?.forageCutWindow?.canCut,
-    ).toBe('boolean');
+    expect(typeof context.desks?.equipment?.forageCutWindow?.canCut).toBe(
+      'boolean',
+    );
   });
 });
 
@@ -524,6 +621,31 @@ describe('pest profile projection', () => {
         expect(profile.maxYieldLossPct).toBeGreaterThanOrEqual(0);
       }
     }
+  });
+
+  test('publishes the engine crop-protection label catalog', async () => {
+    const run = await createRun({ seed: 'pest-projection' });
+    const session = createSession(run);
+    const context = buildTurnContext({
+      session,
+      sessionView: sessionView('run-ref'),
+      turnId: 'turn-1',
+      round: 0,
+      phase: 'morning',
+    });
+    const labels = context.desks?.pest?.labels ?? [];
+    expect(labels.length).toBeGreaterThan(0);
+    for (const label of labels) {
+      expect(typeof label.productId).toBe('string');
+      expect(label.maxRateLPerAcre).toBeGreaterThan(0);
+      expect(label.maxWindMph).toBeGreaterThan(0);
+      expect(label.reiHours).toBeGreaterThan(0);
+      expect(label.phiDays).toBeGreaterThanOrEqual(0);
+      expect(typeof label.bloomRestricted).toBe('boolean');
+    }
+    expect(context.desks?.pest?.stageLadder).toContain('vegetative');
+    expect(context.desks?.pest?.reiModes).toContain('blocked');
+    expect(context.desks?.pest?.labelBasis).toContain('provisional');
   });
 });
 
@@ -742,6 +864,7 @@ describe('notice, domain and cash-flow projections', () => {
       ...state,
       extendedSystems: {
         ...state.extendedSystems,
+        pollutionRider: { active: true, capCents: 250_000 },
         manureStorage: {
           facilities: [
             {
@@ -811,6 +934,11 @@ describe('notice, domain and cash-flow projections', () => {
       cureTargetDays: 60,
     });
     expect(context.desks?.manure?.massLedger?.filledKg).toBe(8000);
+    expect(context.desks?.manure?.pollutionRider).toEqual({
+      active: true,
+      capCents: 250_000,
+      premiumCents: 25_000,
+    });
     expect(context.desks?.valueAdded?.lines[0]).toMatchObject({
       id: 'LINE-1',
       kind: 'cheese',
@@ -868,8 +996,18 @@ describe('turn context guard state', () => {
       phase: 'morning',
     });
     expect(context.guards?.locks).toEqual([
-      { tool: 'sell_spot', failures: 3, locked: true, clearingPhase: 'afternoon' },
-      { tool: 'spray_field', failures: 2, locked: false, clearingPhase: 'afternoon' },
+      {
+        tool: 'sell_spot',
+        failures: 3,
+        locked: true,
+        clearingPhase: 'afternoon',
+      },
+      {
+        tool: 'spray_field',
+        failures: 2,
+        locked: false,
+        clearingPhase: 'afternoon',
+      },
     ]);
   });
 });
@@ -990,6 +1128,206 @@ describe('turn context spatial projection', () => {
       'F-001',
       'F-002',
     ]);
+  });
+
+  test('projects strip geometry, layer means, close stats and the world inventory', () => {
+    const cells = 100;
+    const field = {
+      grid: {
+        fieldId: 'F-001',
+        rows: 10,
+        cols: 10,
+        cells,
+        chunks: 1,
+      },
+      layers: Object.fromEntries(
+        [
+          'nitrogenKgHa',
+          'phosphorusKgHa',
+          'potassiumKgHa',
+          'ph',
+          'organicMatterPct',
+          'moistureMm',
+          'compaction01',
+          'emergence01',
+          'gddAccum',
+          'sprayDeposit',
+          'weedSeedbank01',
+          'damage01',
+          'qWater',
+          'qNutrient',
+          'qThermal',
+          'qPest',
+          'qPhysical',
+          'qManagement',
+        ].map((name) => [name, new Float32Array(cells).fill(0.5)]),
+      ),
+      runningDayQ: Object.fromEntries(
+        ['water', 'nutrient', 'thermal', 'pest', 'physical', 'management'].map(
+          (name) => [name, new Float32Array(cells)],
+        ),
+      ),
+      tickWeight: new Float32Array(cells),
+      tickWeightThermal: new Float32Array(cells),
+      qDay: new Float32Array(cells).fill(1),
+    };
+    const session = {
+      gridWorld: {
+        store: new Map([
+          [
+            'seed::F-001',
+            {
+              seed: 'seed',
+              field,
+              cellM: 5,
+              lodWarning: null,
+              lastNightClosed: { yearIndex: 0, day: 9 },
+              checksum: 'archive-abc',
+            },
+          ],
+        ]),
+        rollupCache: {
+          scope: 'world-7',
+          version: 4,
+          hits: 0,
+          misses: 0,
+          bumps: 0,
+          lastBumpReason: null,
+          entries: new Map(),
+        },
+        lastStats: [
+          {
+            fieldId: 'F-001',
+            cellM: 5,
+            lodDegraded: false,
+            phase: 'night',
+            dirtyBefore: 1,
+            dirtyClosed: 1,
+            chunks: 1,
+            cells,
+            qDayByZone: { 'Z-1': 0.8, 'Z-2': 0.4 },
+            nutrientQByZone: { 'Z-1': 0.72, 'Z-2': 0.9 },
+            fieldQDay: 0.66,
+            checksum: 'tick-checksum',
+          },
+        ],
+      },
+      run: {
+        state: {
+          fields: [
+            {
+              id: 'F-001',
+              acres: 10,
+              gridRef: {
+                cellM: 5,
+                widthCells: 10,
+                heightCells: 10,
+                chunkCells: 64,
+              },
+              zones: [
+                { id: 'Z-1', acres: 6 },
+                { id: 'Z-2', acres: 3 },
+                { id: 'Z-3', acres: 0 },
+              ],
+            },
+          ],
+          gridQuality: {
+            fields: {
+              'F-001': {
+                qDay: 0.5,
+                qDayByZone: { 'Z-1': 0.7 },
+                yearIndex: 0,
+                day: 9,
+                checksum: 'settled-9',
+              },
+            },
+          },
+        },
+      },
+    } as unknown as Parameters<typeof spatialView>[0];
+    const view = spatialView(session);
+    const f1 = view?.fields.find((entry) => entry.fieldId === 'F-001');
+    expect(f1?.strips).toEqual([
+      {
+        zoneId: 'Z-1',
+        acres: 6,
+        sharePct: 60,
+        rows: 6,
+        cells: 60,
+        strips: [{ startRow: 0, startCol: 0, rows: 6, cols: 10 }],
+        neutral: false,
+      },
+      {
+        zoneId: 'Z-2',
+        acres: 3,
+        sharePct: 30,
+        rows: 3,
+        cells: 30,
+        strips: [{ startRow: 6, startCol: 0, rows: 3, cols: 10 }],
+        neutral: false,
+      },
+      {
+        zoneId: 'Z-3',
+        acres: 0,
+        sharePct: 0,
+        rows: 0,
+        cells: 0,
+        strips: [],
+        neutral: true,
+      },
+    ]);
+    expect(f1?.headlandRows).toBe(1);
+    expect(f1?.headlandCells).toBe(10);
+    expect(f1?.fieldCells).toBe(100);
+    expect(f1?.stripsReconcile).toBe(true);
+    expect(f1?.lastTickPhase).toBe('night');
+    expect(f1?.closedChunks).toBe(1);
+    expect(f1?.qualitySource).toBe('settled');
+    expect(f1?.nutrientQByZone).toEqual({ 'Z-1': 0.72, 'Z-2': 0.9 });
+    expect(f1?.layerMeans?.['moistureMm']).toBe(0.5);
+    expect(f1?.layerRanges?.['moistureMm']).toEqual({
+      min: 0.5,
+      mean: 0.5,
+      max: 0.5,
+    });
+    expect(f1?.estimateMB).toBeCloseTo(0.011, 3);
+    expect(view?.liveChecksum).toBeDefined();
+    expect(view?.checksumCovers).toContain(
+      '18 named layers + 6 quality channels',
+    );
+    expect(view?.layers).toHaveLength(24);
+    expect(view?.layers?.[0]).toEqual({
+      name: 'nitrogenKgHa',
+      channel: false,
+      unit: 'kg/ha',
+      status: 'advanced',
+    });
+    expect(
+      view?.layers?.find((layer) => layer.name === 'emergence01'),
+    ).toMatchObject({
+      unit: '0-1',
+      status: 'seed only',
+    });
+    expect(view?.layers?.find((layer) => layer.name === 'water')).toMatchObject(
+      {
+        channel: true,
+        channelId: 'water',
+        unit: '0-1',
+      },
+    );
+    expect(view?.namedLayers).toBe(24);
+    expect(view?.estimateLayers).toBe(29);
+    expect(view?.qualityChannels?.[0]).toEqual({
+      id: 'water',
+      layer: 'qWater',
+      weight: 0.25,
+    });
+    expect(view?.coverageCaps).toEqual({
+      runCap: 512,
+      cellCap: 100_000,
+      maxCols: 316,
+    });
+    expect(view?.burnThresholds?.length).toBeGreaterThan(0);
   });
 
   test('night close copies the engine day result and keeps absent rows absent', () => {
@@ -1248,5 +1586,390 @@ describe('business desk projections', () => {
     expect(
       customHire?.capCents === null || typeof customHire?.capCents === 'number',
     ).toBe(true);
+  });
+});
+
+describe('sprayer hygiene and seed desk projections', () => {
+  function contextFor(
+    session: ReturnType<typeof createSession>,
+    state: typeof session.run.state,
+  ) {
+    return buildTurnContext({
+      session: { ...session, run: { ...session.run, state } },
+      sessionView: sessionView('run-ref'),
+      turnId: 'turn-1',
+      round: 0,
+      phase: 'morning',
+    });
+  }
+
+  test('sprayer hygiene projects residue, storage, notices, rinsate and engine costs', async () => {
+    const run = await createRun({ seed: 'sprayer-hygiene-projection' });
+    const session = createSession(run);
+    const state = session.run.state;
+    const machineId = state.machinery.machines[0]?.machineId ?? 'M-1';
+    const fieldId = state.fields[0]?.id ?? 'F-1';
+    const patched = {
+      ...state,
+      extendedSystems: {
+        ...state.extendedSystems,
+        sprayerHygiene: {
+          machines: [
+            {
+              machineId,
+              residueProductId: 'herbicide-grass',
+              residueMode: 'grass',
+              loggedYearIndex: 0,
+              loggedDay: 1,
+              lastCleanoutYearIndex: 0,
+              lastCleanoutDay: 0,
+            },
+          ],
+          rinsate: [
+            {
+              id: 'RINSE-1',
+              machineId,
+              yearIndex: 0,
+              day: 1,
+              legal: false,
+              detected: true,
+              costCents: 0,
+              fineCents: 25_000,
+            },
+          ],
+          notices: [
+            {
+              id: 'POLL-1',
+              fieldId,
+              apiaryId: 'A-1',
+              yearIndex: 0,
+              day: 1,
+            },
+          ],
+          storage: [
+            {
+              productId: 'herbicide-grass',
+              quantityL: 20,
+              expiryYearIndex: 0,
+              expiryDay: 10,
+              storedYearIndex: 0,
+              storedDay: 1,
+            },
+          ],
+          contaminationByField: { [fieldId]: 0.1 },
+          contaminationByMachine: { [machineId]: { [fieldId]: 0.1 } },
+          boomSpills: [
+            {
+              id: 'SPILL-1',
+              machineId,
+              fieldId,
+              yearIndex: 0,
+              day: 2,
+              contained: false,
+            },
+          ],
+        },
+      },
+    } as unknown as typeof state;
+    const context = contextFor(session, patched);
+    const sprayer = context.desks?.sprayerHygiene;
+    expect(sprayer).toBeDefined();
+    expect(sprayer?.machines[0]).toMatchObject({
+      machineId,
+      residueProductId: 'herbicide-grass',
+      residueMode: 'grass',
+      lastCleanoutDay: 0,
+    });
+    expect(sprayer?.cleanoutCostCents).toBeGreaterThan(0);
+    expect(sprayer?.rinsateDisposalCostCents).toBeGreaterThan(0);
+    expect(sprayer?.illegalRinsateFineCents).toBeGreaterThan(0);
+    expect(sprayer?.rinsateDetectionProbability).toBeGreaterThan(0);
+    expect(sprayer?.noticeValidDays).toBeGreaterThan(0);
+    const today = state.clock.yearIndex * 365 + state.clock.day;
+    expect(sprayer?.storage[0]).toMatchObject({
+      productId: 'herbicide-grass',
+      quantityL: 20,
+      daysToExpiry: 10 - today,
+      expired: today > 10,
+    });
+    expect(sprayer?.storage[0]?.efficacy).toBeGreaterThan(0);
+    expect(sprayer?.notices[0]?.daysRemaining).toBeLessThanOrEqual(
+      sprayer?.noticeValidDays ?? 0,
+    );
+    expect(sprayer?.rinsate[0]).toMatchObject({
+      legal: false,
+      detected: true,
+      fineCents: 25_000,
+    });
+    expect(sprayer?.contamination.some((row) => row.efficacyDebit > 0)).toBe(
+      true,
+    );
+    expect(sprayer?.boomSpills[0]?.contained).toBe(false);
+    expect(sprayer?.unpublished.length).toBeGreaterThan(0);
+    expect(sprayer?.enablingTool).toBe('manage_sprayer');
+    expect(sprayer?.labelCheck?.enablingTool).toBe('get_spray_stop_status');
+    expect(Array.isArray(sprayer?.labelCheck?.reasons)).toBe(true);
+  });
+
+  test('the seed board reads lot identity, purity gates and saved-seed holds', async () => {
+    const run = await createRun({ seed: 'seed-desk-projection' });
+    const session = createSession(run);
+    const state = session.run.state;
+    const lotId = 'LOT-SEED-1';
+    const patched = {
+      ...state,
+      inventory: [
+        ...state.inventory,
+        {
+          id: lotId,
+          productId: 'seed-corn',
+          quantity: 100,
+          unit: 'bu',
+          valueCents: 250_000,
+          seedLotId: lotId,
+          seedLot: {
+            lotKey: 'SEED-KEY-1',
+            purity: 0.98,
+            germinationPct: 95,
+            certified: true,
+            traitLicensed: false,
+          },
+          specialtyIdentity: {
+            programmeId: 'ip_corn',
+            approvedSkuId: 'seed-corn',
+            variety: 'Pioneer 1234',
+            varietyApproved: true,
+            isolationDistanceM: 180,
+            isolationRequiredM: 200,
+            refugeAcres: 8,
+            refugeTotalAcres: 100,
+            offTypePct: 0.02,
+            cleanoutHoursLogged: 2,
+            cleanoutHoursRequired: 4,
+            sampledYearIndex: 0,
+            sampledDay: 5,
+            licensingReceipt: `seed_receipt:${lotId}`,
+          },
+        },
+      ],
+    } as unknown as typeof state;
+    const context = contextFor(session, patched);
+    const seed = context.desks?.seed;
+    expect(seed).toBeDefined();
+    const lot = seed?.lots.find((row) => row.lotId === lotId);
+    expect(lot).toMatchObject({
+      productId: 'seed-corn',
+      purity: 0.98,
+      approvedSkuId: 'seed-corn',
+      skuApproved: true,
+      variety: 'Pioneer 1234',
+      varietyApproved: true,
+      isolationMeasuredM: 180,
+      isolationRequiredM: 200,
+      isolationMet: false,
+      savedSeed: true,
+      stewardshipBlocked: true,
+      fineCents: 50_000,
+      licensingReceipt: `seed_receipt:${lotId}`,
+    });
+    expect(lot?.refugeMet).toBe(false);
+    expect(lot?.offTypeMet).toBe(true);
+    expect(seed?.savedSeedHolds).toBeGreaterThanOrEqual(1);
+    expect(seed?.purityBreaches).toBeGreaterThanOrEqual(1);
+    expect(seed?.unpublished.map((row) => row.field)).toContain(
+      'Seed ticket lines',
+    );
+    expect(seed?.enablingTool).toBe('relicense_seed');
+  });
+});
+
+describe('pasture and grazing lease projection', () => {
+  function contextFor(
+    session: ReturnType<typeof createSession>,
+    state: typeof session.run.state,
+  ) {
+    return buildTurnContext({
+      session: { ...session, run: { ...session.run, state } },
+      sessionView: sessionView('run-ref'),
+      turnId: 'turn-1',
+      round: 0,
+      phase: 'morning',
+    });
+  }
+
+  test('projects lease terms, rent, duty and grazing capacity', async () => {
+    const run = await createRun({ seed: 'pasture-lease-projection' });
+    const session = createSession(run);
+    const state = session.run.state;
+    const fieldId = state.fields[0]?.id ?? 'F-1';
+    const patched = {
+      ...state,
+      fields: state.fields.map((field, index) =>
+        index === 0 ? { ...field, pastureAcres: 40, forageKgHa: 1200 } : field,
+      ),
+      leases: {
+        ...(state.leases ?? {}),
+        agreements: [
+          {
+            leaseId: 'PASTURE-1',
+            acres: 40,
+            annualRentCents: 200_000,
+            installments: [100_000, 100_000],
+            noticeDay: 185,
+            renewalDay: 185,
+            terminated: false,
+            structure: 'grazing',
+            basis: 'per_aum',
+            animalUnitMonths: 20,
+            rateCentsPerAum: 10_000,
+            pastureFieldId: fieldId,
+            landlordId: 'L-1',
+            source: 'negotiated',
+            conservationRestriction: {
+              code: 'CRP_DUTY',
+              noticeDay: 120,
+              clawbackCents: 50_000,
+            },
+          },
+        ],
+      },
+    } as unknown as typeof state;
+    const context = contextFor(session, patched);
+    const pasture = context.desks?.pasture;
+    expect(pasture).toBeDefined();
+    expect(pasture?.pastureAcres).toBe(40);
+    expect(pasture?.acresPerAum).toBeGreaterThan(0);
+    expect(pasture?.grazingCapacityAum).toBe(
+      Math.floor(40 / (pasture?.acresPerAum ?? 1)),
+    );
+    expect(pasture?.leases[0]).toMatchObject({
+      leaseId: 'PASTURE-1',
+      acres: 40,
+      annualRentCents: 200_000,
+      annualRentCentsPerAcre: 5_000,
+      structure: 'grazing',
+      basis: 'per_aum',
+      animalUnitMonths: 20,
+      rateCentsPerAum: 10_000,
+      pastureFieldId: fieldId,
+      landlordId: 'L-1',
+      source: 'negotiated',
+      noticeDay: 185,
+      renewalDay: 185,
+      terminated: false,
+      conservationCode: 'CRP_DUTY',
+      conservationNoticeDay: 120,
+      conservationClawbackCents: 50_000,
+    });
+    expect(pasture?.leases[0]?.installments).toEqual([100_000, 100_000]);
+  });
+});
+
+describe('nursery and incident desk projection', () => {
+  function contextFor(
+    session: ReturnType<typeof createSession>,
+    state: typeof session.run.state,
+  ) {
+    return buildTurnContext({
+      session: { ...session, run: { ...session.run, state } },
+      sessionView: sessionView('run-ref'),
+      turnId: 'turn-1',
+      round: 0,
+      phase: 'morning',
+    });
+  }
+
+  test('projects nursery batches with the engine night-cold estimate', async () => {
+    const run = await createRun({ seed: 'nursery-projection' });
+    const session = createSession(run);
+    const state = session.run.state;
+    const fieldId = state.fields[0]?.id ?? 'F-1';
+    const patched = {
+      ...state,
+      extendedSystems: {
+        ...state.extendedSystems,
+        transplants: {
+          batches: [
+            {
+              id: 'TRANS-0-1',
+              fieldId,
+              cropId: 'pumpkin',
+              cells: 100,
+              readyYearIndex: state.clock.yearIndex,
+              readyDay: Math.max(1, state.clock.day - 1),
+              readyThroughYearIndex: state.clock.yearIndex,
+              readyThroughDay: Math.min(365, state.clock.day + 20),
+              healthPct: 96,
+            },
+          ],
+        },
+      },
+    } as typeof state;
+    const context = contextFor(session, patched);
+    const nursery = context.desks?.transplants;
+    expect(nursery?.batchCount).toBe(1);
+    expect(nursery?.readyBatches).toBe(1);
+    expect(typeof nursery?.nightMinC).toBe('number');
+    expect(nursery?.establishmentBasis).toContain('estimate');
+    expect(nursery?.batches[0]).toMatchObject({
+      batchId: 'TRANS-0-1',
+      cropId: 'pumpkin',
+      readyNow: true,
+      healthPct: 96,
+    });
+    expect(nursery?.batches[0]?.expectedEstablishmentPct).toBeGreaterThan(0);
+    expect(nursery?.batches[0]?.expectedEstablishmentPct).toBeLessThanOrEqual(
+      100,
+    );
+    expect(nursery?.batches[0]?.frostBasis).toContain('open-ground');
+    const forecast = nursery?.batches[0]?.windowForecast ?? [];
+    expect(forecast.length).toBeGreaterThan(1);
+    expect(forecast[0]).toMatchObject({ dayOffset: 0 });
+    expect(forecast[0]?.expectedEstablishmentPct).toBe(
+      nursery?.batches[0]?.expectedEstablishmentPct,
+    );
+  });
+
+  test('projects incident attribution and response costs from the playbook', async () => {
+    const run = await createRun({ seed: 'incident-projection' });
+    const session = createSession(run);
+    const state = session.run.state;
+    const patched = {
+      ...state,
+      extendedSystems: {
+        ...state.extendedSystems,
+        incidents: [
+          {
+            id: 'INC-0-9-1',
+            kind: 'flood',
+            openedYearIndex: state.clock.yearIndex,
+            openedDay: Math.max(1, state.clock.day - 1),
+            status: 'open',
+            actions: [],
+            lossPosted: false,
+            severity: 'high',
+            eventId: 'EV-FLOOD-1',
+          },
+        ],
+      },
+    } as typeof state;
+    const context = contextFor(session, patched);
+    const incident = context.desks?.incidents?.[0];
+    expect(incident).toMatchObject({
+      id: 'INC-0-9-1',
+      kind: 'flood',
+      severity: 'high',
+      eventId: 'EV-FLOOD-1',
+      lateResponse: false,
+    });
+    expect(incident?.remainingActions).toEqual([
+      'move_machinery',
+      'sandbag',
+      'pump',
+    ]);
+    expect(incident?.remainingActionOptions?.[0]).toMatchObject({
+      id: 'move_machinery',
+      costCents: 3500,
+    });
   });
 });

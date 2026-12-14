@@ -132,3 +132,20 @@ Primary flow: Market -> Saleable lots -> pick a lot -> Grade drawer (factors, la
 - The elevator settlement ticket and the discount schedule data.
 - Buyer standards and the spot sale path.
 - Any recalibration of grade discounts.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: in-progress.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`.
+- **Delivered since the report:** market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - Per-lot grade exists only in the Market desk table; `HoldingsCard` aggregates inventory by product (`components/play/holdings-card.tsx:119-138`), so two lots of one product at different grades collapse into one row and a grade disagreement cannot even be seen.
+  - `lotQuality` mixes engine values with display heuristics (test weight gauge max 60, moisture max 25) without naming which is a band and which is a limit (`game/lot-quality.ts:259-313`); only wet holding is labelled "engine limit".
+  - The discount is never shown as a grade-specific dollar figure: the lot card shows base-minus-net, and `estimateSale` folds grade and buyer standing into a single debit row (`sale-estimate.ts:22-30`).
+  - The per-buyer comparison table is dead code in practice (the elevator matrix tool above is the only buyer ranking, and it lives in tool output): `BuyerBoard` accepts an optional `lot` (`market-depth.tsx:252-264`) but `MarketDesk` never passes it (`market-desk.tsx:700-703`), and it models only the standing multiplier, not buyer grade standards.
+  - `SettlementTicketBoard` (`market-depth.tsx:397-457`) is only reachable through `MarketingSignals` with a `settlementDetails` prop (`market-depth.tsx:459-464,586-589`), and the Market desk passes none (`market-desk.tsx:705-710`).
+  - The grade that settles can differ from the lot card with no warning: bin mixing steps the grade down (`logistics.ts:1728-1739`), a revealed inspection defect downgrades it, and a PHI breach stamps sample grade at harvest (`crop-completion-harvest.ts:643-668`).
+  - `priceSourceId` is projected (`observe-views.ts:939`) but rendered as a raw id with no plain sentence (`lot-quality.ts:236-242`).
+  - No improvement comparison: drying cost and expected output exist in the estimate (`storage.ts:2150-2320`) but are never weighed against the grade discount.
+  - `sample_lot` is an identity-evidence sample (`markets-specialty.ts:625-706`), not a grade sample, and `quote_elevator_inspection` is read-only defect pricing (`logistics.ts:2242-2306`); neither closes the loop to a grade estimate.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

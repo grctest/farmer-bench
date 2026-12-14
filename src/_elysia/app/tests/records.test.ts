@@ -103,4 +103,22 @@ describe('farm entity records', () => {
     );
     expect(order?.links).toEqual(['F-1', 'M-1', 'W-1', 'W-2']);
   });
+
+  test('keeps the persisted carrier field beside each referenced id', () => {
+    const state = {
+      inventory: [{ id: 'LOT-2', provenanceLotId: 'LOT-1' }],
+      workOrders: [{ id: 'WO-1', fieldId: 'F-1', machineId: 'M-1' }],
+    } as unknown as FarmState;
+    const records = collectEntityRecords(state);
+    const lot = records.find((record) => record.id === 'LOT-2');
+    expect(lot?.carriers).toEqual([
+      { field: 'provenanceLotId', targetId: 'LOT-1' },
+    ]);
+    const order = records.find((record) => record.id === 'WO-1');
+    expect(order?.carriers).toEqual([
+      { field: 'fieldId', targetId: 'F-1' },
+      { field: 'machineId', targetId: 'M-1' },
+    ]);
+    expect(order?.links).toEqual(['F-1', 'M-1']);
+  });
 });

@@ -138,3 +138,21 @@ Legend: yes = the requirement is fully available in that surface; partial = a na
 - Weight-class advice and market timing come from engine market state (`market-rhythm.ts:173-240`); it is advisory only.
 - Pickup settlement, receivables, product lots and NAV valuation are engine settlement (`registry-livestock-sales.ts:1449-1550`; `observability.ts:1413`).
 - Any value the engine does not publish (for example tomorrow's auction bid) keeps an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-15-scenario-personas-business.md`): typed infrastructure/farm-plan/negotiation/custom-hire/land-enterprise slices; desk KPI chrome; inbox receipt with state hash/NAV/entity refs.
+- **Still open:**
+  - **No Sale line header.** Nothing gathers ready head, gate clocks, processor capacity left, the next auction day and at-risk pickups. The facts exist (`processorCapacityForState`, `livestock-processing.ts:146-260`; gate `registry-livestock-depth.ts:540-570`) but no frontend module reads them.
+  - **The outlet comparison is absent.** Processor and auction are separate generic dialogs (`action-catalog.ts:790-820`), so the player cannot see both nets before routing a pen. Auction fees are a real schedule (`auctionFeeSchedule`, `livestock-processing.ts:540-560`) and the processor path applies a late-sale haircut (`:439-460`), but neither appears side by side.
+  - **Livestock auctions are not in the `auctions` slice.** `sales.auctions` carries machine and land auction lots only (`observe-views.ts:1040-1110`), so the Market desk's "Auctions" row is not about livestock at all; livestock auction results appear only in the journal and tool result.
+  - **The cull, auction and disposal slices are untyped.** `protocol.ts:806-810` declares them `unknown`, and `EngineSlice` renders them as at most twelve flattened facts (`market-depth.tsx:594-638`), with no labels, units or next action.
+  - **No movement certificate drawer.** The standstill and certificate exist (`livestock-movements.ts:253-320`; `observe.ts:1338-1341`) but the herd page never shows them; a blocked move is a code.
+  - **The receivable is invisible.** The processor pickup books a receivable collected on the pickup day (`markets.ts:1395`; `registry-livestock-sales.ts:1449-1550`), but `FinanceView` carries only cash, debt, operating line and NAV (`protocol.ts:629-634`). The NAV includes it; the player cannot see it.
+  - **No settlement tray for livestock.** `SettlementTicketBoard` exists (`market-depth.tsx:397-458`) but is mounted only inside `MarketingSignals` (`:588`), not after a livestock sale.
+  - **No processor queue.** Slots by day with remaining capacity and the player's bookings (`livestock-processing.ts:806-877`) are visible only through refusals.
+  - **Weight advice is hidden.** `manage_markets action=weight` (`market-rhythm.ts:173-240`) is not in any desk filter and has no advisory label in the UI.
+  - **Gate parity is asserted in the engine but not shown.** The same gate blocks the same pen across outlets, yet the UI never displays the flags on each outlet card, so a blocked outlet looks arbitrary.
+  - **Glossary covers cull and biosecurity** (`glossary.ts:178-190`) but not yardage, shrink, receivable or the auction gavel.
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

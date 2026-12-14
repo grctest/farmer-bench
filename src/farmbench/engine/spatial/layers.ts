@@ -71,6 +71,71 @@ export const QUALITY_LAYER: Readonly<Record<QualityChannel, LayerName>> = {
   management: 'qManagement',
 };
 
+/** Unit of one raster layer, as the layer inventory publishes it. */
+export const LAYER_UNITS: Readonly<Record<LayerName, string>> = {
+  nitrogenKgHa: 'kg/ha',
+  phosphorusKgHa: 'kg/ha',
+  potassiumKgHa: 'kg/ha',
+  ph: 'pH',
+  organicMatterPct: '%',
+  moistureMm: 'mm',
+  compaction01: '0-1',
+  emergence01: '0-1',
+  gddAccum: 'GDD',
+  sprayDeposit: 'x label',
+  weedSeedbank01: '0-1',
+  damage01: '0-1',
+  qWater: '0-1',
+  qNutrient: '0-1',
+  qThermal: '0-1',
+  qPest: '0-1',
+  qPhysical: '0-1',
+  qManagement: '0-1',
+};
+
+/**
+ * Layers the default tick advances from its own per-cell inputs (see
+ * `updateDirtyChunks` in `grid-tick.ts`). Everything else is allocated,
+ * seeded, hashed and snapshotted but only advances when a run opts into the
+ * reserved-raster-kernel seam, so the inventory can label it rather than show
+ * a seed value as live.
+ */
+export const DEFAULT_ADVANCED_LAYERS: readonly LayerName[] = [
+  'nitrogenKgHa',
+  'phosphorusKgHa',
+  'potassiumKgHa',
+  'ph',
+  'organicMatterPct',
+  'moistureMm',
+  'compaction01',
+  'gddAccum',
+  'sprayDeposit',
+  'damage01',
+];
+
+/** Min and max of one layer across every cell. */
+export interface LayerExtent {
+  readonly min: number;
+  readonly max: number;
+}
+
+/**
+ * Min/max over one layer in a single pass. A flat layer has min = max, so a
+ * uniform field never reads as a range it does not have; an empty layer is
+ * zero on both ends rather than an infinity.
+ */
+export function layerExtent(data: Float32Array): LayerExtent {
+  if (data.length === 0) return { min: 0, max: 0 };
+  let min = Number.POSITIVE_INFINITY;
+  let max = Number.NEGATIVE_INFINITY;
+  for (let cellIndex = 0; cellIndex < data.length; cellIndex += 1) {
+    const value = data[cellIndex] ?? 0;
+    if (value < min) min = value;
+    if (value > max) max = value;
+  }
+  return { min, max };
+}
+
 /** Structured alloc soils exchanged between layers callers. */
 export interface AllocSoils {
   readonly nitrogenKgHa: number;

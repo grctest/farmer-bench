@@ -143,3 +143,20 @@ Legend: yes = the requirement is fully available in that surface; partial = a na
 - Weed-control efficacy for sprays and mechanical passes is engine truth.
 - Label rules, PHI/REI and worker-injury consequences are engine authority.
 - Yield, quality and lot value effects flow through the general crop engine.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): field-card primitive; workspace tabs; ~75 code sentences.
+- **Still open:**
+  - There is no Weed program card. `PestDesk` is a record list plus a selected-record detail card, and the weed group is one section among seven (`pest-desk.tsx:673-715`).
+  - The seedbank is intentionally not a raw wire value: the field view publishes only a stage band and a bounded pressure (`observe-views.ts:2940-2964`), `weed_projection:*` ids are excluded from deadlines and settlement inputs (`observe-alerts.ts:507-530`; `observe.ts:3622-3629`), and no structured drawer exists to show the estimate, trend or drivers.
+  - `WeedRow` shows a pressure percent but no threshold line and no seedbank consequence, so the player cannot judge "spray or not" from it (`field-pass-planner.tsx:133-145`).
+  - The resistance history is record-driven; spray passes persisted as work orders can be missed, and there is no per-field, per-product streak warning before the next spray.
+  - There is no scouting sheet table (species, count band, size, escape flag, advice) and no map toggle.
+  - Label checks are a separate Crop desk section, not a row inside the pass preview, so the block reason and the pass decision are on different screens.
+  - Mechanical pass buttons prefill only the field id (`field-pass-planner.tsx:155-166`); there is no cost, control band or seedbank preview.
+  - There is no programme comparison or weed season recap; `HistoryDesk` is generic run history (`history-desk.tsx:228-253`).
+  - No tillage-conflict warning exists before `set_tillage_system` posts.
+  - No weed-specific AI view; the cockpit is a log and timeline.
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

@@ -126,3 +126,19 @@ Legend: `yes` = the surface exists and is usable; `partial` = some evidence or o
 - Owner-hours accounting and the one-day lag delivery (`info-advice.ts`, `market-advice.ts`).
 - The advice journal's outcome correlation.
 - Reliability-band data for each source.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-10-people-and-contractors.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: crew readiness + worker cards, counterparty standing, contractor shelf/peak marker, consult reply card, delegation board.
+- **Still open** (this report's own Gaps):
+  - The neighbour is a row in a source table, not a character: no name, no visit, no voice (`info-network.ts:54-64`). - still open
+  - The cost that makes the visit interesting - 0.25 owner-hours and a one-day wait - is charged but invisible (`info-advice.ts:538-543`, `682-692`). - still open
+  - The note arrives as `value ± errorBand`, which reads like an instrument, not a kitchen-table opinion. - still open
+  - No fact/opinion split, though the prompt's whole lesson is "he says the elevator is paying well - check the board". - still open
+  - The reliability band and the "no conflict" status are never shown, so the student cannot learn which source to trust for which question. - still open
+  - No compare tray, no journal outcome line, and no empty state. - still open
+  - Rumours already exist in the morning briefing with per-tag reliability (`info-network.ts:172-190`, `349-396`), but the client gives them no dedicated card. - still open
+  - A duplicate or unknown-topic request produces an engine code with no plain sentence (`language.ts:3-38`). - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

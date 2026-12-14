@@ -61,3 +61,34 @@ describe('compound entity aliases', () => {
     );
   });
 });
+
+describe('seed lot entity options', () => {
+  test('offers seed lot ids from the seed board for both spellings', () => {
+    const options = buildEntityOptions(
+      context({
+        desks: {
+          seed: {
+            lots: [
+              { lotId: 'LOT-SEED-1', productId: 'seed-corn' },
+              { lotId: 'LOT-SEED-2', productId: 'seed-soy' },
+            ],
+          },
+        },
+      }),
+    );
+    expect(options['seedLotId']?.map((entry) => entry.value)).toEqual([
+      'LOT-SEED-1',
+      'LOT-SEED-2',
+    ]);
+    expect(options['seed_lot_id']?.map((entry) => entry.value)).toEqual([
+      'LOT-SEED-1',
+      'LOT-SEED-2',
+    ]);
+    expect(options['seedLotId']?.[0]?.label).toBe('seed-corn (LOT-SEED-1)');
+  });
+
+  test('leaves seedLotId unset when the seed board has no lots', () => {
+    const options = buildEntityOptions(context());
+    expect(options['seedLotId']).toBeUndefined();
+  });
+});

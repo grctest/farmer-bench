@@ -127,3 +127,19 @@ Legend: yes = present and complete; partial = present but incomplete, generic, o
 - The engine owns the work-order status and operation sets and the legal transition table (`work-orders.ts:548-567`); the UI renders them and never invents an edge.
 - Completion, settlement and terminal immutability are engine authority (`work-orders.ts:1482-1490`); the receipt reports them.
 - Error classification (domain error versus harness fault) is engine/runner behaviour; the UI can only present the code it receives.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-03-observability-operations-spatial.md`.
+- **Delivered since the report** (wave run, per the area plan): notices/domains/capacity/cash-flow/spatial projections, Farm Desk shell, Zone Board with quality, Work Orders desk with coverage receipt, Grid telemetry drawer, Day Clock/sleep dialog, Night desk, spatial evidence card.
+- **Still open:**
+  - `src/_astro/src/components/game/` has no Work Orders board, no status groups and no job drawer; the only Guided Farm view of an order is the PlayScreen `EntityList` (`PlayScreen.tsx:558-563`) and the equipment booking board (`equipment-desk.tsx:1146-1160`).
+  - `src/_elysia/app/src/protocol.ts:1201` keeps orders as `unknown[]`, so `src/_astro/src/game/` cannot type a status stamp, timeline entry or receipt; `view-model.ts` never touches work orders.
+  - `src/_astro/src/game/action-catalog.ts` defines no work-order verbs, so activate/pause/cancel arrive as humanized "specialist" tools under "More chores" (`action-catalog.ts:1250-1275`, `GameScreen.tsx:866-880`) with no order context and no legal-verb filtering.
+  - `src/_astro/src/components/game/action-dialog.tsx` can only show an engine preview when a tool accepts `dry_run`; the scheduler tools do not, so the confirmation cannot name the target status, crew hours or seed that will move.
+  - `src/_astro/src/components/game/journal-panel.tsx:200-225` is the only receipt-like surface, and it shows whatever primitive fields the envelope carried - not an itemized seed/crew/yield settlement with a terminal stamp.
+  - No component renders `pausedReason`, `progressPct`, `priority`, `machineId`, `operatorId` or `dueDay` as a coherent card; the records dialog shows at most four detail keys (`records.ts:46-62,169-175`).
+  - There is no "Duplicate as new" action and no sealed-record banner, so a finished order looks like any other row in a list.
+  - The AI cockpit transcript records tool names and error codes (`dispatcher.ts:985-992`, `protocol.ts:270-277`) but not the resulting order state, so the call log cannot show a transition.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

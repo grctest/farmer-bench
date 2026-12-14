@@ -129,3 +129,21 @@ Legend: yes = the mode has the surface and the evidence behind it; partial = the
 - Manifest verification and archive comparison are persistence and validity authority.
 - Rankability and publication gates decide board membership; the UI reports the verdict.
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-16-testing-probes.md`.
+- **Delivered since the report:** proof receipt; envelope witness; call-id replay/conflict ledger; integrity "Try it" drawer with findings; provenance seal; honesty formatters. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - **No pin seal.** The Guided header shows mode, status, day/phase and rounds left (`GameScreen.tsx:751-765`) but no catalog identity, even though `/api/catalog` already publishes the content hash (`routes/config.ts:60-77`, `protocol.ts:114-132`).
+  - **Run setup is seed-only.** The New farm card has farm name, farmer, horizon, seed and blind seed (`GameScreen.tsx:622-733`), and `startFarm` sends only those (`GameScreen.tsx:446-468`); there is no ruleset, cell size, fairness knob or observability choice and no pin preview.
+  - **Compare cannot tell two configurations apart.** `sameSeed` is the only identity note (`routes/runs.ts:743-751`); the page even says "No combined rank is computed" (`CompareScreen.tsx:59-63`) without saying whether the two runs *could* rank together.
+  - **Verify conflates a catalog mismatch with tampering.** The route passes `context.catalog.hash` into `verifyRunManifest` (`routes/runs.ts:575-580`, `:685-690`), so a run opened after a catalog update fails as "manifest does not match the latest state" (`validity-summary.ts:35-40`) with no cause named.
+  - **Resume skips the pin check.** `SessionManager.restore` builds a `FarmRun` from `run.meta.catalogHash` with `catalog: this.context.catalog` directly (`sessions/manager.ts:1540-1547`), bypassing `restoreRun`'s mismatch refusal (`engine/facade.ts:260-266`).
+  - **Manifest is sealed with the current catalog.** At session end the manifest is written with `this.context.catalog.hash` (`sessions/manager.ts:1054-1059`), and result provenance also uses the current hash (`:1091-1120`), so a catalog change during a run is laundered into the receipt.
+  - **Manifest fields are incomplete.** It records ruleset, difficulty, observability and perturbation (`persistence/run-manifest.ts:17-27`) but not `profileIds`, cell size, livestock detail, stance, inspection probability, or the individual feature flags in `RunConfigSelection` (`engine/run-config.ts:23-47`, `:56-70`).
+  - **The Integrity desk has no manifest or pin card.** It shows link-presence chains, NAV residual, duplicate ids, collateral, insurance and futures (`integrity-desk.tsx:29-55`, `:246-261`), and states "Link presence only; no solvency or settlement claim."
+  - **The board key exists in core but not in the UI.** `detectAdapterDrift` already sets `catalogsChanged` and `requiresNewEntry` (`validity/bundles.ts:72-118`), yet no leaderboard surface consumes it and no leaderboard UI exists in the dashboard.
+  - **No teaching.** Hints, tutorial objectives and glossary have nothing about catalogs, pins or configuration (`game/hints.ts:1-53`, `game/tutorial.ts:68-82`).
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

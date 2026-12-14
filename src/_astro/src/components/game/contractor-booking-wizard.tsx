@@ -19,6 +19,10 @@ const SERVICES = [
   { id: 'till', label: 'Tillage', key: 'till' },
   { id: 'plant', label: 'Planting', key: 'plant' },
   { id: 'drill', label: 'Drilling', key: 'drill' },
+  { id: 'hauling', label: 'Hauling', key: 'hauling' },
+  { id: 'tiling', label: 'Tile drainage', key: 'tiling' },
+  { id: 'baling', label: 'Baling', key: 'baling' },
+  { id: 'trucking', label: 'Trucking', key: 'trucking' },
 ] as const;
 
 export function ContractorBookingWizard({

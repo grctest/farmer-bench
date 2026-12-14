@@ -137,3 +137,21 @@ Legend: yes = the mode has a working surface today; partial = reachable but miss
 - Spreader capability and hopper capacity are equipment rules owned by the machinery seam (`registry-work-order-lime.ts:117-149`).
 - Whether lime can be applied in any season or only in a window is an engine rule.
 - A calibrated P/K/lime price-ratio recommendation is not modelled yet (`nutrient-recommendations.ts:416-460`); the UI can only show soil-test values and the build-to-sufficiency curve.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-07-inputs-water-and-sensors.md`):
+  - amendment profile drawer/picker
+- **Still open** (this report's own Gaps):
+  - The pH gauge has no band. `phStatus` can only show a target if the field payload carries one (`input-plan.ts:277-302`), but field status publishes a bare `soil.ph` (`observability.ts:590-600`), so the gauge is a number on a 0-14 scale with no `low / in band / high` word (`crop-desk.tsx:387-400`). - still open
+  - The Guided form hides tons/acre, the product and the spreader. Only the field target renders; the rest is Expert JSON (`action-catalog.ts:171-179`, `action-dialog.tsx:200-210`). The player cannot line up a spreader from the UI. - still open
+  - No spreader chip exists: the `LIME_SPREADER_REQUIRED` refusal with its two enabling tools (`registry-work-order-lime.ts:133-149`) arrives only after submit, and the lime-capable spreader is just another machine in the Equipment desk. - still open
+  - The lag is half-taught: pending incorporation is a status string in the pH section (`input-plan.ts:303-338`), with no `spread -> first movement -> settled` timeline, no dates and no `starts moving after N days` before the load is committed. - still open
+  - The ceiling is invisible: the engine caps the pH response at 6.8 (`soil.ts:716-731`) but the rate input is a free 0-10 number with no ceiling marker and no `extra lime is wasted` explanation. - still open
+  - No recommendation: `limeRecommendationTonsPerAcre` (`soil-variable-rate.ts:153-165`) is never projected, so there is no `Lime recommended` suggestion (`suggestions.ts`) and no tons-per-acre default. - still open
+  - No price or stock in the shop (`shop-dialog.tsx:53-73`), and `Order` opens a form with no quantity field while a zero quantity is rejected (`input-market.ts:616-622`). - still open
+  - No lime inventory card and no history: the Crop inputs card shows amendments and seed lots but not lime tons or past loads (`crop-desk.tsx:262-567`). - _likely addressed - verify_ (wave: "amendment profile drawer/picker")
+  - No harvest credit: `limeStatusAtHarvest` is stored (`crop-completion-harvest.ts:1458-1460`) but the report and season recap never mention pH or lime (`season-recap.ts:295-303`). - still open
+  - The handbook has no `lime`, `pH band` or `incorporation` entry (`glossary.ts` term list), and `language.ts` has no lime refusal copy (`language.ts:3-30`). - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

@@ -140,3 +140,20 @@ Legend: yes = fully served today; partial = some of it is visible or doable, but
 - Seed selection and evidence building are validity authority (`scenario-library.ts:849-870`; `validity/`); the UI shows what was selected.
 - The document-claims corpus is editorial authority; the UI can only cite what exists.
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Not supported - status: triage.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-16-testing-probes.md`.
+- **Delivered since the report:** area wave work only - proof receipt; envelope witness; call-id replay/conflict ledger; integrity "Try it" drawer with findings; provenance seal; honesty formatters. The partial plan still lists this report among the open items.
+- **Still open:**
+  - The lens is engine-only: `LensCounterfactualResult` (`scenario-library.ts:827-848`), `runLensCounterfactual` (`:891-932`), `runLensCounterfactualSet` (`:934-945`), `publishLensCounterfactual` (`:961-982`) and `assertLensCounterfactualDelta` (`:984-1020`) have no projection, route or desk.
+  - Seed authority is split: the engine selects and grades by seed, while the dashboard redacts RNG seeds (`observation.ts:65-86`) and Compare reduces them to a sentence (`CompareScreen.tsx:126-132`) because `CompareRunHeader` has no seed field (`protocol.ts:338-345`).
+  - The visible `profitable` flag is a run outcome (`RunDetail.tsx:216`), not a lens's recorded flag; there is no artifact loader and no per-lens row.
+  - No document claim is modelled: no sentence, asserted number, citation or supported/contradicted state exists in the protocol or UI.
+  - Terminal hashes are run hashes (`RunDetail.tsx:276, 339`); lens careful/control hashes are never shown.
+  - A replay diff of one lens would need field-level recorded/recomputed rows; the existing diff compares whole engine state sections (`RunDetail.tsx:446-481`).
+  - There is no losing-seed guard, no sign badge and no unsupported-claim state.
+  - The automation path has no per-lens verdict, so it cannot be distinguished from new work.
+  - **Not supported:** the partial plan's wave status still lists this report as Not supported.
+- **Verification:** Wave audit 2026-12-13; spot-checked in source: the lens functions exist in `scenario-library.ts` with no projection, route or desk; `RunDetail.tsx` still shows only the run-level outcome.

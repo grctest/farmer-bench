@@ -127,3 +127,20 @@ Legend: yes = a dedicated working surface; partial = a generic or read-only surf
 
 - Suppression, pest pressure and harvest settlement are core-owned (`beneficials.ts:335-383`); the UI displays the provisional band and observed results.
 - Cash-only purchasing is a catalog limitation; lot selection belongs in the UI only when real beneficial lots exist (`beneficials.ts:68-74`).
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-05-livestock-and-wildlife.md`):
+  - pond/wildlife/beneficial cards
+  - shop species cards
+- **Still open** (this report's own Gaps):
+  - The specialist identity is invisible. Nothing in the client knows the wasp targets only corn rootworm, costs 2,600¢/acre, lasts 25 days or has the top band (`beneficials.ts:41-48`); `TurnContext` carries no beneficial data (`protocol.ts:1191-1219`). - _likely addressed - verify_ (wave: "pond/wildlife/beneficial cards")
+  - Wrong-crop refusals are mute. The engine returns `INCOMPATIBLE_BENEFICIAL` (`beneficials.ts:141-143`) and the tool forwards only ids (`field-work.ts:1795`), so no "wasp targets corn rootworm only" sentence or lacewing suggestion is possible without new data. - _likely addressed - verify_ (wave: "pond/wildlife/beneficial cards")
+  - There is no field eligibility list and no crop filter; the release form lists fields generically through `fieldChoices` (`pest-triage-wizard.tsx:83-89`). - still open
+  - No comparison strip exists to teach "best when" against lacewing or a rootworm spray. - still open
+  - The short window is not treated as urgent: no expiry-date emphasis, no reminder with days to spare, no `Scout now` / `Release again` pair. - still open
+  - The cap, duplicate and expiry paths have no copy in `language.ts:5-31` (`RECORD_CAP_EXCEEDED`, `DUPLICATE_RELEASE`). - still open
+  - History rows are not actionable and do not carry an observed outcome. - still open
+  - The AI trace shows the tool call name but not the target check or the short-window decision (`decision-trace-panel.tsx:114-150`). - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

@@ -132,3 +132,20 @@ Legend: yes = reachable and complete for the requirement; partial = reachable bu
 - Pest pressure, beneficial and wildlife factors, and label or re-entry checks are engine rules (`pest-plan.ts` reads the outputs).
 - Strip-trial estimates and confidence intervals are engine statistics; the UI must render "no estimate yet" honestly.
 - Whether information spending is profitable is unproven; the UX must not assert it.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): unified sale-gate banner across livestock/milk/flower/grain; field-card primitive; workspace tabs; ~75 code sentences.
+- **Still open:**
+  - `src/_astro/src/components/game/farm-board.tsx` has no Precision card and no zone overlay; fields are single rectangles from `map-layout.ts`.
+  - `src/_astro/src/components/game/office-dialog.tsx:53-189` has no Precision desk; `InfoDesk` is the closest surface and has no zone, imagery or trial-registration section.
+  - `src/_astro/src/game/action-catalog.ts` has guided verbs only for `soil_test` (`:163`); `order_imagery`, `apply_imagery_prescription`, `variable_rate_apply`, `run_strip_trial` and `set_variable_irrigation` are specialist rows with raw schema inputs (`:1249-1264`).
+  - `src/_astro/src/components/game/info-desk.tsx` has no per-source age line, no freshness chip and no decision-enabled text; it lists records and generic hints.
+  - `src/_astro/src/components/game/water-desk.tsx:1018-1060` reads zone factors but has no zone editor with bounds, no per-zone rate table and no paired fertigation order.
+  - `src/_astro/src/components/game/crop-desk.tsx:988` reads `desks.crop.fieldHistory` for performance only; no zone map, interpolation confidence note or per-zone rate table.
+  - `src/_elysia/app/src/protocol.ts:964-966` types `CropDeskView` as `fieldHistory` only; there is no zones, imagery, prescription or trials slice in `DeskViews` (`:931-965`).
+  - No season reconciliation separates sensor, subscription, imagery, trial, scouting and intervention spend from harvest revenue.
+  - `src/_astro/src/game/suggestions.ts:97-335` cannot suggest "Zone 3 has not been sampled in 21 days"; it only knows fields, herds, lots and alerts.
+  - `src/_astro/src/game/glossary.ts:18-423` has no entries for "composite", "precision grid", "prescription" or "confidence interval".
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

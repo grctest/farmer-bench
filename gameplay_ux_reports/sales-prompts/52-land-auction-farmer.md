@@ -136,3 +136,20 @@ Legend: yes = the mode supports it today; partial = a raw readout or one leg exi
 - Lease and purchase accounting come from the land/finance systems.
 - Financing options depend on the lender system.
 - Bid persistence, receipts and a withdraw rule are engine state work; the UI can only reflect what the core records.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: in-progress.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`.
+- **Delivered since the report:** market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - The auction card is structurally empty before a bid. `auctionRows` reads `context.records` (`land-desk.tsx:181,563-624`; `land-plan.ts:231-255`), records are walked from farm state (`records.ts:178-231`), and `state.landAuctions.lots` only receives won or withdrawn lots (`land-auctions.ts:326,520-650`). The catalog lots built by `get_land_auctions` are never persisted.
+  - The one place lot data does exist is collapsed. `sales.auctions.land` carries lot id, parcel, kind, opening bid, reserve, book value and enabling tool (`observe-views.ts:1061-1116`), but `EngineSlice` renders arrays as `land N rows` (`market-depth.tsx:594-611`; `market-desk.tsx:724`).
+  - Reserve guidance has no surface: the engine computes `engineReserveCentsPerAcre` from purchase price, soil class, acres, opening bid and the commodity cycle, plus a top-neighbour bid (`land-auctions.ts:195-290`), and the only way to see it is a generic preview of `get_land_auctions`, where it survives as a dotted cents key (`preview-details.ts:17-63`) with no range, no `guidance, not reserve` label and no neighbour context.
+  - The bid form cannot pick a lot. `auctionId` is a text input because entity options come only from records (`entity-options.ts:78-105`) and no open lot is a record; the player must copy an id from a tool result.
+  - "Sealed and final" is not true yet: a below-reserve or outbid bid returns the unchanged state (`land-auctions.ts:424-500`), so the player can bid again immediately, and there is no bid receipt to make the first bid feel committed.
+  - The cash check is late and partial: `INSUFFICIENT_FUNDS` is returned only after the auction is won (`land-auctions.ts:585-600`), with `enablingTool: 'borrow_operating_line'`, while the dialog shows no cash, no deposit and no maximum bid.
+  - The result is a code, not a reveal. `AUCTION_BELOW_RESERVE` and the outbid code fall through `explainCode`'s underscore fallback (`language.ts:32-37`); `reserveCents`, `suggestedBidCents` and the winning neighbour bid sit in the details expander (`journal-panel.tsx:199-227`).
+  - The only reserve shown to the player is the exact historical reserve in the won-lot row (`land-desk.tsx:589-616`), which teaches that reserves are knowable and undercuts the guidance-only rule.
+  - No glossary entry explains reserve, opening bid, sealed bid or first-price; the glossary stops at Fee simple, Crop share and Easement (`glossary.ts:353-371`).
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

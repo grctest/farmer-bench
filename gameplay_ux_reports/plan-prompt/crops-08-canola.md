@@ -127,3 +127,19 @@ Legend: yes = the surface supports the requirement end to end; partial = some pr
 - The tiny-seed stand, crusting and shatter models.
 - The small-seed storage self-heating model.
 - Pollination and specialty oil terms.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-06-crops-pests-and-perennials.md`):
+  - handling profile
+- **Still open** (this report's own Gaps):
+  - No canola-specific guide: no "tiny seed" card, no oilseed badge, no pollination note, and the `pollination_dependent` and `storage_sensitive` flags (`crops/canola.json:72`) are never rendered. - still open
+  - The rotation hint is actively misleading: after soybean it prints "legume N credit possible" for the next crop, which for canola contradicts `crop-quality.ts:623-636` and the predecessor rule in `field-history.ts:71-91`. - still open
+  - The expected 0.65 stand is nowhere; a thin emergence reads as damage, and `crustLossPct` chips (`crop-plan.ts:90-97`) are not separated from normal thin establishment. - still open
+  - Hive cost and seed-set boost never appear together: apiary contracts with `hivesRequired` are read-only in the neighbours desk (`neighbours-desk.tsx:630-665`) and there is no hive action in `action-catalog.ts`. - still open
+  - Harvest readiness uses the 15% grain gate for an oilseed whose severe gate is 13% (`grain-handling.json:147`), and no shatter or small-seed loss warning is shown. - still open
+  - The bin strip is boolean (`heating` badge, `crop-desk.tsx:1213-1215`): no self-heating trend, no temperature, no aeration advice, and two conflicting moisture thresholds in one panel. - still open
+  - No canola oil card: the engine defines a specialty oil canola programme with isolation distance, an oil/FFA band, cleanout hours and a 2% off-type tolerance (`specialty-contracts.ts:916-937`), but no surface lists its gates or premium, and the settlement action (`action-catalog.ts:534-540`) has no canola channel to feed it. - still open
+  - No hive payoff in the season review, and no empty state that teaches "small seed, big care". - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

@@ -130,3 +130,21 @@ Legend: yes = a dedicated working surface; partial = a generic or read-only surf
 
 - Pest-pressure modelling, suppression arithmetic and the harvest-quality link are core-owned (`beneficials.ts:316-383`); the UI presents the provisional band and observed outcomes.
 - Beneficial product rows do not exist in the catalog, so purchasing stays cash-only until real lots exist (`beneficials.ts:68-74`).
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-05-livestock-and-wildlife.md`):
+  - pond/wildlife/beneficial cards
+  - shop species cards
+- **Still open** (this report's own Gaps):
+  - No beneficial knowledge reaches the client. `BENEFICIAL_PROFILES` lives in `beneficials.ts:24-57` and `TurnContext` has no beneficial field (`protocol.ts:1191-1219`), so the UI cannot show target chips, price per acre, duration or band without hard-coding them. - _likely addressed - verify_ (wave: "pond/wildlife/beneficial cards")
+  - The release verb is a raw form. `release_beneficials` is not in `DEFINITIONS` (`action-catalog.ts:42-1180`) and appears only through the specialist fallback (`action-catalog.ts:1248-1266`); `beneficialId` is free text (`field-work.ts:1732-1738`). - _likely addressed - verify_ (wave: "species verbs")
+  - There is no pre-commit total. The engine charges `field.acres * 1800` (`beneficials.ts:170-172`), but the form does not show acres or the product. - still open
+  - The cap and duplicate rules are invisible until rejection: `RECORD_CAP_EXCEEDED` (`beneficials.ts:151-154`) and `DUPLICATE_RELEASE` (`field-work.ts:1744-1758`) have no plain-language copy in `language.ts:5-31`. - still open
+  - The active-release card is a record dump, not a living state: no sorted-by-days table, no status chip, no suppression floor sentence (`pest-desk.tsx:573-623`). - still open
+  - Scouting collapses its signal. `scout_field` returns separate `weeds`, `insects`, `disease` and `expectedLossPct` (`field-work.ts:969-1005`), but the persisted entry keeps one `pressure` maximum and a `pest`/`weed` focus (`field-work.ts:917-957`), so the desk cannot show an aphid-specific trend. - still open
+  - No harvest attribution: the suppression factor feeds quality in the engine (`beneficials.ts:335-383`), yet no UI line links a release to the harvest result. - still open
+  - There are no beneficial product rows in the catalog, so the lot picker should not appear at all; `beneficialInputProductId` exists (`beneficials.ts:68-74`) but nothing in `_astro` mentions it. - still open
+  - No teaching copy: no hint, tutorial or glossary entry for beneficials (`hints.ts:12` mentions scouting only). - still open
+- **Verification:** 2026-12-13 wave audit; spot-checked in source: `beneficialCatalogue`/`beneficialPlanner`/`beneficialComparison` now read the published profiles (`pest-plan.ts:840-960`; `pest-desk.tsx:15-18`) and a `release_beneficials` catalog entry exists (`action-catalog.ts:979`); the tool still takes a free-text `beneficialId` (`field-work.ts:1723-1752`), no `language.ts` copy was found for `RECORD_CAP_EXCEEDED`/`DUPLICATE_RELEASE`, and no harvest-attribution or teaching line was found.

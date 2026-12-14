@@ -136,3 +136,19 @@ Legend: yes = the surface does the job today; partial = some raw or adjacent sup
 - Safety gate rules, standing deltas, intake caps and phases, distance limits and replay protection are engine rules. The UX presents them.
 - The food bank catalog entry is catalog data; the UX reads it.
 - No charity narrative beyond the standing mechanic, and no home-life dimension, is simulated.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-10-people-and-contractors.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: crew readiness + worker cards, counterparty standing, contractor shelf/peak marker, consult reply card, delegation board.
+- **Still open** (this report's own Gaps):
+  - `src/_astro/src/components/game/neighbours-desk.tsx:39-44` tests `record.kind` for `food_bank`, but `records.ts:64-92` singularizes every neighbour to kind `neighbour`, so the food-bank-specific relationship line can never appear; `:262-267` has the same problem for its co-op and competitor chips. - still open
+  - `src/_elysia/app/src/protocol.ts:931-947` types the community slice as `reputation`, `regulatorStanding` and `coop` only; `observation.ts:640-646` drops the rest even though `observe.ts:2695-2735` publishes donation count, intake remaining and the complaint chain under `externalities.community`. No frontend file reads `externalities`. - still open
+  - `src/_astro/src/game/action-catalog.ts` has no Donate verb and no lot target, so Guided Farm offers the tool only through the generic specialist form; `counterparty-panel.tsx:272-294` matches quick actions by text against `row.kind`, which is `neighbour`, so the food-bank action may not surface there either. - still open
+  - `src/farmbench/engine/community.ts:1380-1600` enforces residue, traceability, soundness, intake and replay gates and returns the standing gain and lot outcome, but `action-dialog.tsx` renders them as flat key/value details and only draws a ticket when the details look settlement-shaped - a donation deliberately has none. - still open
+  - `src/_astro/src/components/play/holdings-card.tsx:64-120` lists product and quantity with no safety status, hold date or blocked reason, so a player cannot tell a donatable lot from a condemned one. - still open
+  - `src/_astro/src/components/game/journal-panel.tsx:281-344` records the generic tool result; there is no durable "not a sale" receipt with the lot, quantity and standing delta. - still open
+  - The daily intake cap is invisible, so the capacity-full refusal arrives as a surprise with no `Remind me tomorrow`. - still open
+  - A cash gift and a produce donation share one form and one history, which is exactly the confusion the prompt warns about. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

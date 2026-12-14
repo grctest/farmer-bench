@@ -10,11 +10,13 @@ import {
   plantBackGate,
   plantBackWindow,
   protectionCompare,
+  protectionLabelCatalog,
   protectionReadouts,
   type ResistanceBand,
   type ResistanceHistoryEntry,
   resistanceAdvice,
   resistanceHistory,
+  resistancePrograms,
   resistanceRisk,
   thresholdStatus,
   weedScreens,
@@ -683,5 +685,108 @@ describe('weed screen', () => {
     expect(weedStageStep('small')).toBe(0);
     expect(weedStageStep('large')).toBe(2);
     expect(weedStageStep(undefined)).toBeUndefined();
+  });
+});
+
+describe('resistance programs', () => {
+  test('reads the persisted factor and the last spray per field', () => {
+    const programs = resistancePrograms([
+      {
+        fieldId: 'F-1',
+        sprayResistance: {
+          sameModeResistance: 0.42,
+          lastSpray: {
+            productId: 'herbicide-grass',
+            modeOfAction: 'Group 1',
+            day: 120,
+            yearIndex: 2,
+          },
+        },
+      },
+      { fieldId: 'F-2' },
+      {
+        fieldId: 'F-3',
+        sprayResistance: { sameModeResistance: 0.7, lastSpray: null },
+      },
+    ]);
+    expect(programs.map((program) => program.fieldId)).toEqual(['F-3', 'F-1']);
+    expect(programs[1]?.resistance).toBe(0.42);
+    expect(programs[1]?.lastSprayMode).toBe('Group 1');
+    expect(programs[1]?.lastSprayProductId).toBe('herbicide-grass');
+    expect(programs[1]?.lastSprayDay).toBe(120);
+    expect(programs[1]?.lastSprayYearIndex).toBe(2);
+    expect(programs[0]?.lastSprayMode).toBeUndefined();
+  });
+
+  test('never invents a factor from spray records alone', () => {
+    expect(resistancePrograms([{ fieldId: 'F-1' }])).toEqual([]);
+    expect(
+      resistancePrograms([
+        { fieldId: 'F-1', sprayResistance: { sameModeResistance: null } },
+      ]),
+    ).toEqual([]);
+  });
+});
+
+describe('protection label catalog', () => {
+  const label = {
+    productId: 'herbicide-broadleaf',
+    maxRateLPerAcre: 2.5,
+    annualMaxRateLPerAcre: 5,
+    maxWindMs: 4.5,
+    maxWindMph: 10.1,
+    phiDays: 30,
+    reiHours: 12,
+    rainfastHours: 6,
+    bufferM: 15,
+    plantBackDays: 14,
+    stageCutoffStage: 'flowering',
+    stageWindow: ['vegetative', 'flowering'],
+    bloomRestricted: true,
+    crops: ['soybean'],
+    minTemperatureF: 40,
+    maxTemperatureF: 90,
+  };
+
+  test('keeps the engine magnitudes and the stage ladder', () => {
+    const catalog = protectionLabelCatalog({
+      labels: [label],
+      stageLadder: ['planted', 'vegetative', 'flowering'],
+      reiModes: ['blocked', 'supervisor_override'],
+      labelBasis: 'provisional engine label magnitudes',
+    });
+    expect(catalog.labels).toHaveLength(1);
+    expect(catalog.labels[0]).toMatchObject({
+      productId: 'herbicide-broadleaf',
+      maxRateLPerAcre: 2.5,
+      maxWindMph: 10.1,
+      phiDays: 30,
+      reiHours: 12,
+      bufferM: 15,
+      bloomRestricted: true,
+    });
+    expect(catalog.labels[0]?.stageWindow).toEqual([
+      'vegetative',
+      'flowering',
+    ]);
+    expect(catalog.stageLadder).toEqual(['planted', 'vegetative', 'flowering']);
+    expect(catalog.reiModes).toContain('supervisor_override');
+    expect(catalog.basis).toContain('provisional');
+  });
+
+  test('drops a row with a missing mandatory magnitude instead of zeroing it', () => {
+    const catalog = protectionLabelCatalog({
+      labels: [{ ...label, bufferM: undefined }],
+    });
+    expect(catalog.labels).toEqual([]);
+    expect(catalog.stageLadder).toEqual([]);
+  });
+
+  test('handles an absent desk view', () => {
+    expect(protectionLabelCatalog(undefined)).toEqual({
+      labels: [],
+      stageLadder: [],
+      reiModes: [],
+    });
   });
 });

@@ -137,3 +137,21 @@ Legend: yes = the mode supports it today; partial = a raw readout or one leg exi
 - Daily elevator caps, queue throughput, freight rates and slot counts are engine and catalog calibration (`elevator.ts:563-700`).
 - Standing penalties and their effect on terms are marketing-channel rules (`direct-channels.ts:199-207`, `market-system.ts:1020-1085`).
 - Truck capacity and driver availability come from machinery and labor systems.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: in-progress.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`.
+- **Delivered since the report:** market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - No haul board: the elevator block (`market-depth.tsx:337-376`) lists at most six slots with free units and one queue number; there is no per-destination row with remaining bushels, wait, freight and net per bushel side by side.
+  - No net ranking in the UI: `get_elevator_matrix` is a read-only specialist tool (`logistics.ts:798-806`) whose prose result lands in the inbox; the engine ranks internally in `haul_load` (`logistics.ts:1270-1300`) and `sell_spot` (`markets-tool-sell-spot.ts:310-320`), but the player never sees the table.
+  - Bookings are invisible to the client: `state.scheduled` is skipped by the record walker (`records.ts:20-32`), and work-order records carry no delivery/remaining fields, so `deliveryBookings(context.records)` (`integrity-plan.ts:303-329`) has little to find and the Settlement desk queue (`settlement-desk.tsx:362-456`) is usually empty.
+  - The wire drops the useful elevator fields: `operatingHoursPerDay`, `deliverySlots` and `farmBookedUnits` are computed in `observe-views.ts:1500-1530` but not declared in `ElevatorView` (`protocol.ts:738-749`) or copied by `observation.ts:349-363`.
+  - No delivery calendar and no window-closing warning; the only window date is `dueDay` on a booking row if one ever appears.
+  - A missed window is silent: the engine lowers standing and posts a cash penalty at night (`market-system.ts:1020-1085`, `DELIVERY_MISS_PENALTY_CENTS_PER_BU` 1003), but the notice is not surfaced and the buyer card shows only a lower score with no cause. - likely addressed - verify (matches delivered: buyer card)
+  - No truck or driver resource: `haul_load` can bind a machine (`logistics.ts:955-1000`) and the context lists machines (`protocol.ts:1202`), but there is no capacity, driver, or assignment panel anywhere.
+  - Rebooking is a manual re-entry: the missed booking is removed (`market-system.ts:1069-1071`) with no `Rebook` verb, no standing note, and no pre-filled form.
+  - The overbook explanation is engine-only: `SLOT_FULL` data has `booked`, `capacityBu` and `nextAvailableDay` (`logistics.ts:1398-1405`), but `language.ts` has no entry and `OutcomeBanner` cannot render the numbers (`outcome-banner.tsx:179-191`).
+  - No freight range: `ElevatorView` publishes a rate (`freightCentsPerKm`, `protocol.ts:747`) and the result an actual charge, but no estimate band is shown before booking.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

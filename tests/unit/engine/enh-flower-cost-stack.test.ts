@@ -1,12 +1,16 @@
 /** Flower enterprise cost stack: every displayed cent carries provenance. */
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
-import { FLOWER_SALE_UNIT } from '../../../src/farmbench/engine/flower-contract.ts';
+import {
+  FLOWER_GRADES,
+  FLOWER_SALE_UNIT,
+} from '../../../src/farmbench/engine/flower-contract.ts';
 import {
   disposeFlowerLot,
   flowerEnterpriseObservation,
   settleFloristDemand,
 } from '../../../src/farmbench/engine/flower-enterprise.ts';
+import { GRADE_DISCOUNTS } from '../../../src/farmbench/engine/grade-discounts.ts';
 import {
   buildFlowerCoolerStructure,
   postFlowerCoolerOperatingCost,
@@ -212,5 +216,21 @@ describe('flower enterprise cost stack with provenance', () => {
     expect(ledgerCents(row.revenuePostingIds, 'crop_sales', 'credit')).toBe(
       row.revenueCents,
     );
+  });
+
+  test('the grade ladder publishes each rung with its canonical haircut', () => {
+    expect(observed.gradeLadder.map((rung) => rung.grade)).toEqual([
+      ...FLOWER_GRADES,
+    ]);
+    const haircut = new Map(
+      observed.gradeLadder.map((rung) => [rung.grade, rung.haircutPct]),
+    );
+    for (const grade of FLOWER_GRADES) {
+      expect(haircut.get(grade)).toBe(
+        Math.round((GRADE_DISCOUNTS[grade] ?? 0) * 1000) / 10,
+      );
+    }
+    const ordered = FLOWER_GRADES.map((grade) => haircut.get(grade) ?? 0);
+    expect(ordered).toEqual([...ordered].sort((left, right) => left - right));
   });
 });

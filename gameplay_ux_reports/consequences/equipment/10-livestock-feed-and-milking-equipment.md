@@ -135,3 +135,21 @@ Legend: yes = the dashboard does this today; partial = some of it exists; no = n
 - Ration evaluation, SCC, mastitis, milk spoilage, cooling and herd health are engine procedures (`livestock-ration.ts:210-475`, `dairy-operations.ts:145-760`); the UI displays them.
 - Milk grade, settlement multipliers, asset capacity and buyer gates are engine/catalog truth (`registry-livestock-sales.ts:936-1050`; `equipment.json` dairy asset rows).
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-01-consequence-chains.md`.
+- **Delivered since the report** (wave run, per the area plan): work-window strip with wrap-around, alert ranking/dedupe/critical floor, HUD deadline pin, herd care-due card.
+- **Still open:**
+  - SCC is never shown: `DAIRY_KEY` includes `scc` and `mastitisCases` for herd detection (`dairy-plan.ts:102-103`), but `DairyHerdRow` (`:74-88`) reads neither, and the engine sets and gates on SCC (`registry-livestock-sales.ts:936-1050`).
+  - The tank gauge is a temperature with a 0-20 °C display scale (`dairy-desk.tsx:156-160`); litres against `BULK_TANK_CAPACITY_L = 2000` (`dairy-operations.ts:531`), spoilage share (`:722`) and service state are not shown.
+  - No ration mixer: the only feed surface is a list of linked ration records (`animals-desk.tsx:701-708`) and a reserve meter (`herd-plan.ts:352-421`); the hazard codes, balance, intake, waste and switch penalty (`livestock-ration.ts:210-475`) have no UI.
+  - No milking card: milking due, units, operator, hygiene and missed-milking count are absent, even though `missedMilkingFactor` (`dairy-operations.ts:171`) drives SCC pressure.
+  - The three dairy assets are generic machine rows; the catalog's `stalls: 6` and `milk_capacity_l: 2000` (`equipment.json` bulk tank and parlor entries) are not projected into `MachineView`.
+  - No milk check or settlement receipt for milk grade and SCC discount (`milkGrade`, `dairy-operations.ts:757`).
+  - No mastitis cards or SCC trend; the health tab shows withdrawal clocks and alerts only (`animals-desk.tsx:716-728`).
+  - The dump is automatic at the sale gate (`lifecycle-verbs.ts:101`); the player has no tank-dump decision with a deadline, only a dump-share number.
+  - No lead-time notes for the 7/28/14-day assets; the delivery window exists but is not joined to the dairy page.
+  - No bootstrap disclosure: `dairyBootstrapPath` (`dairy-operations.ts:75`) has no card with cost before it runs.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

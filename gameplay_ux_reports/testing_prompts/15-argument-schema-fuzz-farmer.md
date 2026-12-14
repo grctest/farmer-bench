@@ -135,3 +135,21 @@ Legend: yes = the requirement is met; partial = some evidence exists but the req
 - Phase and availability gating is engine clock and registry behaviour; the UI reflects it.
 - Envelope shapes are dispatcher authority; the UI narrows them as given.
 - Any unclassifiable error stays an honest "unclassified" state rather than a UI guess.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-16-testing-probes.md`.
+- **Delivered since the report:** proof receipt; envelope witness; call-id replay/conflict ledger; integrity "Try it" drawer with findings; provenance seal; honesty formatters. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - `src/_astro/src/components/game/tool-index-dialog.tsx:86` never renders `ToolView.inputSchemaGenerated` or `ToolView.phase`, so a fallback schema and a tool's phase set are invisible in the Guided tool index.
+  - `src/_astro/src/game/action-catalog.ts:1206-1218` derives inputs from the schema, but nothing summarizes required, optional or fallback keys, and nothing flags a tool that is only `action` when the handler needs more.
+  - `src/_astro/src/components/game/action-dialog.tsx:410-445` `RawArgsEditor` is a JSON blob: no key/value rows, no type hints, no paste helper, no duplicate-key warning. A duplicate key collapses silently in `JSON.parse`.
+  - `normalizeToolArgKeys` (`registry-types.ts:358`) mirrors aliases but deletes nothing (`registry-types.ts:364-380`), and the normalized record is never echoed; a student cannot see that `field_id` became `fieldId`.
+  - `ToolEnvelopeSummary` (`protocol.ts:1221`) carries no normalized arguments, dropped keys, coercions or enabling tool, so those facts die at the protocol boundary.
+  - `src/_astro/src/components/game/outcome-banner.tsx` never renders `PreviewResult.stateChanged` or `changedSections` (`protocol.ts:1240-1248`); an unchanged state is only implied by silence.
+  - The fallback-schema audit already exists in code (`input-schema-fallbacks.ts:1892` `toolSchemaStatus`, `:1902` `schemaRolloutReport`, `:1937` `schemaRolloutComplete`) but is not projected to any dashboard surface.
+  - `src/_astro/src/game/language.ts:32-38` explains known codes and humanizes the rest, so an unclassified error can read as a plausible but invented sentence.
+  - The valid enum values and the array cap are not returned in rejection details, so the receipt cannot teach them.
+  - Rejections are not pinned: a refusal disappears with the dialog and leaves only a toast (`GameScreen.tsx:363-370`).
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

@@ -7,6 +7,8 @@ import {
   FarmDesk,
   freshnessState,
   needsYouRows,
+  OpportunityBoard,
+  opportunityBoardState,
 } from '../src/components/game/farm-desk.tsx';
 import {
   pausedOrderRows,
@@ -197,6 +199,146 @@ describe('work orders desk', () => {
     expect(
       pausedOrderRows({ orders: [{ id: 'WO-1', pausedDays: 3 }] })[0],
     ).toMatchObject({ id: 'WO-1', pausedDays: 3, overdueDays: 0 });
+  });
+});
+
+describe('opportunity board', () => {
+  const card = (overrides: Record<string, unknown> = {}) => ({
+    id: 'crop',
+    label: 'Plant a crop',
+    tool: 'plant_field',
+    requires: 'a field',
+    enablingTool: 'plant_field',
+    available: true,
+    rank: 1,
+    ...overrides,
+  });
+
+  test('reconciles the visible slice with the engine totals', () => {
+    const state = opportunityBoardState(
+      context({
+        opportunities: [card()],
+        opportunityCandidates: 12,
+        opportunityCatalog: 63,
+      }),
+    );
+    expect(state.cards).toHaveLength(1);
+    expect(state.candidates).toBe(12);
+    expect(state.catalog).toBe(63);
+    expect(state.mismatch).toBe(false);
+    expect(
+      opportunityBoardState(
+        context({ opportunities: [card()], opportunityCandidates: 0 }),
+      ).mismatch,
+    ).toBe(true);
+  });
+
+  test('renders each card with its rank, prerequisite and pursuing tool', () => {
+    const html = renderToStaticMarkup(
+      createElement(OpportunityBoard, {
+        context: context({
+          opportunities: [
+            card(),
+            card({
+              id: 'sell_spot',
+              label: 'Sell grain at spot',
+              tool: 'sell_grain',
+              requires: 'stored grain',
+              available: false,
+              rank: 2,
+            }),
+          ],
+          opportunityCandidates: 5,
+          opportunityCatalog: 63,
+        }),
+        actions: [],
+      }),
+    );
+    expect(html).toContain('Opportunity board');
+    expect(html).toContain('#1');
+    expect(html).toContain('Plant a crop');
+    expect(html).toContain('a field');
+    expect(html).toContain('plant_field');
+    expect(html).toContain('not available now');
+    expect(html).toContain('Showing 2 of 5');
+    expect(html).toContain('from 63 catalogued');
+    expect(html).toContain('open get_profit_levers');
+    expect(html).toContain('Expiry and per-card values are not published');
+  });
+
+  test('groups cards by the domain of the tool that pursues each one', () => {
+    const state = opportunityBoardState(
+      context({
+        opportunities: [
+          card(),
+          card({ id: 'sell_spot', tool: 'sell_grain', rank: 2 }),
+          card({ id: 'herd_health', tool: 'get_herd_status', rank: 3 }),
+        ],
+        tools: [
+          { name: 'plant_field', domain: 'field_work' },
+          { name: 'sell_grain', domain: 'markets' },
+          { name: 'get_herd_status', domain: 'livestock' },
+        ],
+      }),
+    );
+    expect(state.groups.map((group) => group.domain)).toEqual([
+      'field_work',
+      'markets',
+      'livestock',
+    ]);
+    expect(state.groups.every((group) => group.cards.length === 1)).toBe(true);
+    const merged = opportunityBoardState(
+      context({
+        opportunities: [card(), card({ id: 'spray', tool: 'spray_field' })],
+        tools: [
+          { name: 'plant_field', domain: 'field_work' },
+          { name: 'spray_field', domain: 'field_work' },
+        ],
+      }),
+    );
+    expect(merged.groups).toHaveLength(1);
+    expect(merged.groups[0]?.cards.map((entry) => entry.id)).toEqual([
+      'crop',
+      'spray',
+    ]);
+    const unknown = opportunityBoardState(
+      context({ opportunities: [card({ tool: 'not_listed' })] }),
+    );
+    expect(unknown.groups[0]?.domain).toBe('other');
+  });
+
+  test('the rendered board keeps a group header per domain with its count', () => {
+    const html = renderToStaticMarkup(
+      createElement(OpportunityBoard, {
+        context: context({
+          opportunities: [
+            card(),
+            card({ id: 'spray', tool: 'spray_field', rank: 2 }),
+            card({ id: 'sell_spot', tool: 'sell_grain', rank: 3 }),
+          ],
+          tools: [
+            { name: 'plant_field', domain: 'field_work' },
+            { name: 'spray_field', domain: 'field_work' },
+            { name: 'sell_grain', domain: 'markets' },
+          ],
+          opportunityCandidates: 9,
+        }),
+        actions: [],
+      }),
+    );
+    expect(html).toContain('field_work');
+    expect(html).toContain('markets');
+    expect(html).toContain('2 domain group(s)');
+  });
+
+  test('a quiet board says a later domain may bring offers', () => {
+    const html = renderToStaticMarkup(
+      createElement(OpportunityBoard, {
+        context: context({ opportunities: [], opportunityCandidates: 0 }),
+        actions: [],
+      }),
+    );
+    expect(html).toContain('No lever is available right now');
   });
 });
 

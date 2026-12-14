@@ -125,3 +125,21 @@ Legend: `yes` = shipped and legible in that mode; `partial` = data or a control 
 - Setback distances, winter-spread dates and nutrient effects are engine rules; the UI displays them.
 - MMP thresholds, fees, penalty percentage and the Night posting are server-side compliance.
 - A field-scout read of pit fill and days-to-full is not currently exposed; the UI uses the barn card until it is.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-12-processing-manure-and-logistics.md`):
+  - stable record kinds
+  - typed manure/value-added/postharvest slices
+  - Manure hub
+- **Still open** (this report's own Gaps):
+  - **The pit never appears in the Manure desk.** `MANURE_KIND` tests `record.kind` (`manure-desk.tsx:16-18`), but entity records take their kind from the state key: `manureStorage.facilities[]` becomes kind `facility`, `windrows[]` becomes `windrow`, `hauls[]` becomes `haul` (`src/_elysia/app/src/sessions/records.ts:77-92`, `196-240`). None matches, so the Structures list, its gauge and the days-to-full badge stay empty. - still open
+  - **The observation readout is thrown away.** `manureReadinessObservation` already computes `fillPct`, `daysToFull`, MMP flags, penalty and enabling tools (`src/farmbench/engine/observe.ts:3078-3100`, `3228-3265`), but `TurnContext` carries only `records` and `desks` (`src/_elysia/app/src/protocol.ts:1191-1219`) and no manure desk slice exists. - _likely addressed - verify_ (wave: "typed manure/value-added/postharvest slices")
+  - **The overflow fine is invisible until it bites.** The pit's $120 fine is a constant (`manure-storage.ts:89-94`) posted with a `MANURE_OVERFLOW` notice at the Night sweep (`manure-storage.ts:588-620`). Nothing quotes it on a card beforehand. - still open
+  - **The MMP badge is unreachable.** `mmpStatus` looks for AU-shaped fields (`manure-plan.ts:96-100`), but the plan record holds `initialFeePaid`, `anniversaryMonth`, `filings[]` and similar (`src/farmbench/engine/state/types.ts:103-110`); the AU capacity lives inside filing entries and is not matched either. - still open
+  - **The compost line is unreachable.** `compostStatus` requires a record kind matching `/compost/i` (`manure-plan.ts:130`); windrows are kind `windrow`. - _likely addressed - verify_ (wave: "stable record kinds")
+  - **The storage picker in the spread wizard is empty.** `storageGauges` filters on facility-like record kinds (`manure-plan.ts:45-51`); `manure-spread-wizard.tsx:48` therefore offers only `(none)`, and no pit level is drawn down in the preview. - _likely addressed - verify_ (wave: "stable record kinds")
+  - **Gates are advisory, not gates.** `canNext` requires a field, tonnes, herd and action only (`manure-spread-wizard.tsx:89-92`); the winter/setback warnings render in red under the preview (`manure-spread-wizard.tsx:140-147`) but confirm opens the form anyway. - still open
+  - **No hub.** One flat desk mixes structures, details, deadlines and quick actions (`manure-desk.tsx:253-467`); there are no Storage / Compost / Land return / Compliance tabs, and no field nutrient card after an application. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

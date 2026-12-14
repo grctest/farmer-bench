@@ -145,3 +145,19 @@ Legend: yes = the mode has a working surface for this; partial = raw data or a g
 - Zone alert cause chains and the structured zone ids come from the zone observability engine.
 - Crew and automation suppression accounting is engine state; the UI can only display a count the engine publishes.
 - If a critical alert never reaches the merged list, that is an engine fix, not a UI re-sort.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-03-observability-operations-spatial.md`.
+- **Delivered since the report** (wave run, per the area plan): notices/domains/capacity/cash-flow/spatial projections, Farm Desk shell, Zone Board with quality, Work Orders desk with coverage receipt, Grid telemetry drawer, Day Clock/sleep dialog, Night desk, spatial evidence card.
+- **Still open:**
+  - `src/_astro/src/components/game/journal-panel.tsx:346-360` renders alerts as bare `summaryOf(alert)` strings, sliced to ten (`:352`) while the tab count is the full length (`:65`) - an undisclosed cap with no severity, source, day or tool.
+  - `src/_astro/src/components/game/office-dialog.tsx:375` slices alerts to six for the overview and `:615-635` repeats the same flat text.
+  - Nothing in the client reads `AlertObservation.requires`, `deadlineDay`, `lossPerDayCents`, `expiresAtTick` or `data`; only message, severity and enablingTool survive (`evidence-lists.tsx:73-90`).
+  - `zoneBriefingAlerts` (`src/farmbench/engine/realism/zone-observation.ts:38-60`) flattens the cause chain into the message string and drops `zoneId`/`fieldId`, so the tray cannot highlight the zone even though `ZoneAlert` carries them (`zone-observability.ts:473-495`).
+  - `src/_astro/src/game/suggestions.ts:291-305` turns an alert into "Handle <tool>" without an `actionId`; the panel can only open an action by id, so the suggestion does nothing.
+  - No acknowledge state exists; an alert disappears only when the engine stops emitting it.
+  - No late-domain activation signal reaches the client, though `domains` exists in the observation (`observe.ts:2282`, `3668`).
+  - The farm map has no alert overlay: a zone or field alert is not spatially located anywhere (`farm-board.tsx:118-330`).
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

@@ -126,3 +126,19 @@ Legend: yes = a dedicated player-facing surface; partial = reachable through a g
 - Working width, tractor requirement and operations come from the catalog.
 - Whether the mulcher calibration debit has a settlement consumer is engine-dependent; if not, the page must show calibration as read-only status.
 - Repair quotes, downtime and auction economics are engine numbers.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · open (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-08-equipment-fleet.md`):
+  - machine identity page
+  - calibration state
+- **Still open** (this report's own Gaps):
+  - **The mulch verb is unreachable as a chore.** The engine schedules `mulch` (`work-orders.ts:81`) and the mulcher carries both capabilities (`equipment.json:596`), yet the action catalog has no mulch entry, so Guided Farm cannot offer it and Manual users must type `mulch` into a free-text `operation` field (`scheduler.ts:340-360`). - still open
+  - **The cover card is a credit line, not a decision surface.** It shows dollars of service credit but not the nitrogen credit, residue cover or a maturity recommendation (`field-pass-planner.tsx:173-199`). - still open
+  - **The order effect is invisible until it is lost.** Nothing shows the +2.5% establishment leg before mulching; the residue-carry alert (`observe-alerts.ts:1126-1145`) appears only after the season and reads as a notice, not a plan. - still open
+  - **No after-state.** Terminating does not surface the N credit in the nutrient panel or the residue rise; those live in engine state (`crop-operations.ts:1436-1500`). - still open
+  - **`Terminate a crop` hides the cover story.** The label and description ("End a stand early", `action-dialog` via `action-catalog.ts:149-151`) do not say cover, do not distinguish mulch from terminate and do not preview biomass N. - still open
+  - **Calibration is a stamp table, not a status.** The calibration board lists kinds and dates (`equipment-desk.tsx:979-1039`) with no "this calibration is live / read-only" label, even though the mulcher routine clears a resume-incorporation debit (`machinery-logistics.ts:120`). - _likely addressed - verify_ (wave: "calibration state")
+  - **No history.** A student cannot inspect last year's termination and its next-crop outcome. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

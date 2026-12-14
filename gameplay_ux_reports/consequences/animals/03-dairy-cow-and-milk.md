@@ -131,3 +131,20 @@ Legend: yes = a dedicated surface exists today; partial = reachable through a ge
 - Milk yield, SCC uplift, spoilage and tank temperature are engine calibration; the UI displays them.
 - Milk grade, settlement multipliers and hold rules are engine/catalog truth.
 - Settlement, dump share and NAV are engine settlement; the UI reconciles but never recomputes.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-01-consequence-chains.md`.
+- **Delivered since the report** (wave run, per the area plan): work-window strip with wrap-around, alert ranking/dedupe/critical floor, HUD deadline pin, herd care-due card.
+- **Still open:**
+  - `DAIRY_KEY` deliberately matches `scc`, `mastitisCases` and `milkingsPerDay` (`dairy-plan.ts:102-103`), but `DairyHerdRow` has no such fields, so the desk filters dairy herds by data it then discards (`dairy-plan.ts:74-88`). The most important milk-quality numbers never reach the player.
+  - The tank is farm-level, not herd-level: `bulkTankObservation(dairyHerds)` aggregates every dairy herd (`observe-views.ts:3484-3487`), and each `HerdMilkRoom` repeats the same tank temperature. A student cannot tell which cow contaminated the shared tank.
+  - `dumpShareText` shows a percentage but no dump threshold, no cause, no countdown and no Dump button (`dairy-desk.tsx:53-58`); the dump action exists only as an engine/tool path.
+  - The tank gauge is a current reading with no trend. `MetricGauge` has no history, so heat-leak (the compounding mechanic) is invisible until it is critical (`game-ui.tsx:45-84`).
+  - No milking card exists, so the 15%-per-miss permanent loss - the prompt's central misconception - is neither shown nor taught.
+  - The dairy page shows lactation day and calving due but has no dry-off or rebreeding action (`dairy-desk.tsx:164-195`, `action-catalog.ts:301-352`); a cow past 305 days has no guided remedy.
+  - Milk price, grade and component discounts are absent by design of the observation (`dairy-plan.ts:205-210` comments that no milk price is invented), but nothing tells the player that either; the sale is a generic form.
+  - Withdrawal is the only hold: `withdrawalActive` (`dairy-plan.ts:52-67`) never sees a reportable-screen milk hold, which the prompt treats as a first-class state.
+  - Nothing in the desk reads prior-year lactation, dump stamps or cull records, and no card reconciles a milk lot against cash.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

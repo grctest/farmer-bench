@@ -126,3 +126,18 @@ Legend: yes = the mode supports it today; partial = a raw readout or one leg exi
 - Species mapping, grade multipliers and live-animal weights come from the livestock engine (`livestock-growth.ts:242-252`, `livestock-processing.ts:1061-1100`).
 - Buyer demand for young stock comes from the market engine.
 - Breeding and weaning ages come from the herd model (`livestock-growth.ts:230-239`).
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: in-progress.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`.
+- **Delivered since the report:** market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - No young-stock surface at all: the herd board lists each herd as one row with species and head (`animals-desk.tsx:937-994`); age, weight, grade, saleable status and weaned head never appear, although the engine computes `weanedHead`, `weanedHeadPremiumCents` and `weanedCalfProductId` in the sale gate (`livestock-sale-gate.ts:312-314`, `492-497`).
+  - The no-market state is an error code, not a card: `sell_product` rejects an unmapped product with `INVALID_SALE` and a reason (`registry-livestock-sales.ts:538-546`), but `CODE_TEXT` has no `INVALID_SALE` entry so `explainCode` prints "Invalid sale." (`language.ts:32-38`), and `OutcomeBanner` shows only that sentence (`outcome-banner.tsx:179-191`).
+  - The sale dialog mislabels the species: `GrainSaleWizard` accepts `sell_product` in its channel regex (`grain-sale-wizard.tsx:11`, `35-38`), offers grain lots from `saleableLots` (`market-desk.tsx:689-696`), and is titled "Sell grain" (`grain-sale-wizard.tsx:57`), so a livestock-product sale starts from a grain panel.
+  - The grade multiplier is invisible: `estimateSale` derives only base, haircut and net from the lot quote (`sale-estimate.ts:13-44`), and no preview surfaces `calfGrade` from `get_calf_quote` (`quotes.ts:487-530`).
+  - Weaning is buried: the action exists only inside `manage_livestock` (`registry-livestock-followups.ts:1596`); there is no guided "wean" verb, no suggestion, and no lot created visibly after weaning.
+  - `piglet` is now a real catalog product (`livestock.json:131-141`), so the prompt's canonical "no market for piglets" example is stale; the honest-state work is really about species without a weaned product (layer, broiler, feedlot) and products with no matching inventory lot.
+  - No retained-replacement concept: nothing marks a young animal as kept for breeding, so the "Sell anyway?" warning cannot exist.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

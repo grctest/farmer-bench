@@ -130,3 +130,19 @@ Primary flow: notice FCR drift or a mineral flag -> inspect nutrition -> consult
 - Feed composition, FCR production response, mineral metabolism and copper toxicity thresholds are engine-owned (`livestock-nutrition.ts:77`); the UX displays that model and does not invent a second one.
 - The full ration optimizer and feed catalog are core systems; the preview reads their values.
 - Whether the conflict should force a second opinion is a core rule (`consultation.ts:813`); the UX can only surface and explain it.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-10-people-and-contractors.md`):
+  - consult reply card
+- **Still open** (this report's own Gaps):
+  - `Guided Farm`: no herd nutrition card, no "Ask a nutritionist" verb, no ration preview and no feed link. The consult is a specialist line (`action-catalog.ts:1250`) and its record sits in `InfoDesk` beside sensors. - _likely addressed - verify_ (wave: "consult reply card")
+  - The copper gate exists only as an engine error. `assessCopperRisk` is called at `consultation.ts:870`, and a failure returns `COPPER_RISK` with a band and note (`consultation.ts:877`); `language.ts:32` has no explanation for it, so a student sees a raw code after committing. - _likely addressed - verify_ (wave: "consult reply card")
+  - The second-opinion requirement is a hard block (`consultation.ts:813`) that returns `SECOND_OPINION_REQUIRED` with an enabling tool string. Nothing on screen warns that a conflicted reply cannot be applied, and `resolve_second_opinion` (`registry/consultation.ts:279`) is buried in the same generic form. - _likely addressed - verify_ (wave: "consult reply card")
+  - `apply_advice` needs a consultation id typed by hand because consultations are not in `entity-options.ts`; the record id must be hunted in `InfoDesk` or the inbox. - _likely addressed - verify_ (wave: "consult reply card")
+  - No before/after ration table. The engine writes feed-lot components, mineral supplementation and a ration id (`consultation.ts:951`), but the player sees none of that as a comparison of cost, protein/energy or copper. - _likely addressed - verify_ (wave: "consult reply card")
+  - The conflict ribbon and the "sells feed" disclosure are never shown, even though the conflict changes what can be applied. - still open
+  - A low-confidence reply still "applies" as a no-op that marks `adviceApplied` (`consultation.ts:898`), which will look like a silent failure without copy. - _likely addressed - verify_ (wave: "consult reply card")
+  - `AIScreen`: no "copper gate passed/blocked" decision line; the trace lists `manage_consultation` and `apply_advice` as tool names. - _likely addressed - verify_ (wave: "consult reply card")
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

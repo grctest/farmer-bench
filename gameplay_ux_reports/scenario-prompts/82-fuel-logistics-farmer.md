@@ -135,3 +135,20 @@ Partially supported - the machine dossier shows a fuel gauge and the Power panel
 - Tank capacities, reserve, burn, uplift and dry-order pausing are engine rules.
 - Prepaid expense, cash, inventory lots and NAV are engine authority.
 - If the engine does not publish a future price or a shock duration, the UI shows an honest unavailable state rather than a UI forecast.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-15-scenario-personas-business.md`): desk KPI chrome; inbox receipt with state hash/NAV/entity refs.
+- **Still open:**
+  - **The fuel observation is dead on the client.** `observe.ts:228-254` publishes yard diesel litres, per-machine fuel and usable reserve, low-reserve count, the diesel quote and `enablingTool: 'refuel'`; `DeskViews` has no fuel member (`protocol.ts:931-962`) and `buildDesks` forwards none of it (`sessions/observation.ts:610-652`).
+  - **No price basis anywhere.** The yard tiers (2% from 500 L, 5% from 1,000 L), the 15 c/L delivery fee and the pump premium (`fuel-pricing.ts:14-23`; `machinery-logistics.ts:831-840`) are engine-only, so pump and delivered prices cannot be compared.
+  - **The machine gauge is percentage-only.** It shows no litres, capacity or reserve (`equipment-desk.tsx:775-788`), and a machine without a tank simply has no gauge - a silent exemption rather than a label.
+  - **No delivery queue.** The prepaid, ETA and state of a fuel load (`observe.ts:295-300`) have no row, and a duplicate order cannot be linked.
+  - **No shock or rationing surface.** The player cannot see the multiplier, the window or the inventory that covers it.
+  - **No burn ledger.** Work-order hours, litres, uplift and cost cannot be reconciled against tank movement.
+  - **No season fuel report**, and no "stalled work" line in the recap (`season-recap.ts:295`).
+  - **No refuel hint.** `hints.ts:3-32` has no `refuel` entry and the fallback returns nothing.
+  - **Winter grade is a badge only** (`power-panel.tsx:101`); its cold-start meaning is not explained.
+  - **No glossary first use** for tier, reserve or rationing.
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

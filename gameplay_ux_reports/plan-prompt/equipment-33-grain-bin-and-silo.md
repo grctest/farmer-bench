@@ -134,3 +134,19 @@ Legend: yes = the surface supports the step today; partial = data or a generic t
 - Silo heating currently uses a fixed 25 °C assumption; the UI must show the value it receives and label it an estimate.
 - Published resale anchors may differ from cash realisation at actual condition; the UI must show both clearly.
 - Bin-entry safety enforcement is engine-side; the UI can present gates but cannot invent them.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-08-equipment-fleet.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: dealer browser/compare, machine identity page, calibration state, structure detail, loader bay, work-order receipt.
+- **Still open** (this report's own Gaps):
+  - **Prep freshness is projected but invisible.** `prepFreshDaysRemaining` (`protocol.ts:834`) never appears; the "fresh for 180 days" badge and spoilage multiplier story cannot be read. - still open
+  - **Storm and flood state are projected but invisible.** `stormDamagePct` and `floodProtected` are in the structure view and unused in `storage-desk.tsx`, so the protection shortcut has no home. - still open
+  - **Alerts have no next step.** `enablingTool` is dropped when the alert is printed (`storage-desk.tsx:367-375`), even though the `OutcomeBanner` already knows how to render such a button (`outcome-banner.tsx:206-229`). - still open
+  - **No fill dialog.** Grain moves through the generic `store_grain` form; the two-point mixing warning appears only later in a sale or haul context. - still open
+  - **Bin entry is not a checklist.** The safety gates are real and state-derived, but the student sees a schema form with fields they may not understand, and caller-supplied oxygen/harness/observer values are silently ignored (`bin-entry.ts:103-114`). - still open
+  - **No bin detail page.** There is no vertical fill gauge, layered lot list, or trend sparkline; the structure card shows only the first six structures (`storage-desk.tsx:320`). - still open
+  - **No nightly lines.** Night events arrive as inbox entries, not beside the bin they affect. - still open
+  - **No sale ticket journal.** Shrink, spoilage and grade change are not reconciled against the sale in one entry. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

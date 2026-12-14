@@ -139,3 +139,20 @@ Legend: yes = reachable and complete for the requirement; partial = reachable bu
 - Vaccine, vet and power costs and disease catalog entries are catalog and engine truth.
 - Task due arithmetic, quarantine and sale gates are engine rules; the UI surfaces the state and reason.
 - If the engine cannot attribute a fridge to this herd, the UI shows an honest "not measured" state instead of a zero-excursion reading.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): unified sale-gate banner across livestock/milk/flower/grain; herd-work slice; workspace tabs; ~75 code sentences.
+- **Still open:**
+  - No Health Programme screen: `office-dialog.tsx:53-188` has no health tab, and the herd page health tab (`animals-desk.tsx:711-721`) is a per-herd summary, not a programme.
+  - The fridge is a pair of raw numbers when `get_herd_status` is called (`foundation.ts:389-392`); no card shows temperature, excursion minutes, efficacy or a power action, even though efficacy decays from excursions (`vaccine-efficacy.ts:1-9`).
+  - Diagnostic results never surface as a band with uncertainty; the tool records them (`herd-health-programme.ts:211-414`) but the UI has no result row or "what this means" line.
+  - No vaccine inventory: doses given, animals covered, fridge requirement and duplicate-dose warnings are absent.
+  - Coverage is a single percentage inside a tool envelope (`herd-health.ts:160`); no farm-wide versus per-herd bars, no disease list and no statement of what coverage gates.
+  - Quarantine is a flag on a herd (`herd-plan.ts:124-135`) with no card explaining the sale gate. - likely addressed - verify
+  - No due/overdue calendar: scheduling is a form (`action-catalog.ts:394-402`) and due dates are only visible if the player runs a tool.
+  - No vet account statement: the diagnostic charge cannot be tied to a visit.
+  - There is no deliberate-gap comparison or season recap for prevention, so prevention never proves its value.
+  - The herd-risk suggestion (`suggestions.ts:228-260`) can flag heat, bedding or a withdrawal block but has no programme task or fridge trigger. - likely addressed - verify
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

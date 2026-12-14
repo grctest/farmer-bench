@@ -129,3 +129,20 @@ Legend: yes = the surface supports it today; partial = an adjacent element exist
 - Reference-year generation, artifact reading, attempt recomputation and drift checking are script and engine authority.
 - `ReferencePolicyEvidence` gates release decisions in the validity gates; the UI displays the verdict rather than recomputing it.
 - The release workflow owns publication; the reference-year check is an evidence path, not a publish tool.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Not supported** · status `triage` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-04-information-integrity-interaction-validity.md`.
+- **Delivered since the report** (wave run, per the area plan): evidence drawer, release panel + `GET /release`, integrity and run-verify tabs (Boundaries/Records/Money), info workbench, scheduler fairness.
+- **Still open:**
+  - No reference-year data crosses the API: `DeskViews` (`src/_elysia/app/src/protocol.ts:931-962`) has no validity, reference or baseline slice, and `TurnContext.desks` (`protocol.ts:1211`) is the only Farm Office projection.
+  - `ReferencePolicyEvidence` is too thin for the prompt's field table: it is only `ticks`, `navCents`, `viable` (`gates.ts:138-142`), so the gate cannot show a hash, a profit, an outcome or lot counts even in the CLI report.
+  - The attestation is explicitly partial and ungated: `coverage: 'partial'`, `complete: false`, `ranked: false`, `gate: null` (`reference-sample.ts:41-43`), and `generatedAtCallerSupplied` records that its timestamp may come from the caller (`reference-sample.ts:153`).
+  - The run report's validity rows are the only evidence surface, and `buildValiditySummary` emits manifest, archive, ranking, outcome and provenance only (`src/_elysia/app/src/validity-summary.ts:138-152`) - no reference row.
+  - The Season recap frames profitability as a gate ("Profit gate passed/failed", `season-recap.ts:227-229`), so an unprofitable reference year already reads as a failure in the one place a player sees a score.
+  - The closest visual precedent is the NAV residual card (`integrity-desk.tsx:278-314`): assets, liabilities, reported NAV, a derived residual and a pass/fail badge. It reconciles one reported identity; it does not re-derive a run from a seed.
+  - No probe, restore or finding affordance exists: `src/_astro/src/components/game/office-dialog.tsx:53-189` lists the office tabs and none is validity, and no component holds test-probe state.
+  - The AI cockpit shows raw job logs and a transcript of tool names and error codes (`src/_astro/src/islands/RunDetail.tsx:606-623`) but no recompute job detail; there is no job kind for a reference-year rerun.
+  - Gate names live server-side only: `GATE_NAMES` names V5 "Farm feasibility" (`gates.ts:270`) and nothing renders it.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

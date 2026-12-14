@@ -125,3 +125,19 @@ Legend: yes = the surface supports the requirement end to end; partial = some pr
 - Hay moisture, heating/combustion and rain-damage grading are engine mechanics (`forage.ts:907-1080`) the UI can only display.
 - The rotation quality bonus must be readable at plan time from the field-history reasons.
 - If the forage cutter is not a distinct machine scope, the cut action cannot be trusted to reject a combine - that is a core guarantee, not a UI choice.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-06-crops-pests-and-perennials.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: field risk chips, crop-protection drawer, handling profile, planting preview, perennial hub fixes, weed screen, rotation timeline.
+- **Still open** (this report's own Gaps):
+  - The stand is invisible as a stand: `view-model.ts:129-148` keeps only id, crop, stage and acres, so the map tile and `selected-entity.tsx:14-30` say "alfalfa · stage · acres" while the "Year 2 of 3" badge, cuts taken and `alfalfaStandAgeFactor` decline are already published in the observation. - still open
+  - The harvest sequence is a hidden specialist tool: a student sees "Manage Forage" under the tool index, not Cut → Cure → Bale; the mow/rake/bale ordering rules (`registry-work-order-forage.ts:115-170`) only surface as error codes. - still open
+  - No windrow card: `ForageFieldRecord` (`forage.ts:243-255`) is never projected into `TurnContext`, so curing moisture, rain hits and quality loss are invisible until baling. - still open
+  - The cut-window advice exists but is not on the cut form; the player learns "defer mowing" only by calling a status tool. - still open
+  - Wet baling is prevention-by-error: the refusal code is not a red confirmation with "spontaneous combustion risk" and a dry-first option; `language.ts` has no `WET_BALING_COMBUSTION_RISK` sentence, so it is humanized from the code. - still open
+  - Combustion alerts land in the generic alert list (`forageAlerts`, `forage.ts:1627-1638`) and the lot row shows only a badge; the nightly draw percentage and the recovery verbs (`manage_forage status`, `sell_forage`) are not beside it. - still open
+  - The lot row has no per-lot actions (test, store, sell), no storage days and no barn capacity; the lab test cost and turnaround (`forage.ts:220-235`) are only reachable through `manage_forage action=test`. - still open
+  - No stand review and no rotate-out preview, so a declining stand reads as a bad year; `suggestions.ts:282-320` proposes nothing about a cut window or a heating check. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

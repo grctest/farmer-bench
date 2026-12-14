@@ -7,6 +7,7 @@ export interface EntityRecord {
   readonly detail?: string;
   readonly fields?: Readonly<Record<string, string | number | boolean>>;
   readonly links?: readonly string[];
+  readonly carriers?: readonly { field: string; targetId: string }[];
 }
 
 const MAX_RECORDS = 800;
@@ -127,7 +128,8 @@ function camel(kind: string): string {
  * perennial block has only `cropId`, so naming it after the crop collapsed two
  * orchards into one record; the enclosing field id is the real identity.
  */
-const DESCRIPTIVE_ID_KEY = /^(crop|species|product|variety|cultivar|breed|kind|type|role|category|status)Id$/i;
+const DESCRIPTIVE_ID_KEY =
+  /^(crop|species|product|variety|cultivar|breed|kind|type|role|category|status)Id$/i;
 
 function idOf(
   record: Record<string, unknown>,
@@ -182,6 +184,34 @@ function linksOf(
     }
   }
   return links.length === 0 ? undefined : links;
+}
+
+/**
+ * The same id references as `linksOf`, each kept with the persisted field that
+ * carries it. A chain hop is drawn from this pair, never from shared id text.
+ */
+function carriersOf(
+  record: Record<string, unknown>,
+  id: string,
+): { field: string; targetId: string }[] | undefined {
+  const carriers: { field: string; targetId: string }[] = [];
+  const seen = new Set<string>();
+
+  const push = (field: string, value: unknown): void => {
+    if (typeof value !== 'string' || value.length === 0 || value === id) return;
+    if (carriers.length >= MAX_LINKS || seen.has(`${field}:${value}`)) return;
+    seen.add(`${field}:${value}`);
+    carriers.push({ field, targetId: value });
+  };
+  for (const [key, value] of Object.entries(record)) {
+    if (!/(^|_)ids?$/i.test(key) && !/Ids?$/.test(key)) continue;
+    if (Array.isArray(value)) {
+      for (const entry of value) push(key, entry);
+    } else {
+      push(key, value);
+    }
+  }
+  return carriers.length === 0 ? undefined : carriers;
 }
 
 function fieldsOf(
@@ -248,6 +278,7 @@ export function collectEntityRecords(state: FarmState): EntityRecord[] {
         const detail = detailOf(record);
         const fields = fieldsOf(record);
         const links = linksOf(record, id);
+        const carriers = carriersOf(record, id);
         out.push({
           kind,
           id,
@@ -255,6 +286,7 @@ export function collectEntityRecords(state: FarmState): EntityRecord[] {
           ...(detail === undefined ? {} : { detail }),
           ...(fields === undefined ? {} : { fields }),
           ...(links === undefined ? {} : { links }),
+          ...(carriers === undefined ? {} : { carriers }),
         });
       }
     }

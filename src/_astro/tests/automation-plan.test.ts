@@ -6,6 +6,8 @@ import {
   automationStatusSlice,
   backupAssets,
   powerSummary,
+  ruleCatalogue,
+  ruleEditPrefill,
   ruleSummary,
   serviceQueue,
 } from '../src/game/automation-plan.ts';
@@ -307,6 +309,100 @@ describe('automation status slice', () => {
   test('is empty when the observation carries no automation slice', () => {
     expect(automationStatusSlice(undefined)).toEqual({ assets: [] });
     expect(automationStatusSlice({ power: {} })).toEqual({ assets: [] });
+  });
+
+  test('reads standing rules and the engine rule-kind catalogue', () => {
+    const slice = automationStatusSlice({
+      assets: [],
+      rules: [
+        {
+          ruleId: 'AUTO-auto_feeder',
+          kind: 'auto_feeder',
+          enabled: true,
+          herdId: 'H-1',
+          amount: 2,
+          createdYearIndex: 0,
+          createdDay: 12,
+        },
+        { ruleId: 'AUTO-security', kind: 'security', enabled: false },
+        { ruleId: '', kind: 'security' },
+        { ruleId: 'AUTO-nokind' },
+      ],
+      ruleCount: 2,
+      ruleKinds: ['auto_feeder', 'security', 'irrigation_timer', 7],
+    });
+    expect(slice.rules).toEqual([
+      {
+        ruleId: 'AUTO-auto_feeder',
+        kind: 'auto_feeder',
+        enabled: true,
+        herdId: 'H-1',
+        amount: 2,
+        createdYearIndex: 0,
+        createdDay: 12,
+      },
+      { ruleId: 'AUTO-security', kind: 'security', enabled: false },
+    ]);
+    expect(slice.ruleCount).toBe(2);
+    expect(slice.ruleKinds).toEqual([
+      'auto_feeder',
+      'security',
+      'irrigation_timer',
+    ]);
+  });
+
+  test('catalogue lists every published kind and groups its rules', () => {
+    const catalogue = ruleCatalogue(
+      automationStatusSlice({
+        assets: [],
+        rules: [
+          { ruleId: 'R-1', kind: 'auto_feeder', enabled: true },
+          { ruleId: 'R-2', kind: 'auto_feeder', enabled: false },
+        ],
+        ruleKinds: ['auto_feeder', 'irrigation_timer'],
+      }),
+    );
+    expect(catalogue.map((entry) => entry.kind)).toEqual([
+      'auto_feeder',
+      'irrigation_timer',
+    ]);
+    expect(catalogue[0]?.rules.map((rule) => rule.ruleId)).toEqual([
+      'R-1',
+      'R-2',
+    ]);
+    expect(catalogue[0]?.enabledCount).toBe(1);
+    expect(catalogue[0]?.summary).toContain('bound herd');
+    expect(catalogue[1]?.rules).toEqual([]);
+  });
+
+  test('catalogue is empty when the engine publishes no rule kinds', () => {
+    expect(ruleCatalogue(automationStatusSlice({ assets: [] }))).toEqual([]);
+  });
+
+  test('edit prefill reuses the rule id and only the published fields', () => {
+    expect(
+      ruleEditPrefill({
+        ruleId: 'AUTO-irrigation_timer',
+        kind: 'irrigation_timer',
+        enabled: true,
+        fieldId: 'F-2',
+        triggerPct: 40,
+        amount: 6,
+      }),
+    ).toEqual({
+      ruleId: 'AUTO-irrigation_timer',
+      ruleType: 'irrigation_timer',
+      fieldId: 'F-2',
+      triggerPct: 40,
+      amount: 6,
+    });
+    expect(
+      ruleEditPrefill({
+        ruleId: 'AUTO-security',
+        kind: 'security',
+        enabled: false,
+      }),
+    ).toEqual({ ruleId: 'AUTO-security', ruleType: 'security' });
   });
 });
 

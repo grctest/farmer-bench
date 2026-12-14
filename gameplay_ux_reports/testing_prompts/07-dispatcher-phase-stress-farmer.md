@@ -130,3 +130,19 @@ Legend: yes = the mode has the surface and the evidence behind it; partial = the
 - Sleep parsing and the maximum end-day transitions are phase-controller authority (`phase-controller.ts:26`); the UI shows the clamp.
 - Result-code mapping is tool-layer authority (`registry-types.ts:435-453`); the UI never invents a status.
 - Snapshot and transcript commits are persistence behavior (`manager.ts:1220-1221`); the UI reports whether they happened.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-16-testing-probes.md`.
+- **Delivered since the report:** proof receipt; envelope witness; call-id replay/conflict ledger; integrity "Try it" drawer with findings; provenance seal; honesty formatters. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - The day strip is one chip, not four: `PHASE_CLASSES` defines Morning, Afternoon, Evening and Night colors (`farm-summary.tsx:14-23`) but only `view.phase` is rendered (`:46-60`), so there is no sense of where the day sits or what comes next.
+  - `roundsLeft` is repeated in three places (`GameScreen.tsx:763`, `view-model.ts:286`, `plan-tray.tsx:41-42`) and never changes tone; nothing warns when two rounds remain, and nothing names the work that will be deferred when the phase closes itself.
+  - The Night refusal is discoverable only by attempting it: a disabled chore is greyed with a tooltip (`GameScreen.tsx:437`), and the good explanation arrives afterwards in the OutcomeBanner (`outcome-banner.tsx:218-220`). There is no persistent lock banner and no list of night-legal reads.
+  - The journal call log is a capped local list of the last 10 entries (`journal-panel.tsx:151`, `language.ts:78-141`), grouped by day and phase; it has no per-row status chip, no round cost, and the raw calls are hidden behind dev mode (`journal-panel.tsx:261-270`), so a rejected call is not distinguishable from an applied one at a glance.
+  - The batch composer previews each call (`plan-tray.tsx:107-118`) but never says "all-or-nothing"; after a failure the tray is cleared (`GameScreen.tsx:573`) and the only rollback evidence is a list of codes in the receipt.
+  - The advance buttons have no confirmation and no preview: `advance()` submits immediately and does not even write a journal entry (`GameScreen.tsx:587-594`), so the Night settlement arrives as a day-recap delta (`day-recap-dialog.tsx:23-58`) rather than as a forecast the player approved.
+  - No idempotency vocabulary exists for the player; a double click or a replayed plan is indistinguishable from a fresh call.
+  - `clampedToDays` is engine-only; the Manual sleep form can request up to 30 days (`registry/clock.ts:36-47`) with no shown horizon and no post-hoc clamp statement.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

@@ -333,3 +333,18 @@ Status: in-progress
 | 7 | Payment posts once and appears in inbox and ledger | partial | Generic inbox/receipt (`journal-panel.tsx:157`); engine posting |
 | 8 | Early exit restores acres and debits the published share once | partial | Engine conservation/lease settlement tests (`tests/land-enterprise-gates.test.ts`, `tests/lease-settlement.test.ts`); no UI |
 Notes: Easement records and obligations are listed, but enrollment economics, clawback and exit are not surfaced.
+
+## Progress (2026-12-13)
+
+- **Ledger:** no `LEDGER.json` entry for this path (walkthroughs are not in the ledger).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-11-finance-programs-land-and-competitors.md`): capacity ownership split; lien release card; position book; lender/tax cards.
+- **Still open:**
+  - all 22 sub-reports remain open (22 in-progress); the walkthrough's own tables count 28 met, 145 partial and 25 unmet criteria.
+  - The Money desk reads the line and exposes covenants/collateral, but draws and repayments stay generic tool forms with no cost preview.
+  - The desk reads reported loan terms, but schedules, payment flow and refinance economics are missing.
+  - The claim wizard is real and honest about estimates; policy buying, deadline triage and settlement math are missing.
+  - Positions are readable, but the decision, expiry and block paths have no UI.
+  - Margin risk is flagged, but the call economics and consequences are not surfaced.
+  - Collateral is readable and engine-gated, but the borrowing base, release path and pledge receipt are missing.
+  - ...and 16 more per-report Notes lines in the walkthrough above.
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

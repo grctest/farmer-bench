@@ -138,3 +138,19 @@ Legend: yes = the mode has a working surface for this; partial = raw data or a g
 - Sensor noise and confidence are engine model outputs.
 - The prescription's effect on variable irrigation is engine state.
 - If a stale alert never names an enabling tool, that is an engine observation fix, not a UI guess.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-03-observability-operations-spatial.md`.
+- **Delivered since the report** (wave run, per the area plan): notices/domains/capacity/cash-flow/spatial projections, Farm Desk shell, Zone Board with quality, Work Orders desk with coverage receipt, Grid telemetry drawer, Day Clock/sleep dialog, Night desk, spatial evidence card.
+- **Still open:**
+  - `src/_astro/src` has no imagery component: no card, badge, meter or overlay; the only mentions are a sensor regex in `water-plan.ts:763` and the merged alert.
+  - `src/_astro/src/components/game/field-desk.tsx:305-350` is a record browser for fields; it never shows imagery even though `FieldObservation` carries the field id the orders key on.
+  - The imagery alert is rendered as one string with no valid-until day, confidence or action (`journal-panel.tsx:346-360`).
+  - There is no sensor picker: `sensorRows` exists (`sensor-plan.ts:69-109`) and the info desk lists sensors (`info-desk.tsx:471-534`), but neither is connected to an imagery order.
+  - The revisit band is engine data only (`imagery.ts:24-47`); no copy explains how long a scan stays useful.
+  - The prescription's failure reasons - expired, no management zones, insufficient funds (`imagery.ts:270-285`) - are raw codes in the Manual result and never explained in player language (`language.ts:1-60` has no imagery codes).
+  - The 12-order cap (`imagery.ts:52`) is invisible; a 13th order fails with `RECORD_CAP_EXCEEDED` and no guidance.
+  - Confidence is stored per reading but no surface compares it across readings or sensors (`imagery.ts:191-197`).
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

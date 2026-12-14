@@ -337,3 +337,18 @@ Status: in-progress
 | 9 | Fee and obligations shown before applying | partial | Fee after on the record; nothing before |
 | 10 | Duplicate applications never charge twice | met | ALREADY_ENROLLED guard |
 Notes: Pollinator evidence streams and buffer geography are the main gaps; duplicate charging is guarded.
+
+## Progress (2026-12-13)
+
+- **Ledger:** no `LEDGER.json` entry for this path (walkthroughs are not in the ledger).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-07-inputs-water-and-sensors.md`, `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-11-finance-programs-land-and-competitors.md`): irrigation receipts; water service in the wizard; certification/program matching; capacity ownership split.
+- **Still open:**
+  - all 21 sub-reports remain open (21 in-progress); the walkthrough's own tables count 30 met, 159 partial and 17 unmet criteria.
+  - The guided irrigation path and the water desk are real; rights renewal in place, deliverable-water numbers and the repair window are missing.
+  - Source comparison is the strongest river surface; purchase guidance and day-specific source reasoning are missing.
+  - Acquisition is a generic tool form; price transparency before commitment and expiry reminders are absent.
+  - Stage-window and estimate surfaces exist; value ranking, sensor confidence and bound-limit guidance are missing.
+  - Drainage has engine coverage and a record card, but no guided install, price preview or compounding warning.
+  - The three-check preview and read-only budget are real; pivot naming, zone factors and a persistent failure card are missing.
+  - ...and 15 more per-report Notes lines in the walkthrough above.
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

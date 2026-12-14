@@ -131,3 +131,20 @@ Legend: yes = a dedicated surface exists today; partial = reachable through a ge
 - Grazing, parasite, copper and lameness models are engine calibration; the UI displays them.
 - Wool and carcass grades, copper thresholds and buyer gates are engine/catalog truth.
 - Settlement and NAV are engine settlement; the UI reconciles but never recomputes.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-01-consequence-chains.md`.
+- **Delivered since the report** (wave run, per the area plan): work-window strip with wrap-around, alert ranking/dedupe/critical floor, HUD deadline pin, herd care-due card.
+- **Still open:**
+  - Sheep copper is the prompt's signature hazard, and the UI never shows it: the copper band is observed (`observe.ts:1317-1320`), the dose stamps live on herd state (`herd-state.ts:304`), and the risk dry-run is a Manual tool (`w3-read-tools.ts:544`). Cattle mineral-mix carries about 160 mg Cu/kg (`livestock-nutrition.ts:84-86`) and a sheep dose starts a withdrawal (`livestock-nutrition.ts:97-103`), but no guided screen warns before the wrong bag is fed.
+  - Paddock parasite load and rest days exist only inside the grazing tool response (`housing.ts:197-243`), so the grazing card has no data in `TurnContext`.
+  - `perform_species_chore` already implements `hoof_check`, `parasite_check`, `walk_guardian_dogs` and `mortality_pickup` (`species-husbandry.ts:48`), but none of them appears in the guided catalog (`action-catalog.ts:207-409`).
+  - Predation risk, protection percent and recovery steps are published per herd (`observe-views.ts:3654-3664`) and nothing reads them; assigning a guardian is a Manual action (`predation.ts:32-72`).
+  - The wool clip is fully modelled - clip id, grade, pounds, price and one-clip-per-year guard (`livestock-husbandry.ts:2022-2063`) - but the player only sees a generic "Shear a flock" form and the resulting lot elsewhere.
+  - `woolLastShearYearIndex` is herd state and never observed, so an unshorn year has no due badge.
+  - Lameness is not graded in the observation; the only footbath is a Manual action with a 21-day stamp (`animal-care.ts:1853-1858`).
+  - The empty state is generic (`animals-desk.tsx:934-935`) instead of naming ewes, pasture and sheep mineral.
+  - Global-only journal deltas (`feedback.ts:13-21`) cannot show a parasite rise, a copper stamp or a clip grade.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

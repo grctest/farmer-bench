@@ -132,3 +132,21 @@ Legend: `yes` = shipped and legible in that mode; `partial` = data or a control 
 - The Night posting of fees and penalties is server-side; the UI displays the settled figures.
 - The calibrated-framework setting that disables synthetic-nitrogen threshold enforcement is engine configuration.
 - A consultant character who files on the player's behalf is not modeled; the player signs.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-12-processing-manure-and-logistics.md`):
+  - typed manure/value-added/postharvest slices
+  - Manure hub
+- **Still open** (this report's own Gaps):
+  - **The status surface is effectively blank.** `mmpStatus` scans records for fields matching `/^(au|animal.?units?)$|animal.?unit.*count/i` and fee/deadline keys (`manure-plan.ts:96-100`), but the plan record carries `initialFeePaid`, `anniversaryMonth`, `filings[]` and `lastAnnualFeePaidYearIndex` (`src/farmbench/engine/state/types.ts:103-110`). The header badges at `manure-desk.tsx:269-278` therefore do not appear. - still open
+  - **Applicability is invisible.** `mmpApplicable` at 500 AU and the storage-capacity contribution to AU (`manure-management.ts:38-60`, `152-159`) are never shown, so the threshold arrives as a surprise. - still open
+  - **The fee story is fragmented.** The $250 initial fee, the $0.15/AU annual fee with a $15 minimum and $500 cap, and the 10% late penalty (`manure-management.ts:17-27`) exist only in engine constants and tool JSON. The player cannot see what a late year costs before it is charged. - still open
+  - **No deadline calendar.** Due and overdue years come from `mmpCadenceWindow` and `mmpCadenceView` (`manure-storage.ts:1289-1360`) but there is no dated list of filing, update and fee items with days remaining. - still open
+  - **No vault.** The records dialog is explicitly an id lookup for forms, not a document archive (`records-dialog.tsx:12-110`); filings and receipts have no year view or retention countdown. - still open
+  - **No notice-to-action mapping.** The overdue alert names `file_report` as the enabling tool (`manure-storage.ts:1224-1230`), but the UI shows a raw alert string with no button. - still open
+  - **No milestone or tutorial.** The tutorial has no manure or compliance step (`tutorial.ts:70-107`) and no suggestion fires at the threshold. - still open
+  - **The filing form is not prepared for the player.** It is the generic schema form, so the herd, storage facilities and application records that the filing will cover must be typed or guessed rather than shown as a draft. - _likely addressed - verify_ (wave: "typed manure/value-added/postharvest slices")
+  - **A rejected filing is explained generically.** `PREREQUISITE` and `ALREADY_FILED` are not in the copy table (`language.ts:3-30`) and fall back to a mechanical sentence. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

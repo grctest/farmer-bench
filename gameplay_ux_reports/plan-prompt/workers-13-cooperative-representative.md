@@ -139,3 +139,20 @@ Legend: yes = the surface does the job today; partial = some raw or adjacent sup
 - Equity valuation, call sizing and timing, patronage rate, penalties, haircut and settlement are engine rules. The UX displays them.
 - The co-op catalog entity and the NPC farm are catalog data; the UX reads them.
 - No home-life or social relationship with the co-op is simulated.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-10-people-and-contractors.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: crew readiness + worker cards, counterparty standing, contractor shelf/peak marker, consult reply card, delegation board.
+- **Still open** (this report's own Gaps):
+  - `src/_astro/src/components/game/finance-desk.tsx:676-729` shows patronage, retained equity, capital call and due day as four numbers with no action, no delivery or standing context, and no statement. - still open
+  - `src/_astro/src/components/game/market-desk.tsx:732` dumps co-op patronage through the generic `EngineSlice`, which flattens it to labelled facts with no meaning. - still open
+  - `src/_astro/src/game/action-catalog.ts` has only `coop-deliver` (`:783-789`); join, pay, schedule, leave, statement and default repair are specialist forms from the tool list. - still open
+  - `src/farmbench/engine/observe.ts:2404-2423` publishes a rich co-op view - standing, band, enabling tool, prerequisite, community terms multiplier and label, retained margin, cooldown - but `protocol.ts:931-947` types `community.coop` only as bounded `unknown`, and `observation.ts:640-646` passes it through. - still open
+  - `src/_astro/src/game/counterparty-plan.ts` treats the co-op as one more row, so membership status, equity and penalties have no home. - still open
+  - No delivery tracker carries the contract grade, bushels committed, delivered or remaining, or the premium per delivery; `deliver_to_coop` computes these server-side. - still open
+  - A capital call is a calendar tone only (`finance-plan.ts:782`), with no "if missed" sentence and no Pay or Plan. - still open
+  - No leave confirmation spells out the standing penalty and rejoin cooldown, and no default repair card explains the write-down. - still open
+  - Nothing distinguishes the co-op from the competing NPC farm in a player-facing label; both are ids in a list. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

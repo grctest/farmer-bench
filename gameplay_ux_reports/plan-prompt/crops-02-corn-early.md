@@ -124,3 +124,19 @@ Legend: yes = the surface supports the requirement end to end; partial = some pr
 - The disease and yield model that turns the hybrid's ratings into bushels.
 - Insurance and prevented-planting rules; the UI can explain them but cannot invent coverage the engine does not model.
 - Market pricing for the earlier harvest window.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-06-crops-pests-and-perennials.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: field risk chips, crop-protection drawer, handling profile, planting preview, perennial hub fixes, weed screen, rotation timeline.
+- **Still open** (this report's own Gaps):
+  - No hybrid entity in the UI: `corn_early` exists as a crop id (`catalog/crops.ts:260`), but it renders as just another crop row; nothing pairs it with field corn or exposes a maturity delta, yield ceiling, disease rating or seed premium. - still open
+  - No frost concept in the client at all: no first-frost date, no probability, no "days before frost" counter; the weather surface is a 7-day table. - still open
+  - Harvest readiness is one generic 15% gate, so the early hybrid's earlier window and its drydown are invisible (`crop-plan.ts:338-344`). - still open
+  - The non-RMA final-planting caveat has no home: insurance records exist, but no planting surface explains coverage; `claim_prevented_planting` is only a catalog action (`action-catalog.ts:917-919`). - still open
+  - The seed premium cannot be itemized: the action dialog shows the engine's generic preview (`action-dialog.tsx:249-336`), not a seed/fertilizer/machine split. - still open
+  - Field chips cap at seven (`crop-plan.ts:65`) and rank rain, crust and access ahead of agronomy, so a disease or frost chip would be dropped on a busy field. - still open
+  - No frost-pocket indicator on the map and no per-field frost-risk overlay. - still open
+  - The season recap never names a crop, so "was the premium worth it" cannot be answered from it. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

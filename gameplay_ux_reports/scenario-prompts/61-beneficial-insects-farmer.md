@@ -138,3 +138,19 @@ Legend: yes = a named dashboard surface covers it; partial = a raw record, gener
 - Pest pressure, crop quality, yield and harvest settlement are engine authority.
 - Spray expiry of releases, label checks, REI and drift rules are engine rules.
 - If the engine does not publish a greenhouse decay or a per-guild factor, the UI shows an honest unavailable state instead of estimating one.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): field-card primitive; workspace tabs; ~75 code sentences.
+- **Still open:**
+  - The only beneficial surface is a list of release records (`pest-desk.tsx:573-623`) built from persisted state by `beneficialRelease` (`pest-plan.ts:450-501`). It shows id, targets, and an expiry day when `untilDay` is present, but no status, duration, suppression or persistence left.
+  - The active-release projection with targets, `daysRemaining` and `suppression` (`observe.ts:1157-1165`) is published per field and rendered nowhere; `HerdTile`-style field cards do not read it (`view-model.ts:130-146`).
+  - The beneficial catalog is in the observation (`observe.ts:320-328`, type `:2525-2538`, wired `:3897-3902`) and no frontend component references `catalogues`; the release form's `beneficialId` is a generic text input (`action-dialog.tsx:536-549`), so a player must type an id such as `lady_beetle` from memory.
+  - `release_beneficials` is a specialist action (`field-work.ts:1723`, not in `DEFINITIONS` `action-catalog.ts:42`): it is filtered out of Guided chores (`GameScreen.tsx:261-265`) and reachable only through More tools or office quick actions.
+  - Spray conflict is not checked anywhere in the UI. The engine knows releases and sprays; the player gets no "this spray would end release X" line before confirming, and the pest triage wizard only notes bloom risk and resistance (`pest-triage-wizard.tsx:185-207`).
+  - There is no greenhouse bench: the greenhouse release path is the `manage_greenhouse` tool (`greenhouse.ts:44`) and the observation only publishes a count (`observe.ts:1215`).
+  - There is no season comparison. The Season recap (`season-recap.ts`) has no beneficial axis, so timely, mistimed, repeated and omitted strategies cannot be compared.
+  - `hints.ts:3-32` has no release hint, `suggestions.ts:97-341` never reminds about an expiring release, and `tutorial.ts:70-107` has no pest-beneficial objective.
+  - The glossary lacks guild, persistence and suppression (`glossary.ts:18-431`).
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

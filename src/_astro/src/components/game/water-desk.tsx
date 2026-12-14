@@ -14,6 +14,7 @@ import {
   droughtBand,
   energySiteRows,
   irrigationPlanner,
+  rightExpiryNotice,
   rightRenewal,
   sensorConfidence,
   type WaterSourceRow,
@@ -107,6 +108,30 @@ function daysLeftVariant(
   return 'outline';
 }
 
+function RightExpiryBadge({
+  expiryYear,
+  yearIndex,
+}: {
+  readonly expiryYear?: number;
+  readonly yearIndex: number;
+}) {
+  const notice = rightExpiryNotice(expiryYear, yearIndex);
+  if (notice === undefined) return null;
+  return (
+    <Badge
+      variant={
+        notice.tone === 'expired'
+          ? 'destructive'
+          : notice.tone === 'due'
+            ? 'secondary'
+            : 'outline'
+      }
+    >
+      {notice.label}
+    </Badge>
+  );
+}
+
 function statusVariant(
   status: string | undefined,
 ): 'secondary' | 'destructive' | 'outline' {
@@ -191,6 +216,10 @@ interface RightLine {
   readonly limitMl?: number;
   readonly usedMl?: number;
   readonly remainingMl?: number;
+  readonly sourceType?: string;
+  readonly tariffCentsPerKwh?: number;
+  readonly curtailmentPct?: number;
+  readonly priorityYear?: number;
 }
 
 function waterRightLines(records: readonly EntityRecordView[]): RightLine[] {
@@ -205,6 +234,13 @@ function waterRightLines(records: readonly EntityRecordView[]): RightLine[] {
     const expiryYear =
       numberValue(fields['expiresYearIndex']) ??
       numberValue(fields['expiryYear']);
+    const sourceType =
+      typeof fields['sourceType'] === 'string'
+        ? fields['sourceType']
+        : undefined;
+    const tariffCentsPerKwh = numberValue(fields['energyCostCentsPerKwh']);
+    const curtailmentPct = numberValue(fields['curtailmentPct']);
+    const priorityYear = numberValue(fields['priorityYear']);
     const looksLikeRight =
       /right|permit|water|well/i.test(`${record.kind} ${record.id}`) ||
       limitMl !== undefined;
@@ -213,7 +249,8 @@ function waterRightLines(records: readonly EntityRecordView[]): RightLine[] {
       (limitMl === undefined &&
         usedMl === undefined &&
         acres === undefined &&
-        expiryYear === undefined)
+        expiryYear === undefined &&
+        sourceType === undefined)
     ) {
       continue;
     }
@@ -223,6 +260,10 @@ function waterRightLines(records: readonly EntityRecordView[]): RightLine[] {
       ...(expiryYear === undefined ? {} : { expiryYear }),
       ...(limitMl === undefined ? {} : { limitMl }),
       ...(usedMl === undefined ? {} : { usedMl }),
+      ...(sourceType === undefined ? {} : { sourceType }),
+      ...(tariffCentsPerKwh === undefined ? {} : { tariffCentsPerKwh }),
+      ...(curtailmentPct === undefined ? {} : { curtailmentPct }),
+      ...(priorityYear === undefined ? {} : { priorityYear }),
       ...(limitMl === undefined
         ? {}
         : {
@@ -237,6 +278,22 @@ function waterRightLines(records: readonly EntityRecordView[]): RightLine[] {
     );
   }
   return [...lines.values()];
+}
+
+/** Field a permit id belongs to: the engine names rights `WR-<fieldId>`. */
+function fieldOfRight(rightId: string): string | undefined {
+  const match = /^WR-(.+)$/.exec(rightId);
+  return match?.[1];
+}
+
+/** Key name a tool declares for one of the supplied aliases, when present. */
+function prefillKey(
+  action: { readonly propertyKeys: readonly string[] } | undefined,
+  aliases: readonly string[],
+): string | undefined {
+  return action?.propertyKeys.find((key) =>
+    aliases.some((alias) => alias.toLowerCase() === key.toLowerCase()),
+  );
 }
 
 function todayEnergy(
@@ -369,6 +426,37 @@ export function WaterDesk({ context, actions, onOpenAction: open }: DeskProps) {
     context.weather.days[0]?.tMinC;
   const rights = waterRightLines(context.records);
   const renewals = rightRenewal(context.records);
+  const buyRightAction = actions.find(
+    (action) => action.toolName === 'buy_water_right',
+  );
+  const rightFieldKey = prefillKey(buyRightAction, ['fieldId', 'field_id']);
+  const rightSourceKey = prefillKey(buyRightAction, [
+    'sourceId',
+    'source_id',
+    'source',
+  ]);
+  const rightYearsKey = prefillKey(buyRightAction, ['years']);
+  const buyRightPrefill = (
+    fieldId: string | undefined,
+    sourceType: string | undefined,
+  ): Record<string, unknown> => {
+    const source =
+      sourceType === undefined
+        ? undefined
+        : engineSources.find(
+            (option) =>
+              option.sourceType.toLowerCase() === sourceType.toLowerCase(),
+          );
+    return {
+      ...(fieldId === undefined || rightFieldKey === undefined
+        ? {}
+        : { [rightFieldKey]: fieldId }),
+      ...(source === undefined || rightSourceKey === undefined
+        ? {}
+        : { [rightSourceKey]: source.id }),
+      ...(rightYearsKey === undefined ? {} : { [rightYearsKey]: 1 }),
+    };
+  };
   const winterChecklist = winterisationChecklist(context.fields);
   const checklistDone = winterChecklist.rows.filter((row) => row.done).length;
   const zoneRows = zoneFactors(context.fields);
@@ -388,9 +476,7 @@ export function WaterDesk({ context, actions, onOpenAction: open }: DeskProps) {
   const blockedWatch = blockedAccessRows(assetWatch);
   const infrastructureAssetById = new Map(
     infrastructureAssets.flatMap((asset) =>
-      typeof asset['id'] === 'string'
-        ? ([[asset['id'], asset]] as const)
-        : [],
+      typeof asset['id'] === 'string' ? ([[asset['id'], asset]] as const) : [],
     ),
   );
   const watchActionFor = (toolName: string | undefined) =>
@@ -743,9 +829,7 @@ export function WaterDesk({ context, actions, onOpenAction: open }: DeskProps) {
               </div>
             )}
             <div className="space-y-1 border-t pt-2">
-              <p className={LABEL}>
-                Engine source options · drought-adjusted
-              </p>
+              <p className={LABEL}>Engine source options · drought-adjusted</p>
               {engineSources.length === 0 ? (
                 <p className={`text-xs ${MUTED}`}>
                   Not published - no field reports catalog source options.
@@ -817,8 +901,8 @@ export function WaterDesk({ context, actions, onOpenAction: open }: DeskProps) {
                     </tbody>
                   </table>
                   <p className={`mt-1 text-[11px] ${MUTED}`}>
-                    Flow is what the engine expects to deliver after the
-                    drought cut; the tariff is per megalitre.
+                    Flow is what the engine expects to deliver after the drought
+                    cut; the tariff is per megalitre.
                   </p>
                 </div>
               )}
@@ -836,9 +920,18 @@ export function WaterDesk({ context, actions, onOpenAction: open }: DeskProps) {
             ) : (
               <ul className="space-y-1 text-xs">
                 {rights.map((line) => (
-                  <li key={line.id} className="rounded border p-2">
+                  <li key={line.id} className="space-y-1 rounded border p-2">
                     <div className="flex flex-wrap items-baseline gap-2">
                       <span className="font-mono">{line.id}</span>
+                      {line.sourceType === undefined ? null : (
+                        <Badge variant="outline">
+                          {titleCase(line.sourceType)}
+                        </Badge>
+                      )}
+                      <RightExpiryBadge
+                        expiryYear={line.expiryYear}
+                        yearIndex={context.session.yearIndex}
+                      />
                       <span className="ml-auto tabular-nums">
                         {line.remainingMl === undefined
                           ? 'remaining unknown'
@@ -859,11 +952,49 @@ export function WaterDesk({ context, actions, onOpenAction: open }: DeskProps) {
                         line.usedMl === undefined
                           ? undefined
                           : `used ${line.usedMl} ML`,
+                        line.tariffCentsPerKwh === undefined
+                          ? undefined
+                          : `${line.tariffCentsPerKwh}¢/kWh`,
+                        line.curtailmentPct === undefined
+                          ? undefined
+                          : `curtailed ${line.curtailmentPct}%`,
+                        line.priorityYear === undefined
+                          ? undefined
+                          : `priority ${line.priorityYear}`,
                       ])}
                     </p>
+                    {buyRightAction === undefined ? null : (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={!buyRightAction.available}
+                        title={
+                          buyRightAction.reason ?? buyRightAction.description
+                        }
+                        onClick={() =>
+                          open(
+                            buyRightAction.id,
+                            buyRightPrefill(
+                              fieldOfRight(line.id),
+                              line.sourceType,
+                            ),
+                          )
+                        }
+                      >
+                        Renew
+                      </Button>
+                    )}
                   </li>
                 ))}
               </ul>
+            )}
+            {rights.length === 0 ? null : (
+              <p className={`text-[11px] ${MUTED}`}>
+                Renew buys a fresh right for the field: remaining ML resets and
+                the expiry restarts from this year. A right always covers the
+                whole field, and the energy tariff comes from the catalog, so
+                the form&apos;s acres and tariff are fixed.
+              </p>
             )}
             {renewals.length === 0 ? (
               <p className={`text-xs ${MUTED}`}>
@@ -1156,8 +1287,8 @@ export function WaterDesk({ context, actions, onOpenAction: open }: DeskProps) {
           </p>
           {energySites.length === 0 ? (
             <p className={`text-xs ${MUTED}`}>
-              No energy installations reported. Convert a field from the Shop
-              or the specialist energy tools.
+              No energy installations reported. Convert a field from the Shop or
+              the specialist energy tools.
             </p>
           ) : (
             <ul className="space-y-1">
@@ -1177,8 +1308,8 @@ export function WaterDesk({ context, actions, onOpenAction: open }: DeskProps) {
                   </div>
                   {site.conditionPct === undefined ? (
                     <p className={`text-[11px] ${MUTED}`}>
-                      Structure condition: Not published - no matching
-                      structure record.
+                      Structure condition: Not published - no matching structure
+                      record.
                     </p>
                   ) : (
                     <MetricGauge
@@ -1239,8 +1370,8 @@ export function WaterDesk({ context, actions, onOpenAction: open }: DeskProps) {
             <h4 className={LABEL}>Export meter</h4>
             {exportMeterKwh === undefined ? (
               <p className={`text-xs ${MUTED}`}>
-                Not published - the market desk slice carries no metered
-                export or digester credit.
+                Not published - the market desk slice carries no metered export
+                or digester credit.
               </p>
             ) : (
               <>
@@ -1270,9 +1401,9 @@ export function WaterDesk({ context, actions, onOpenAction: open }: DeskProps) {
                 </dl>
                 {gridUp !== false ? null : (
                   <p className="text-xs text-destructive">
-                    Grid is down - settlement is refused until power returns.
-                    A backup generator carries the farm load; it does not
-                    connect the export meter to the grid.
+                    Grid is down - settlement is refused until power returns. A
+                    backup generator carries the farm load; it does not connect
+                    the export meter to the grid.
                   </p>
                 )}
                 {exportAction === undefined ? (
@@ -1348,7 +1479,9 @@ export function WaterDesk({ context, actions, onOpenAction: open }: DeskProps) {
                         {row.stageWeight === undefined ? null : (
                           <Badge
                             variant={
-                              row.inPeakWindow === true ? 'secondary' : 'outline'
+                              row.inPeakWindow === true
+                                ? 'secondary'
+                                : 'outline'
                             }
                             className="ml-1"
                           >
@@ -1394,7 +1527,9 @@ export function WaterDesk({ context, actions, onOpenAction: open }: DeskProps) {
                               irrigateAction.reason ??
                               irrigateAction.description
                             }
-                            onClick={() => open(irrigateAction.id, {}, row.fieldId)}
+                            onClick={() =>
+                              open(irrigateAction.id, {}, row.fieldId)
+                            }
                           >
                             Irrigate
                           </Button>
@@ -1657,6 +1792,9 @@ export function WaterDesk({ context, actions, onOpenAction: open }: DeskProps) {
                       Effective
                     </th>
                     <th scope="col" className="py-1 text-right font-medium">
+                      Retention
+                    </th>
+                    <th scope="col" className="py-1 text-right font-medium">
                       Outlet
                     </th>
                     <th scope="col" className="py-1 text-right font-medium">
@@ -1683,6 +1821,14 @@ export function WaterDesk({ context, actions, onOpenAction: open }: DeskProps) {
                     const outletControl =
                       typeof row['outletControl'] === 'string'
                         ? row['outletControl']
+                        : undefined;
+                    const retention = asRecord(row['drainageRetention']);
+                    const retentionFraction = numberValue(
+                      retention['fraction'],
+                    );
+                    const retentionBasis =
+                      typeof retention['basis'] === 'string'
+                        ? retention['basis']
                         : undefined;
                     const blowout = row['tileBlowout'] === true;
                     const trafficable =
@@ -1724,9 +1870,19 @@ export function WaterDesk({ context, actions, onOpenAction: open }: DeskProps) {
                             : `${effective} mm/day`}
                         </td>
                         <td className="py-1 text-right">
+                          {retentionFraction === undefined ? (
+                            'Not published'
+                          ) : (
+                            <span title={retentionBasis}>
+                              {Math.round(retentionFraction * 100)}%
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-1 text-right">
                           {outletBlocked
                             ? 'blocked'
-                            : (outletControl ?? (tileInstalled ? 'open' : 'none'))}
+                            : (outletControl ??
+                              (tileInstalled ? 'open' : 'none'))}
                         </td>
                         <td className="py-1 text-right">
                           {trafficable === undefined ? (
@@ -1745,7 +1901,8 @@ export function WaterDesk({ context, actions, onOpenAction: open }: DeskProps) {
               <p className={`text-[11px] ${MUTED}`}>
                 Waterlogging band: Not published - the engine reports pore
                 space, ponded depth and trafficability, not a dry/moist/
-                waterlogged word.
+                waterlogged word. Retention is the share a controlled outlet
+                holds back; its basis names the outlet mode and set day.
               </p>
             </div>
           )}
@@ -1824,8 +1981,8 @@ export function WaterDesk({ context, actions, onOpenAction: open }: DeskProps) {
           <CardTitle>Infrastructure watch</CardTitle>
           <p className={`text-[11px] ${MUTED}`}>
             The engine's own watch list: condition, service state and the work
-            each asset gates. A row appears here for every asset that can
-            block work, not only drainage kinds.
+            each asset gates. A row appears here for every asset that can block
+            work, not only drainage kinds.
           </p>
           {blockedWatch.length === 0 ? null : (
             <div
@@ -1880,7 +2037,9 @@ export function WaterDesk({ context, actions, onOpenAction: open }: DeskProps) {
               {assetWatch.map((row) => {
                 const asset = infrastructureAssetById.get(row.assetId);
                 const dueDay =
-                  asset === undefined ? undefined : numberValue(asset['dueDay']);
+                  asset === undefined
+                    ? undefined
+                    : numberValue(asset['dueDay']);
                 const action = watchActionFor(row.enablingTool);
                 const daysUntil =
                   dueDay === undefined

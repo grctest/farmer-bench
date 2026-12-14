@@ -45,9 +45,15 @@ function statusVariant(
 export function DestinationBoard({
   context,
   maxRows = 7,
+  lotId,
+  onRank,
 }: {
   context: TurnContext;
   maxRows?: number;
+  /** Lot to prefill when the player asks for the ranked buyer matrix. */
+  lotId?: string;
+  /** Opens the real `get_elevator_matrix` tool; absent when the desk has no action host. */
+  onRank?: (lotId?: string) => void;
 }) {
   const board = destinationBoard(salesDesk(context)?.elevator);
   const rows = board.rows.slice(0, maxRows);
@@ -123,23 +129,23 @@ export function DestinationBoard({
           </ul>
         </>
       )}
-      <div className="flex flex-wrap gap-1">
+      <div className="flex flex-wrap items-center gap-1">
         <Button
           size="sm"
           variant="outline"
-          disabled
-          title="Ranking needs get_elevator_matrix, whose output is not in this turn's context."
+          disabled={onRank === undefined}
+          title={
+            onRank === undefined
+              ? 'No action host on this board to open the ranking tool.'
+              : 'Ranks every buyer by net revenue after basis, premium, drying, freight and queue cost. Distances are reported inside the tool.'
+          }
+          onClick={() => onRank?.(lotId)}
         >
-          Best net
+          Rank buyers
         </Button>
-        <Button
-          size="sm"
-          variant="outline"
-          disabled
-          title="Distances are computed inside get_elevator_matrix and are not in this turn's context."
-        >
-          Closest
-        </Button>
+        <span className={`text-[10px] ${MUTED}`}>
+          The ranking is computed by get_elevator_matrix, not on this board.
+        </span>
       </div>
       {board.notPublished.map((entry) => (
         <NotPublished

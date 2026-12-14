@@ -126,3 +126,19 @@ Progressive disclosure: a new player sees one parcel, one credit kind and the ac
 - Credit rates, accrual, verification, clawback and expiry are engine authority (`ecosystem-markets.ts`); the UI presents them.
 - NAV treatment and payment settlement remain engine finance and market systems (`scoring.ts`, `finance-system.ts`).
 - Evidence requirements are engine certification rules; the UI presents the checklist the engine publishes.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
+- **Delivered since the report:** regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - The ecosystem slice hardcodes `settlementQuoteCents: 0` and `evidenceLogged: 0` for every record (`observe-views.ts:1359-1377`) - zeros where the value is unknown, which reads as "worthless" rather than "not available".
+  - `EngineSlice` renders at most twelve flattened facts (`market-depth.tsx:594-633`), so a record array becomes a row count and the player never sees acres, status, credits issued or uncertainty.
+  - Enrollment is only reachable through the tool index; the curated Market verb list has settle but not enroll or verify (`action-catalog.ts:866-871`).
+  - The enrollment form requires `loggedActions` as free-text action names and a `practice` string (`advanced-systems.ts:1928-1945`); nothing in the UI lists valid practices or evidence actions, so the player must read JSON to succeed.
+  - Verification failures return `reasons` in the tool result (`advanced-systems.ts:2120-2135`), but the action dialog shows only a generic outcome banner; no persistent card lists the missing evidence.
+  - Permanence is invisible until it fires: `ecosystemPendingClawbackCents` (`ecosystem-markets.ts:844-860`) is computed only inside `get_ecosystem_markets`, and expiries (`ecosystem-markets.ts:624-667`) are never announced.
+  - No per-record NAV, and no `estimate` label - the total NAV simply includes the credits (`scoring.ts:94-97`).
+  - No accrual/payment history, so the player cannot audit what was paid for which acres.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

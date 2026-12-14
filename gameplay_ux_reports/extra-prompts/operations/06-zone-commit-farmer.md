@@ -124,3 +124,18 @@ Legend: yes = a player-facing surface exists; partial = only raw data or a speci
 - The engine owns zone factors, composition and the idempotency stamp (`scheduler/zone-commit.ts`, `crop-zone-commit.ts`); the UI displays and never recomputes the multiplier.
 - Spatial health effects of a commit are engine authority; the strip reports them.
 - Coverage completeness is determined by the scheduler's coverage encoding (`spatial/coverage.ts`), not by the map drawing.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-03-observability-operations-spatial.md`.
+- **Delivered since the report** (wave run, per the area plan): notices/domains/capacity/cash-flow/spatial projections, Farm Desk shell, Zone Board with quality, Work Orders desk with coverage receipt, Grid telemetry drawer, Day Clock/sleep dialog, Night desk, spatial evidence card.
+- **Still open:**
+  - There is no zone UI in `src/_astro/src/components/game/`. The field surface is a record browser (`field-desk.tsx:300-360`) plus the treemap; neither shows zone coverage, rings or stamps.
+  - The commit is fully automatic, so the player never sees a "before" and "after": `applyZoneCompletion` applies the proportional field effect and the commit bit in one engine step (`scheduler/zone-commit.ts:71-108`), and `applyZoneDECommit` applies the D/E agronomy (`crop-zone-commit.ts:747+`).
+  - The composition rule - `factor^(zoneAcres/orderAcres)` normalized by covered acres - is engine truth (`scheduler/zone-commit.ts:52-55,110-140`) and has no player-readable breakdown.
+  - `get_zone_detail` returns soil/stand/prescription/progress but is not in the chore catalog; a student must open "More tools" and know the name.
+  - The `ZONE_COMPLETE` alert carries a cause chain and an enabling tool (`zone-observability.ts:544-570`), yet the journal renders it as one message line among many, not as a stamp on the zone.
+  - Nothing distinguishes a sealed zone from a worked-but-uncommitted zone; `committedZones` is in `WorkOrderState` (`scheduler/work-orders.ts:440-441`) and is never read by the client.
+  - The spatial-health effect of a commit is invisible, so a health change arrives with no attribution.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

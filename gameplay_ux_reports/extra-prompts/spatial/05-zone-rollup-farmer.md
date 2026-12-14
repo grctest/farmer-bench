@@ -140,3 +140,19 @@ Primary flow: open a field → read the zone table and gauge → compare two zon
 - Zone geometry that defines acreage is engine-owned.
 - Missing values keep an honest unavailable state rather than a UI estimate.
 - A field-impact preview needs dispatcher preview support before the dialog can promise it.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-03-observability-operations-spatial.md`.
+- **Delivered since the report** (wave run, per the area plan): notices/domains/capacity/cash-flow/spatial projections, Farm Desk shell, Zone Board with quality, Work Orders desk with coverage receipt, Grid telemetry drawer, Day Clock/sleep dialog, Night desk, spatial evidence card.
+- **Still open:**
+  - Zones are published but never rendered. `FieldDesk` flattens scalars only (`field-desk.tsx:98-129`); `zones` is an array and is skipped, so the field card shows no zone rows, no acres and no stand stage.
+  - The one "Zone factors" table is mislabelled. `zoneFactors` reads per-field irrigation values (`water-plan.ts:687-720`) and the table caption says "Per field · only reported values" (`water-desk.tsx:1017-1026`), so a player looking for zones is misled.
+  - Weight share is nowhere. The rollup is acreage-weighted in the engine (`grid-tick.ts:1070`), but no surface shows the weights, so the "all zones count equally" misconception is never corrected.
+  - Field quality is invisible. There is no gauge, no chip and no observation field carrying `qDay`; `gridQualityFactorFor` is consumed in settlement (`crop-completion.ts:1412`) and in the explain view (`observe-views.ts:2406`) only.
+  - NAV is aggregate-only. Per-zone crop lines exist behind `get_nav_breakdown` but not in the NAV panel, and no line says quality affects value (`finance-desk.tsx:773-810`).
+  - `get_zone_detail` and `get_field_status` are specialist tools reachable only through the generic form or the Manual tool index (`action-catalog.ts:1249-1266`), with no zone picker and no table.
+  - No empty-zone state and no unavailable styling exist; a missing zone value would simply not render.
+  - No evidence card for weighting, zone value, field quality, NAV and settlement.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

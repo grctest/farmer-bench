@@ -138,3 +138,19 @@ Legend: yes = the surface does the job today; partial = some raw or adjacent sup
 - Neighbour catalog entries (acres, crop, distance, standing) are catalog data; the UX reads them.
 - A notify-before-spraying record for neighbours is not modelled today; adding it is engine work, not a UI label.
 - No home-life or social relationship is simulated, and the UX should not suggest one.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-10-people-and-contractors.md`):
+  - counterparty standing
+- **Still open** (this report's own Gaps):
+  - `src/_elysia/app/src/sessions/records.ts:64-92` singularizes `neighbours` to record kind `neighbour`, so the per-neighbour `kind` (Hansen, town, food bank, co-op) survives only as a scalar field; `neighbours-desk.tsx:26-44` and `:262-267` test `record.kind` against `food_bank` and `coop`, which never matches. - still open
+  - `src/_astro/src/game/counterparty-plan.ts:215-236` dedupes and merges rows by id but keeps `row.kind = 'neighbour'`; `counterparty-panel.tsx:55-60` therefore cannot give the food bank, town or co-op their own icon or action set. - still open
+  - `src/farmbench/engine/community.ts:489-560` already publishes band, `pricedStanding`, `donatedPoints`, complaints, donations, intake, equipment loans and donation rules; `protocol.ts:931-947` projects only bounded `reputation`, `regulatorStanding` and `coop`, and `observation.ts:640-646` drops the rest. - still open
+  - `src/_astro/src/components/game/neighbours-desk.tsx:479-555` is a capacity table without a booking action, queue position, fairness explanation or link to the elevator calendar. - still open
+  - `src/_astro/src/game/counterparty-plan.ts:287-305` derives history from a regex over record text, so a standing change has no signed delta, no cause and no ordering guarantee beyond record order. - still open
+  - `src/_astro/src/game/action-catalog.ts` has no neighbour verbs; the only community entry is `coop-deliver` (`:783-789`). Everything else arrives through the specialist branch of `buildGameActions` (`:1240-1258`) with a raw schema form. - still open
+  - `src/_astro/src/components/game/counterparty-panel.tsx:272-294` builds quick actions by matching the action text to `row.kind`; for a food bank or co-op hidden inside kind `neighbour`, the matching action may never appear. - still open
+  - `src/_astro/src/components/game/journal-panel.tsx:346-388` lists alerts and deadlines as one-line text with no Respond, Return or Rebook action. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

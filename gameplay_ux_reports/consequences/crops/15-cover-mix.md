@@ -131,3 +131,21 @@ Legend: yes = a dedicated surface exists today; partial = reachable through a ge
 - Biomass, seedbank and service-credit models are engine calibration; the UI displays them.
 - The grazing biomass gate and the termination age rule are engine truth.
 - The no-sale guard for a null-price crop is catalog and engine truth; the UI never invents a buyer.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-01-consequence-chains.md`.
+- **Delivered since the report** (wave run, per the area plan): work-window strip with wrap-around, alert ranking/dedupe/critical floor, HUD deadline pin, herd care-due card.
+- **Still open:**
+  - The cover-mix row is one line inside the stone and weed pass planner (`crop-desk.tsx:1076-1089`), not a cover card: it shows biomass and the credit but not the stage bands, GDD fraction, seeded day or the frost/seed-set state that `coverMixStageForStand` already computes (`phenology.ts:551-560`).
+  - The termination window shown is the projection's spring day 60-151 (`observe-views.ts:2855-2859`), while the catalog's planting window is Sep 1-Oct 5 (`cover_mix.json`); the only hard gate in the engine is the 30-day minimum age on the companion intercrop path (`intercropping.ts:93,450-451`). A student sees a calendar window that no rule actually enforces.
+  - No surface names the seed mix or its rates. The catalog's 70 lb/ac rye, 16 clover and 7 radish (`cover_mix.json`) and the engine's `INTERCROP_PROFILES.cover_mix` (`intercropping.ts:77-85`) are invisible.
+  - The service credit appears as a number with no watermark, so the once-per-field-year rule (`crop-operations.ts:1484-1556`) is unreadable; a player cannot tell earned from already-posted from lost.
+  - Intercrop alerts arrive only in the global Alerts tab, which shows the first ten priority-sorted alerts (`journal-panel.tsx:346-362`), with no cover-specific grouping, no deadline, and no enabling-tool button.
+  - The graze floor (800 kg/ha, `intercropping.ts:102`) and the no-herd refusal are only visible after opening the Manual tool; no Guided sheet shows the gate before commitment.
+  - Weed seedbank is deliberately published as a band, never the raw value (`observe-views.ts:2956-2958`), but no cover-specific panel reads it, so the rye seed-set contribution is never named.
+  - The follower-field effect is the emotional payoff of the prompt and nothing in the dashboard shows it; `rotationHint` only says "legume N credit possible" (`crop-plan.ts:243-246`).
+  - The no-sale rule is unstated: because `cover_mix` has no base price and no sell action, the player simply finds nothing and cannot tell whether that is a bug, a missing unlock, or the design.
+  - There is no cover empty state: with no cover stand the planner prints "No cover-mix stand reported." (`field-pass-planner.tsx:245-255`) and offers nothing to do next.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

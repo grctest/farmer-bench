@@ -133,3 +133,20 @@ Legend: yes = present and complete; partial = present but incomplete, generic, o
 - The engine owns the 1460-tick crop year, the phase windows and the canonical system order (`clock.ts`, `runner/phase-advance.ts`); the UI displays them and never recomputes them.
 - Phase commits and settlements are engine authority; the receipt reports them, it does not derive them.
 - Deterministic rulesets make two runs comparable; the UI can only compare traces the engine records.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-03-observability-operations-spatial.md`.
+- **Delivered since the report** (wave run, per the area plan): notices/domains/capacity/cash-flow/spatial projections, Farm Desk shell, Zone Board with quality, Work Orders desk with coverage receipt, Grid telemetry drawer, Day Clock/sleep dialog, Night desk, spatial evidence card.
+- **Still open:**
+  - `src/_astro/src/components/game/farm-summary.tsx` is the whole "Day Clock": one gradient phase banner, a season ribbon, a progress bar and two header lines - no phase strip, segment menu, tick popover or next-boundary summary.
+  - `src/_astro/src/islands/GameScreen.tsx:804-822` exposes "Finish phase" and "Next day" as bare buttons with no consequence label; "Next day" sends `advance_one_day`, which is phase-gated in the registry, so at Night it is refused while still looking enabled.
+  - `advance()` at `GameScreen.tsx:587-595` bypasses `recordTurnResult`, so a phase advance produces no journal entry, no toast and no receipt even when the call succeeds.
+  - No sleep affordance exists despite engine support: `registry/clock.ts:15-104` documents `wake_in_days`/`interrupt`, `phase-controller.ts:65-90` parses the sleep request, and `phase-advance.ts` runs the multi-day cascade - all unreachable from the dashboard. - likely addressed - verify (Day Clock/sleep dialog)
+  - `src/_astro/src/game/feedback.ts` can only compare day/phase/cash/inbox/alert/deadline counts, so a boundary receipt with tick ranges and settled items cannot be assembled from the current `FarmSnapshot`.
+  - The Day Recap is a single dialog keyed to a day change (`GameScreen.tsx:218-227`); there is no per-boundary collapsible section and no grouping of journal lines under the phase that produced them.
+  - `CalendarView` (`protocol.ts:1169-1177`) has no tick, season end or pending-deadline roll-up, so the clock cannot reconcile an expected tick or pin deadlines in a sleep dialog. - likely addressed - verify (Day Clock/sleep dialog)
+  - No Guided Farm component reads the engine's notice stream at phase close; the only phase-close text is the generic feedback line.
+  - There is no trace-comparison screen for two runs; `CompareScreen` charts NAV and cash, and `RunDetail`'s replay diffs frames within one run.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); spot-checked in source: the sleep dialog with 'critical'/'none' interrupt exists (`day-clock.tsx:123-248`) and the HUD shows a four-phase strip (`farm-summary.tsx:33-48`); the CalendarView tick/deadline roll-up was not confirmed.

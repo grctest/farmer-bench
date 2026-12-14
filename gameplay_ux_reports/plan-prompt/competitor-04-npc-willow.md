@@ -124,3 +124,20 @@ Legend: yes = a dedicated, legible path in that mode; partial = the desk or raw 
 - NPC seeded economics, apiary supply pressure and arena advancement are core/runner-owned; the UI reads the published channel data.
 - Honey and pollination settlement are engine mechanics (`bees.ts`, `registry-apiary-harvest.ts`); the UI presents outcomes rather than recomputing them.
 - Whether a neighbour's apiary should influence honey prices or contract demand at all is a core market-design question; the UI must not invent that pressure.
+
+## Progress (2026-12-13)
+
+
+- **Ledger:** Needs core work · core-deferred (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-11-finance-programs-land-and-competitors.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: certification/program matching, capacity ownership split, lien release card, typed readouts, position book, lender/tax cards.
+- **Still open** (this report's own Gaps):
+  - The Apiary channel panel is structurally dead: `desks.apiary` is an array of colony observations, `scalars()` returns nothing for an array of objects, and there is no `contracts` key on it (`neighbours-desk.tsx:285-291`), so the whole panel is hidden. - _core-blocked_ (partial plan: Needs core work - livestock certification mapping and NPC market design)
+  - Pollination contracts exist in state and on colony rows (`observe-views.ts:3836-3852`), but the only full terms are behind `manage_bees action=offers`; `get_enterprise_status` reports contracts as id and status only (`diversification.ts:440-452`), and no card lists a window, fee per hive, required hives or settlement risk. - _core-blocked_ (partial plan: Needs core work - livestock certification mapping and NPC market design)
+  - There is no Apiary or Pollination panel in the Market desk; the apiary lives as generic colony records in the Animals desk, with no curated action (`action-catalog.ts` has no apiary entry). - _core-blocked_ (partial plan: Needs core work - livestock certification mapping and NPC market design)
+  - No neighbour attribution exists for honey or pollination. The engine has no NPC apiary supply pressure; `clearSharedMarket` models grain supply only (`runner/competitors.ts:178-207`). - _core-blocked_ (partial plan: Needs core work - livestock certification mapping and NPC market design)
+  - Hive proximity is used only as a drift note in the pest triage wizard (`pest-triage-wizard.tsx:188-207`) and in apiary drift geometry (`observe-views.ts:3712-3737`); it is not shown with a honey or contract decision. - _core-blocked_ (partial plan: Needs core work - livestock certification mapping and NPC market design)
+  - Two Willow identities are presented without reconciliation: the 2-acre beekeeper neighbour and the 60-acre competitor, both labelled "Willow Creek Apiary". - _core-blocked_ (partial plan: Needs core work - livestock certification mapping and NPC market design)
+  - No empty-state explanation for the honey channel without attribution, and no determinism or fairness note. - _core-blocked_ (partial plan: Needs core work - livestock certification mapping and NPC market design)
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.
+- **Human decision:** the report's own Verdict is Needs core work and the ledger agrees (core-deferred); the apiary channel can read published data now, but NPC supply pressure needs a market-design decision.

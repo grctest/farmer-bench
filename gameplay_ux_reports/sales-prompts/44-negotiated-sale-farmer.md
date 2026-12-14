@@ -127,3 +127,20 @@ Legend: yes = the surface exists and is named; partial = the capability exists o
 - Buyer standing and reputation effects come from the reputation system.
 - Market reference prices come from the market engine.
 - Receivable risk and buyer default depend on the contract and reputation models.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: in-progress.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`.
+- **Delivered since the report:** market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - No negotiation room. Offers and counters are separate tool calls, and the history is only readable through `get_negotiation_status` (`advanced-systems.ts:169`) as inbox text.
+  - The `negotiate` catalog entry only settles (`action-catalog.ts:806-811`), so `open_negotiation` and `make_negotiation_offer` are specialist fallback entries (`action-catalog.ts:1250-1265`) with schema-derived fields; optional context such as a rationale note never renders.
+  - No range band: `counterQuoteForRound` (`negotiation.ts:256-279`) walks from the opening quote toward the reservation, but the UI shows neither the opening position nor the movement.
+  - No concession hint: the engine knows the round-to-round move, yet nothing says `the buyer barely moved this round`.
+  - No buyer preparation surface: `relationshipScore` shapes the spread and concession (`negotiation.ts:162-179`), and the buyer standing is already in `BuyerBoard`, but the negotiation screen never shows it beside the offer.
+  - The agreed-price gate is invisible: `negotiatedSalePriceWithinBand` (`negotiation.ts:116-128`) enforces 0.5x-2x the engine mark at settlement (`advanced-systems.ts:692-740`), and the confirm button is enabled from required fields alone (`action-dialog.tsx:79-87`), so a player can submit a settlement with no accepted price and only learn from the rejection.
+  - Trust risk: the reservation price is persisted on the session (`negotiation.ts:328`, `state/advanced-systems-state.ts:83`) and the generic record walk projects session scalars into `context.records` (`records.ts:189-215`), keeping up to 14 scalar fields (`records.ts:149-164`), including `reservationPriceCents`. The All records tab can therefore show the exact hidden limit that `advanced-systems-negotiation.ts` redacts from tool output.
+  - Walk-away is not a first-class verb on the negotiation surface, and no standing effect is shown for it.
+  - No settlement ticket: the deal's agreed price, quantity and buyer are not persisted where the UI can reconcile them.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

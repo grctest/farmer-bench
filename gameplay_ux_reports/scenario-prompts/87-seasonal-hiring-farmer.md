@@ -135,3 +135,22 @@ Legend: yes = the surface exists and is specific to the requirement; partial = a
 - Whether a public Night caller triggers the emergency resolver is an engine question; the UX shows the published outcome and an honest "no live trigger" note if it cannot.
 - If the engine does not publish a projected resignation date, the card shows the band and "no date estimate" rather than inventing one.
 - Payroll obligations, bond accounting and the seven-day deadline are engine authority; the UI shows their state, not its own arithmetic.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-15-scenario-personas-business.md`): desk KPI chrome; inbox receipt with state hash/NAV/entity refs.
+- **Still open:**
+  - No hire-market surface. `get_hire_market` (`labor.ts:896-950`) already returns candidate skill, reliability, wage ask and `isPeak`, but the People desk offers only a "Hire a worker" button (`action-catalog.ts:425-431`).
+  - No season strip and no labour-demand line. `SeasonJourney` (`season-journey.tsx:12-44`) shows the calendar season, not the planting/harvest peak bands the prompt needs.
+  - The ramp is a note, not a card: `onboardingNote` (`crew-plan.ts:224-264`) cannot say "fully capable on Mar 22" or link to the task planner, and it re-derives the 14-day constant instead of reading `rampDaysRemaining` (`observe.ts:1557`).
+  - `PayrollBoardCard` explicitly refuses to project hours or weekly cost (`crew-plan.ts:572-576`), so the player cannot see the obligation or its deadline; `pay_payroll` is reachable only through the tool index.
+  - Morale is a raw number in a badge (`people-desk.tsx:218-222`); there is no band word, no top-reason list and no resignation-risk estimate, even though the engine computes both (`crew-morale.ts:6-13`).
+  - No payroll deadline ring, no comp-premium line, no partial-payment field; the comp premium is computed at settlement (`labor-payroll.ts:45-90`) and never shown before it.
+  - No emergency-cover card: the bond, the covered/uncovered split and the loss ranges are invisible; `set_labour_reserve` and `resolve_night_emergency` have no frontend entry.
+  - No `Season strip` peak markers, so surge pricing in `get_hire_market` has no visual context.
+  - `readiness.crew` carries `payrollOverdueDays`, `rampDaysRemaining`, `hoursUsedToday`, `shiftHours`, `housing`-adjacent injury state and `withheldPayCents` (`observe.ts:1474-1560`); the desk consumes only certification/exam fields (`people-desk.tsx:545-572`).
+  - The workforce panel (`workforce-panel.tsx:36-147`) repeats a simpler crew list with raw tool-name buttons (`hire_worker`, `manage_workforce`), which is jargon where the prompt wants labels.
+  - `suggestions.ts` has one crew suggestion - rest a worker above fatigue 70 (`suggestions.ts:290-298`) - and nothing about payroll due, a peak starting, or a resignation risk.
+  - No housing, hours or pay-status columns in the roster table (`people-desk.tsx:650-730`), which are exactly the inputs the prompt says feed morale.
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

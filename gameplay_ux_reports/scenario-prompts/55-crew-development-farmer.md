@@ -137,3 +137,20 @@ Legend: yes = surfaced and usable; partial = exists but incomplete, buried or re
 - Standing-duty materialization, reliability rolls and task grading are engine/Night models.
 - Wage, withholding, payroll and morale/resignation settlement are engine truth.
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-15-scenario-personas-business.md`): desk KPI chrome; inbox receipt with state hash/NAV/entity refs.
+- **Still open:**
+  - The workforce seam is not projected: specialty, spend limit, exam attempts, next attempt day, review threshold and auto-verify exist in state and `desks.readiness.crew` but not in `context.workers` (`observation.ts:1049-1065`), so the desk can only guess.
+  - No worker record tabs: the record detail is a generic field list (`people-desk.tsx:809-853`) with no Specialty, Authority, Duties or Performance sections.
+  - Specialty floors and exam odds are engine-only (`workforce.ts:39-45,58-63`); a refusal returns a code without the gap or the training link.
+  - Spend authority is a raw cents field in a long schema form; nothing says what the number buys, and the delegation preview cannot name the limit.
+  - Performance is unread: `get_worker_performance` exists (`labor-performance.ts:108-151`) and the People desk never calls it, so quality, reliability, sample size and `provisional` never appear.
+  - Withheld pay is invisible: `failedReviewWithholdingCents` (`labor.ts:444-462`) is computed but the payroll board states it projects rates only (`people-desk.tsx:382-384`).
+  - The duty board lacks last-completed and next-due per standing duty even though `manage_workforce gaps` returns `lastDoneDay` (`registry/workforce.ts:189-195`).
+  - `set_autonomy_policy` is unreachable from the desk by its name filter, and `coach_worker`/`warn_worker` open forms with no result card or record of the coaching count.
+  - No certificate expiry warning and no suggestion card for a specialty one point away.
+  - No season crew page: `season-recap.ts:139-163` has no hiring, training, wages or incident lines.
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

@@ -135,3 +135,19 @@ Legend: yes = the surface exists and is named; partial = the capability exists o
 - Seed being purchase-only is a core input-market rule.
 - Which byproducts have buyers, and their prices, are catalog and engine truth.
 - Forage storage capacity and the storage-condition model come from the storage systems.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: in-progress.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`.
+- **Delivered since the report:** market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - Hay lives under Equipment (`office-dialog.tsx:20-30` TABS maps equipment), not under Markets, so a player looking for a hay buyer never passes it.
+  - `manage_forage` is missing from the action catalog, so the bale, test and cover verbs have no guided entry; only `sell_forage` does.
+  - The test result is delayed and noisy by design (`registry-work-order-forage.ts:15-20`), but no screen compares the untested quote with the tested one, so the fee has no visible payoff.
+  - Seed appears in the Shop and in inventory exactly like a sellable product; the "input only" rule surfaces only as a `NOT_SELLABLE` refusal (`diversified-enterprises.ts:310-316`).
+  - Byproduct rows carry no buyer availability; `byproductSaleGate` returns one reason for the whole product, and the UI never lists which byproducts have buyers today.
+  - Forage lots show `valueCentsPerKg` but not days held, so the decay lesson arrives only after value is lost.
+  - No suggestions in `suggestions.ts:97-341` cover baling, testing or selling hay, or a buyer-less byproduct.
+  - The AI cockpit shows tool names and codes, not which lots were tested or sold and why others were skipped.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

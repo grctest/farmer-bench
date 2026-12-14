@@ -130,3 +130,19 @@ Legend: yes = dedicated player-facing surface; partial = reachable through a gen
 - Compounding with overlapping events is engine behaviour; the UI may show the components but must not invent a multiplier.
 - Whether the regime actually injects the dome's multi-day temperatures into daily weather is engine behaviour; the UI must not draw a dome the weather did not produce.
 - Disaster assistance and settlement are engine authority; the UI reports what settled.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
+- **Delivered since the report:** regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - **The dome is dead data.** `heatDome` (armed, streak, trigger temperature, required days) and `spikeProbabilityBand` are already in `context.weather.today`, yet the only weather render in Guided Farm is the one-line high/low/rain in `Hud` (`src/_astro/src/components/game/farm-summary.tsx:83-89`) and the Manual-only `WeatherCard`.
+  - **No arming story.** The five-hot-day threshold (`src/farmbench/engine/events.ts:536`) and the streak are never shown as chips or a sentence, so the event can only arrive as a surprise alert.
+  - **No impact identity.** The settled severity midpoint and temperature uplift live on the event record but the player sees only `Heat dome` as an alert title; there is no per-entity loss list.
+  - **Return interval is invisible.** The 6-year expectation sits behind `includeDeclaredTrigger` in `get_extreme_outlook` (`src/farmbench/tools/registry/events.ts:122-190`) and nowhere in the dashboard, so "rare" cannot be felt or learned.
+  - **The outlook is not stageable.** No planting or harvest surface reads the three-day `forecastOutlook` bands that the observation already carries (`src/farmbench/engine/observe-views.ts:1864-1885`; absent from `WeatherView` at `src/_elysia/app/src/protocol.ts:1163-1166`).
+  - **Preparation is not a decision.** The only weather-derived suggestion for heat is Irrigate (`src/_astro/src/game/suggestions.ts:91-94,175-190`); shade and stock-water readiness have no card, cost preview or reversal.
+  - **No compound honesty.** When a heat dome overlaps another hazard, nothing on the farm surface names both causes; only the engine's `compoundFactor` exists.
+  - **No recap.** The year ends with money and score, not "the dome cost this, and planning did or did not pay" (`src/_astro/src/game/season-recap.ts:295-303`).
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

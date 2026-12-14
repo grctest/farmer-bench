@@ -135,3 +135,20 @@ Legend: yes = a dedicated, labeled player-facing surface; partial = the value is
 - Irrigation rights and allocation (`src/farmbench/engine/water-rights.ts`) are engine systems; the UI shows what remains.
 - Harvest settlement and the settlement-derived explain block remain engine authority; the UI attributes, it does not calculate.
 - Texture composition and the soil catalog's property table are catalog data; the ribbon depends on them.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
+- **Delivered since the report:** regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - **No Soil water tab.** `FieldDesk` is a records list plus a details card and a quick-action row (`src/_astro/src/components/game/field-desk.tsx:231-430`); the only water surface is the separate Water desk (`src/_astro/src/components/game/water-desk.tsx:435`), so per-field texture and band have no home.
+  - **Texture is a bare string.** Even when `soilTexture` appears in the generic list it reads `SoilTexture Loam` with no sand-silt-clay ribbon and no consequence beside the value (`field-desk.tsx:56-78`).
+  - **The band has no visual.** `MetricGauge` (`src/_astro/src/components/common/game-ui.tsx:45-85`) is a horizontal percent bar with a max; the wilting-to-capacity band, the stress line and the refill suggestion need a two-anchor scale that no component provides.
+  - **Infiltration is invisible.** A student sees rain mm and ponding mm but never the runoff share, so "the same storm refills every field equally" is never contradicted (`src/_astro/src/game/crop-plan.ts:76-88`).
+  - **Irrigation is blind to the band.** The wizard does not show the expected band after the pass, nor warn that a field at capacity would run off; the depth slider defaults to 12 mm regardless of the field (`irrigation-pass-wizard.tsx:117,428-455`).
+  - **No stress onset narrative.** `waterStressKy` and the water-stress alert exist, but nothing ties the crossing to a crop stage and an estimated yield effect (`src/farmbench/engine/observe-alerts.ts:1492-1512`).
+  - **Harvest attribution is engine-rich and UI-poor.** `explain.yieldLimiters` includes soil-grading and shatter losses (`observe-views.ts:2546-2617`) yet only generic alert sentences reach the desk (`src/_astro/src/components/game/crop-desk.tsx:1144-1178`).
+  - **No texture compare.** Field cards sit in a grid (`crop-desk.tsx:983-1071`) but nothing puts two textures side by side to answer "which needs water first".
+  - **No glossary support.** `glossary.ts` has GDD, vernalization, trafficable and moisture (`src/_astro/src/game/glossary.ts:43,51,72,86`) but no field capacity, wilting point, infiltration or conductivity.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

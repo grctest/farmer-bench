@@ -5,6 +5,8 @@ import type { TurnContext } from '../src/api/types.ts';
 import {
   GridTelemetryBoard,
   gridFieldRows,
+  layerGroups,
+  layerUnit,
   worldIdentityRows,
   zoneQualityLookup,
 } from '../src/components/game/grid-telemetry.tsx';
@@ -46,8 +48,17 @@ function context(overrides: Record<string, unknown> = {}): TurnContext {
 
 describe('grid telemetry', () => {
   test('projects world identity without inventing a world id', () => {
-    expect(worldIdentityRows(context())).toEqual([
-      { label: 'Grid world', value: 'world-7' },
+    const withSession = {
+      ...context(),
+      session: { runRef: 'run-1' },
+    } as TurnContext;
+    expect(worldIdentityRows(withSession)).toEqual([
+      {
+        label: 'Grid world id',
+        value: 'Not published - GridWorld carries no id',
+      },
+      { label: 'Run ref', value: 'run-1' },
+      { label: 'Roll-up cache scope', value: 'world-7' },
       { label: 'Roll-up cache', value: 'v4' },
       { label: 'Cache entries', value: '3' },
       { label: 'Cache bumps', value: '2' },
@@ -86,5 +97,182 @@ describe('grid telemetry', () => {
     expect(html).toContain('100 × 200 cells');
     expect(html).toContain('no raster allocated yet');
     expect(html).toContain('get_grid_status');
+  });
+
+  test('renders the day close, zone strips and layer inventory from the projection', () => {
+    const enriched = {
+      spatial: {
+        worldScope: 'world-7',
+        liveChecksum: 'deadbeef',
+        layers: [
+          { name: 'nitrogenKgHa', channel: false },
+          { name: 'moistureMm', channel: false },
+          { name: 'qWater', channel: true },
+        ],
+        qualityChannels: [{ id: 'water', layer: 'qWater', weight: 0.25 }],
+        estimateLayers: 29,
+        namedLayers: 24,
+        fields: [
+          {
+            fieldId: 'F-001',
+            cellM: 5,
+            cells: 100,
+            heightCells: 10,
+            qDay: 0.66,
+            qualitySource: 'settled',
+            lastNightClosed: { yearIndex: 0, day: 9 },
+            lastTickPhase: 'night',
+            dirtyBefore: 4,
+            closedChunks: 4,
+            checksum: 'abcdef0123456789',
+            nutrientQByZone: { 'Z-1': 0.72 },
+            estimateMB: 0.011,
+            layerMeans: { nitrogenKgHa: 38.2, moistureMm: 21.5 },
+            strips: [
+              {
+                zoneId: 'Z-1',
+                acres: 6,
+                sharePct: 60,
+                rows: 6,
+                cells: 60,
+                strips: [{ startRow: 0, startCol: 0, rows: 6, cols: 10 }],
+                neutral: false,
+              },
+              {
+                zoneId: 'Z-2',
+                acres: 0,
+                sharePct: 0,
+                rows: 0,
+                cells: 0,
+                strips: [],
+                neutral: true,
+              },
+            ],
+            headlandRows: 2,
+            headlandCells: 20,
+            fieldCells: 100,
+            stripsReconcile: true,
+          },
+        ],
+      },
+    } as unknown as TurnContext;
+    const html = renderToStaticMarkup(
+      createElement(GridTelemetryBoard, {
+        context: enriched,
+        actions: [],
+        onOpenAction: () => undefined,
+      }),
+    );
+    expect(html).toContain('Day close');
+    expect(html).toContain('closed year 1, day 9');
+    expect(html).toContain('quality fair 0.66');
+    expect(html).toContain('settled from the live day close');
+    expect(html).toContain('4 chunk(s) closed');
+    expect(html).toContain('Channel means: Not published');
+    expect(html).toContain('water 25%');
+    expect(html).toContain('Zero-GDD fallback: Not published');
+    expect(html).toContain('Zone strips');
+    expect(html).toContain('no cells');
+    expect(html).toContain('Zones 6 rows + headland 2 rows = 8 rows of 10');
+    expect(html).toContain('no cell counted twice');
+    expect(html).toContain('Layers');
+    expect(html).toContain('nitrogenKgHa');
+    expect(html).toContain('38.2 kg/ha');
+    expect(html).toContain('qWater');
+    expect(html).toContain('w 25%');
+    expect(html).toContain('Live checksum deadbeef');
+    expect(html).toContain('memory estimate counts 29 arrays');
+  });
+
+  test('groups declared layers and names each unit', () => {
+    const groups = layerGroups(
+      context({
+        spatial: {
+          worldScope: 'world-7',
+          layers: [
+            { name: 'moistureMm', channel: false },
+            { name: 'gddAccum', channel: false },
+            { name: 'qPest', channel: true },
+            { name: 'mysteryLayer', channel: false },
+          ],
+          fields: [],
+        },
+      } as never),
+    );
+    expect(groups.map((group) => group.label)).toEqual([
+      'Soil and water',
+      'Growth and stress',
+      'Quality channels',
+      'Other',
+    ]);
+    expect(layerUnit('moistureMm')).toBe('mm');
+    expect(layerUnit('qPest')).toBe('0-1');
+    expect(layerUnit('mysteryLayer')).toBe('unit not named');
+  });
+
+  test('renders the layer registry with units, status, ranges and a display-only toggle', () => {
+    const registry = {
+      spatial: {
+        worldScope: 'world-7',
+        liveChecksum: 'deadbeef',
+        checksumCovers:
+          'all 18 named layers + 6 quality channels, plus both tick weights, the six running-day accumulators and the closed cells',
+        layers: [
+          {
+            name: 'moistureMm',
+            channel: false,
+            unit: 'mm',
+            status: 'advanced',
+          },
+          {
+            name: 'emergence01',
+            channel: false,
+            unit: '0-1',
+            status: 'seed only',
+          },
+          {
+            name: 'qWater',
+            channel: false,
+            unit: '0-1',
+            status: 'advanced',
+          },
+          {
+            name: 'water',
+            channel: true,
+            channelId: 'water',
+            unit: '0-1',
+            status: 'advanced',
+          },
+        ],
+        qualityChannels: [{ id: 'water', layer: 'qWater', weight: 0.25 }],
+        estimateLayers: 29,
+        namedLayers: 24,
+        fields: [
+          {
+            fieldId: 'F-001',
+            cellM: 1,
+            cells: 100,
+            layerMeans: { moistureMm: 21.5 },
+            layerRanges: {
+              moistureMm: { min: 12.25, mean: 21.5, max: 31.75 },
+            },
+          },
+        ],
+      },
+    } as unknown as TurnContext;
+    const html = renderToStaticMarkup(
+      createElement(GridTelemetryBoard, {
+        context: registry,
+        actions: [],
+        onOpenAction: () => undefined,
+      }),
+    );
+    expect(html).toContain('21.5 mm');
+    expect(html).toContain('(12.25-31.75)');
+    expect(html).toContain('seed only');
+    expect(html).toContain('w 25%');
+    expect(html).toContain('covers all 18 named layers + 6 quality channels');
+    expect(html).toContain('Display only');
+    expect(html).toContain('aria-pressed="false"');
   });
 });

@@ -44,6 +44,9 @@ export interface HerdSnapshot extends HerdChoice {
   readonly welfare?: unknown;
   readonly eggLay?: unknown;
   readonly flock?: unknown;
+  readonly milk?: unknown;
+  readonly milkHold?: unknown;
+  readonly wool?: unknown;
   readonly standstill?: unknown;
   readonly mineral?: unknown;
   readonly ration?: unknown;
@@ -1216,6 +1219,83 @@ export function flockReadout(herd: HerdSnapshot): FlockReadout | undefined {
       ? {}
       : { moltRecoveryRemaining }),
     ...(enablingTool === undefined ? {} : { enablingTool }),
+  };
+}
+
+export interface MilkReadout {
+  readonly fatPct?: number;
+  readonly proteinPct?: number;
+  readonly testedYearIndex?: number;
+  readonly testedDay?: number;
+}
+
+/** Milk components from the last test; undefined until the herd is tested. */
+export function milkReadout(herd: HerdSnapshot): MilkReadout | undefined {
+  const record = asRecord(herd.milk);
+  const fatPct = asNumber(record['fatPct']);
+  const proteinPct = asNumber(record['proteinPct']);
+  const testedYearIndex = asNumber(record['testedYearIndex']);
+  const testedDay = asNumber(record['testedDay']);
+  if (
+    fatPct === undefined &&
+    proteinPct === undefined &&
+    testedYearIndex === undefined &&
+    testedDay === undefined
+  ) {
+    return undefined;
+  }
+  return {
+    ...(fatPct === undefined ? {} : { fatPct }),
+    ...(proteinPct === undefined ? {} : { proteinPct }),
+    ...(testedYearIndex === undefined ? {} : { testedYearIndex }),
+    ...(testedDay === undefined ? {} : { testedDay }),
+  };
+}
+
+export interface MilkHoldReadout {
+  readonly active: boolean;
+  readonly untilTick: number | null;
+  readonly remainingTicks: number;
+  readonly daysRemaining: number;
+}
+
+/**
+ * Dairy milk hold as the observation dates it. Absent means the observation
+ * did not carry the field, which the desk must show as not published rather
+ * than a clear hold; a published inactive hold is a real clear.
+ */
+export function milkHoldReadout(
+  herd: HerdSnapshot,
+): MilkHoldReadout | undefined {
+  const record = asRecord(herd.milkHold);
+  if (Object.keys(record).length === 0) return undefined;
+  const untilTick = record['untilTick'];
+  const remainingTicks = asNumber(record['remainingTicks']) ?? 0;
+  const daysRemaining = asNumber(record['daysRemaining']) ?? 0;
+  return {
+    active: record['active'] === true,
+    untilTick: typeof untilTick === 'number' ? untilTick : null,
+    remainingTicks,
+    daysRemaining,
+  };
+}
+
+export interface WoolReadout {
+  readonly grade: 'A' | 'B' | 'C';
+  readonly daysSinceShear: number | null;
+  readonly clipTakenThisYear: boolean;
+}
+
+/** Wool clip grade and fleece age the sheep observation publishes. */
+export function woolReadout(herd: HerdSnapshot): WoolReadout | undefined {
+  const record = asRecord(herd.wool);
+  const grade = record['grade'];
+  if (grade !== 'A' && grade !== 'B' && grade !== 'C') return undefined;
+  const daysSinceShear = asNumber(record['daysSinceShear']);
+  return {
+    grade,
+    daysSinceShear: daysSinceShear ?? null,
+    clipTakenThisYear: record['clipTakenThisYear'] === true,
   };
 }
 

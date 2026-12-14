@@ -132,3 +132,20 @@ Legend: yes = the mode has a working surface today; partial = reachable but miss
 - Per-cut labour, cutter hire, cooler nights and packing costs must reach the ledger as real postings.
 - The demand cap and unsold-lot fallback must be an engine rule, not a UI guess.
 - Cooler and grading assets need a NAV treatment the UI can read and reconcile.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · open (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-11-finance-programs-land-and-competitors.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: certification/program matching, capacity ownership split, lien release card, typed readouts, position book, lender/tax cards.
+- **Still open** (this report's own Gaps):
+  - The protocol view `FlowerEnterpriseView` (`protocol.ts:1106-1126`) keeps totals and by-crop rows but discards the per-line cost stack, posting provenance, cooler allocation and cull-loss details that `flowerEnterpriseBudget` already computes (`flower-enterprise.ts:777-870`). - still open
+  - No flower action is curated: `settle_florist_demand` and `hold_flowers` are reachable only as humanized specialist tools in All farm tools (`action-catalog.ts:1252-1268`, `tool-index-dialog.tsx:40-46`). - still open
+  - The demand cap is displayed only as two numbers (`settled · cap`) with no meter, no amber/red state and no note that unsold bunches still cost cooling (`finance-desk.tsx:754-760`). - still open
+  - Cull share and cull bunches are projected but invisible; the cull cost is buried inside the single `Cost` total (`finance-desk.tsx:740-745`). - still open
+  - No grade board, so a student cannot see what makes grade A vs C or why cull has no price (`flower-quality.ts:51-204`). - still open
+  - No cost stack or margin bridge, so revenue can still read as profit - the exact misconception the prompt targets. - still open
+  - No assets panel or `Counts in NAV` label; the cooler is an asset but its flower identity is invisible in the NAV breakdown (`finance-desk.tsx:773-806`). - still open
+  - No weekly report with trend arrows, `What helped` / `What hurt`, or per-acre margin. - still open
+  - No empty state beyond "No flower enterprise activity." (`finance-desk.tsx:729`). - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

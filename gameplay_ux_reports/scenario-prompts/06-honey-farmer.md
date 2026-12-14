@@ -138,3 +138,18 @@ Legend: yes = reachable and complete for the requirement; partial = reachable bu
 - Honey, colony and pollination prices and buyer-channel rules are catalog/engine truth.
 - The Evening harvest gate, honey holds and contract reservation are engine rules; the UI surfaces their state and reasons.
 - If the engine cannot produce an apiary-only margin, the recap shows an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): flower stand/lot detail; unified sale-gate banner across livestock/milk/flower/grain; herd-work slice; field-card primitive; workspace tabs; ~75 code sentences.
+- **Still open:**
+  - `protocol.ts:936` types `desks.apiary` as `unknown`, and `observation.ts:628-640` only bounds it; the sole consumer is `neighbours-desk.tsx:285-290`.
+  - `ApiaryObservation` (`observe.ts:1383-1460`) carries queen status, feed ETA, withdrawal, buyer standing, placement, bloom, smoke taint, siting and drift factors, stored grade, storage loss/temperature/humidity, spring survivors, starvation ticks, winter feed deficit, Varroa season factor, split readiness and blockers, winter risk, forage index, bloom calendar, mite dynamics, taint readout and hold countdown - with essentially no player-facing consumer.
+  - `farm-board.tsx` has no apiary presence at all; the BEE glyph can only appear if a herd happens to carry a bee species, which the purchase tool forbids.
+  - `action-catalog.ts:1246-1264` renders `manage_bees` as a humanized specialist action whose description is the registry's long sentence (`apiary.ts:38-45`), the same jargon wall the livestock prompt suffers from. - likely addressed - verify
+  - The extraction-versus-harvest distinction lives only inside tool semantics (`registry-livestock-bees-actions.ts:1451-1466`); no screen tells the player which verb mints a lot.
+  - `neighbours-desk.tsx:677` offers contracts read-only with no reserved-colony or shortfall view.
+  - No honey lot card, no grade or moisture display, no oversupply or carryover readout, and no honey-specific sale ticket.
+  - `glossary.ts` has no apiary vocabulary, so even the tool form cannot teach Varroa or a super.
+- **Verification:** spot-checked in source: `apiary-desk.tsx` exists with Hives/Bloom/Forage/Pollination/Siting tabs, hive needs and pollination rows.

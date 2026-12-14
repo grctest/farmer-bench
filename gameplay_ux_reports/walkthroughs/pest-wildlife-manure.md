@@ -420,3 +420,18 @@ Status: in-progress
 | 7 | Notice to comply shows countdown and response action | partial | Deadline entries show days and enabling tool; no notice card or Respond action |
 | 8 | Pollution rider quoted, activated and understood | partial | `activate_pollution_rider` is a specialist tool when available in `context.tools`; no quote, coverage or status card |
 Notes: Waste duties appear only as a count and deadline rows; the dead-stock window, notice response and rider quote are absent.
+
+## Progress (2026-12-13)
+
+- **Ledger:** no `LEDGER.json` entry for this path (walkthroughs are not in the ledger).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-06-crops-pests-and-perennials.md`, `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-05-livestock-and-wildlife.md`, `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-12-processing-manure-and-logistics.md`): crop-protection drawer; handling profile; planting preview; weed screen; species module registry; pond/wildlife/beneficial cards; stable record kinds; typed manure/value-added/postharvest slices; Manure hub.
+- **Still open:**
+  - all 27 sub-reports remain open (27 in-progress); the walkthrough's own tables count 68 met, 151 partial and 36 unmet criteria.
+  - Desk and triage are real; pest-specific economics, same-mode resistance, attribution and AI explanation are missing.
+  - Threshold and treatment form exist; the central beneficial-vs-spray trade-off and harm warning are not surfaced.
+  - Weather and pressure data are shown separately; no wetness-driven risk card, window honesty or attribution.
+  - Timing, mycotoxin and buyer-rule surfaces are absent; the spray/records loop is generic.
+  - Late blight is reachable as a generic pest record; the single-problem and provisional-precedence story is not built.
+  - The engine is honest (provisional stays out of settlement); the player-facing provisional story is entirely absent.
+  - ...and 21 more per-report Notes lines in the walkthrough above.
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

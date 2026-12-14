@@ -132,3 +132,21 @@ Legend: yes = the mode exposes the task end to end; partial = something exists b
 - Lot identity and the planting gate are engine rules; the UI can only show the verdict it gets (`registry-work-order-planting.ts:392-425`).
 - Saved-seed and relicensing rules for flowers are engine rules where they exist.
 - Whether plugs behave as a distinct unit for yield and establishment is a catalog and engine decision.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-07-inputs-water-and-sensors.md`):
+  - variety chooser
+- **Still open** (this report's own Gaps):
+  - Identity is invisible: the catalog deliberately separates seed from plugs (`catalog/data/products/seed.json:278-306`), yet the Shop shows `seed` as the category and the raw product id, with no crop name, no unit (`seeds`, `cell`) and no tray-to-plants explanation. - still open
+  - No flower shelf and no `Plan flowers` flow: the seeds tab is one alphabetical list (`shop-dialog.tsx:64-73`), and no component groups flower products or asks for acreage first. - still open
+  - No comparison: there is no table of unit, population, seeds per acre, price per acre or which crop each SKU plants, even though the catalog carries the prices and the crop files carry the rates (`cut_flowers.json:33`). - still open
+  - No order review: the Shop button sends only the product id (`shop-dialog.tsx:170-179`), so quantity, deposit, balance, ETA and acres covered are never shown before payment, although the engine computes a deposit (`input-market.ts:1008-1010`). - still open
+  - No in-transit list and no order card: `cancel_input_order` exists (`registry/inputs.ts:492`) but nothing in the dashboard lists a pending order, its deposit or its ETA. - still open
+  - No delivery notice: the Inbox renders generic `tool + code + text` (`journal-panel.tsx:281-343`), so a delivery does not read as a lot being minted. - still open
+  - No lot picker: planting takes a field target and free inputs (`action-dialog.tsx:152-211`); `seedLotId` is only reachable through the Expert JSON editor, and a wrong-crop lot is refused by the engine rather than prevented in the UI (`registry-work-order-planting.ts:392-425`). - still open
+  - The population warning `population_out_of_band:...` (`registry-work-order-planting.ts:1048`) has no plain-language translation (`language.ts:3-38`). - still open
+  - The three sunflower-ish identities collide in text: `sunflower`, `sunflower_flowers` and `cut_flowers` are printed as ids (`yield.ts:202-288`), and only the finance desk groups the flower enterprise by crop (`finance-desk.tsx:761-770`). - still open
+  - The flower enterprise (revenue, cost, margin, bunch cap) is buried in the Money desk instead of the flower flow (`finance-desk.tsx:728-771`). - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

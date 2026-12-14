@@ -137,3 +137,21 @@ Legend: yes = the mode has a working surface today; partial = reachable but miss
 - The uptake curve, retention model, burn and leaching penalties, yield response and expiry rules are engine-owned (`crop-nutrients.ts:276-306`, `nutrient-timing.ts:244-267`, `fertilizer.ts:31-84`).
 - A published maximum application rate does not exist in the core; until it does the UI can only warn, not promise a hard limit.
 - Reference crop nitrogen needs and removal rates come from the catalog (`nutrient-recommendations.ts:42-55`).
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-07-inputs-water-and-sensors.md`):
+  - amendment profile drawer/picker
+- **Still open** (this report's own Gaps):
+  - The guided application form asks for nothing. The tool schema has no `required` list, so `deriveInputs` produces only the field target; `product_id` and `rate_lb_ac` are not even shown as optional (`action-catalog.ts:96-104`, `:1157-1186`, `action-dialog.tsx:189-210`). Without the Expert JSON drawer the pass cannot be filled in. - still open
+  - The gauge has no agronomy. `nutrientGauges` can show a band only when the field payload reports one (`input-plan.ts:204-254`), but `get_field_status` publishes bare soil values (`observability.ts:590-600`), so the N gauge is a number with no target and no status word. - still open
+  - The MRTN band, the credits and the stage cutoff are engine-visible (`nutrient-recommendations.ts:42-276`, `nutrient-timing.ts:269-284`) but only through Manual tools; nothing in Guided Farm says what rate to use or when the window closes (`observe.ts:690-770`). - still open
+  - The split-pass lesson is unavailable: efficacy falls to 0.67 for a single pass and rises to 1.0 only for two distinct stages (`nutrient-timing.ts:244-267`), and the form never asks for a stage or offers to queue both passes. - still open
+  - Leaching and burn are silent before commitment. The engine computes burn (`crop-nutrients.ts:276-306`) and weather-driven loss (`nutrient-timing.ts:35-53`), but the dialog has no risk bars and the alert list has no nutrient warning. - still open
+  - The shop cannot show `$0.55/lb`, the product unit or current stock (`shop-dialog.tsx:53-73`), and the Order flow opens a form with no quantity input; the handler rejects `quantity <= 0` (`input-market.ts:616-622`), so a first order fails unless the player finds the JSON editor. - still open
+  - No `Sidedress N` suggestion: `suggestions.ts` has no nutrient rule, and the tutorial has only plant/tend/harvest/sell/day-7 objectives (`tutorial.ts:75-106`). - still open
+  - No inventory card for fertilizer: the Crop inputs card shows seed lots, amendments and spray labels but no N/P/K stock (`crop-desk.tsx:262-567`). - _likely addressed - verify_ (wave: "amendment profile drawer/picker")
+  - The harvest connection is missing: the yield response is settled in the engine, but the report and season recap show no `Nutrition` line (`season-recap.ts:295-303`). - still open
+  - The handbook has no `nitrogen`, `leaching`, `split application` or `MRTN` entry (`glossary.ts` term list), and `language.ts` has no nutrient refusal copy (`language.ts:3-30`). - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

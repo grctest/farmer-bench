@@ -136,3 +136,20 @@ Legend: yes = a dedicated working surface; partial = a generic or read-only surf
 - Herd manure production and nutrient content come from the livestock and nutrient systems.
 - Power, generator behavior and outage events come from the power system (`power-system.ts`).
 - The exact labour-hour valuation is the worker/capacity system's truth.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-09-automation-infrastructure-energy.md`):
+  - nightly log
+  - rule-bound state
+- **Still open** (this report's own Gaps):
+  - `TurnContext` has no automation or power block (`protocol.ts:1191-1219`). The scraper reaches the UI only as an `EntityRecordView` from `collectEntityRecords` (`records.ts:178-231`), so the card cannot show last run, bound rule, avoided manure or a service deadline unless those keys happen to be scalar record fields. - still open
+  - `HoldingsCard` has no Machinery section (`holdings-card.tsx:274-325`), so the prompt's "Machinery card in Holdings" has no home; automation lives one level deeper in Office > Equipment (`office-dialog.tsx:91-96`, `equipment-desk.tsx:1334`). - still open
+  - `automationPlan` is a field-name regex over whatever the record carries (`automation-plan.ts:39-57,193-237`). It has no scraper vocabulary, no 10% marker, no trend and no attribution. - still open
+  - `FarmBoard` herd tiles drop manure entirely (`view-model.ts:148-225` keeps head, health, feed, water, bedding, heat, welfare, calving, product units and withdrawal), and no pen cleanliness line exists on any screen. - still open
+  - The nightly execution log exists in engine state (`automation.ts:57-61,814-818`) but is exposed only through `get_power_status` `lastNightExecutions` (`operations.ts:929-930`); `JournalPanel` records only the player's own submitted turns (`GameScreen.tsx:470-507`). - still open
+  - `ManureDesk`'s tool filter excludes scraper and clean verbs (`manure-desk.tsx:17-22`), so the manual pen-cleaning fallback is not discoverable. - still open
+  - `WorkforcePanel` has no automation labour line, so "1 h saved / 0.25 h needed" appears nowhere (`workforce-panel.tsx`, `crew-plan.ts:573-585`). - still open
+  - `ActionDialog`'s Review step shows only what the server returns in `PreviewResult.details` (`action-dialog.tsx:249-357`), and `buy_automation` returns only `costCents` (`operations.ts:691-696`) - no power, cap or gate. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

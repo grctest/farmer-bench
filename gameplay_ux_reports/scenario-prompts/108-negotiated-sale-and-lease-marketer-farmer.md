@@ -135,3 +135,19 @@ Primary flow: Market -> Negotiation -> Buyer tab -> open a session on a lot -> r
 - Session creation, expiry and redaction are engine rules (`advanced-systems-negotiation.ts`, `negotiation.ts:345-360`); the UI shows the session state it is given.
 - Crop sale settlement and lease binding are engine authority (`advanced-systems.ts:583`, `leases.ts:550`); the UI shows the receipt and the lease terms.
 - NAV and obligations from a lease are engine and scoring authority; the UI displays the posted values.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-15-scenario-personas-business.md`): typed infrastructure/farm-plan/negotiation/custom-hire/land-enterprise slices; desk KPI chrome; inbox receipt with state hash/NAV/entity refs.
+- **Still open:**
+  - No negotiation surface anywhere in the dashboard. Sessions live in engine state and are only readable through `get_negotiation_status` (`advanced-systems.ts:166-191`), a specialist tool; `DeskViews` (`protocol.ts:931-962`) has no negotiation slice.
+  - `action-catalog.ts` maps only `settle_negotiated_sale` (`:805-811`). `open_negotiation`, `make_negotiation_offer`, `reopen_negotiation`, `negotiate_lease`, `settle_negotiated_lease` and `get_lease_status` are all unmapped specialist rows (`action-catalog.ts:1250-1264`).
+  - No walk-away verb is exposed anywhere, even though `withdrawn` is a legal session status (`advanced-systems-state.ts:76`) and the prompt asks for walk-away at every round.
+  - No round timeline, range bar, counterquote bubble, tone, relationship chip, expiry meter or "fixed for this session" label. The buyer-standing table (`market-depth.tsx:252-335`) shows band, score and multiplier but nothing session-specific.
+  - The Guided sale wizard is a posted-channel flow (`grain-sale-wizard.tsx:35-53`) with a counterparty badge list (`:151-168`); it never opens a negotiation.
+  - The lease wizard is renewal-only: it picks an existing lease, a term and opens a generic lease action (`lease-renewal-wizard.tsx:44-72,91-117`). There is no landlord table, no counterquote and no rent range.
+  - The lease card is a list row plus raw fields (`land-desk.tsx:447-457`); notices and the unique lease id come only from `get_lease_status` details, not a card.
+  - No expiry meter or stale-quote lock; the engine check (`negotiation.ts:345-360`) is invisible until settlement fails.
+  - `glossary.ts` has crop share and easement but not reservation price, counterquote or notice; `hints.ts` and `suggestions.ts` have no negotiation branch.
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

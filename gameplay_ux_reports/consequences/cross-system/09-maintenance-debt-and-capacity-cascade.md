@@ -134,3 +134,20 @@ Legend: **yes** = a player-facing surface exists with the requirement's content;
 - Crew, machine and truck capacity are scheduler truth; the panel displays them.
 - Resale, auction, collateral and lien rules are engine systems; settlement and NAV are engine postings.
 - Deferred-upkeep accrual rates, caps and carryover rules are engine finance rules; the card shows them.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-01-consequence-chains.md`.
+- **Delivered since the report** (wave run, per the area plan): work-window strip with wrap-around, alert ranking/dedupe/critical floor, HUD deadline pin, herd care-due card.
+- **Still open:**
+  - Capacity is not projected. `Observation.capacity` (`observe.ts:2294`) publishes active, queued, paused, machine slots and crew slots, but nothing in `TurnContext` or `DeskViews` carries it, so no panel can say "the planter enterprise is starving because two machines are down".
+  - `capacityDays` (`machine-dossier.ts:850`) is a 14-day strip of booking due dates, not a capacity model; it shows when jobs are due, not which slots exist or who competes for them.
+  - There is no upkeep-debt card. Deferred-upkeep accrual, its crop-year cap (`finance-upkeep.ts:13`, `finance-upkeep.ts:23`) and its carryover marker never reach the UI; the single "Upkeep" line in the automation panel is unrelated operating cost.
+  - The repair quote does not state the post-repair condition or the residual wear. `machineDossier` reads condition before the repair, and `repairQuote` sums money and downtime, but no preview says "62% after repair; resale reflects it".
+  - Shop and dealer are not compared: the machine has `repairVendor` (`protocol.ts:1033`), yet the dossier shows one merged quote with no vendor, speed or price contrast.
+  - Parts delay is a machine field, not a queue: no list of waiting jobs, no back-order days, no "hire a contractor or switch the order" alternative.
+  - `desks.infrastructure` is `unknown` (`protocol.ts:934`); `infrastructure.assetWatch` (`observe.ts:2633`), `grounded`, `coldStartRiskPct`, `mudWorkHours` and `freezing` never reach the fleet card, even though `MachineView` has `laidUp` and `outOfService`.
+  - The machine care wizard (`machine-care-wizard.tsx:12`) previews `machinePlan` lines but not a quote, a window check or a duplicate-repair check; `REPAIR_ALREADY_PENDING` only appears after the attempt.
+  - The fleet list has no sort or filter by "service due", "grounded" or "parts waiting"; `shownMachines` follows record order.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

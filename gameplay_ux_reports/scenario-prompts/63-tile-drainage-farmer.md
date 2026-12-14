@@ -133,3 +133,21 @@ Legend: yes = the requirement is fully available in that surface; partial = a na
 - Infrastructure failure draws, repair costs and inspection cadence are engine/Night authority.
 - Capital value and maintenance accounting are engine scoring truth.
 - Accepting a player-designed tile system (spacing, depth, coefficient) is an engine change; the UI may not fake it with ignored args.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): field-card primitive; workspace tabs; ~75 code sentences.
+- **Still open:**
+  - There is no field drainage card. The Water desk lists records and assets, but waterlogging, ponded depth, days unworkable, tile coefficient and next inspection never appear together.
+  - `get_drainage_status` publishes install state, blowout, condition, effective mm/day, outlet control, retention, blowout probability and the enabling tool (`infrastructure.ts:914-990`), but no component calls it or renders it.
+  - The field projection already carries `tileInstalled`, `tileBlowout`, `tileConditionPct`, `effectiveDrainageMmPerDay`, `outletBlocked` and `outletControl` (`observe-views.ts:3006-3025`), and the Water desk's hint groups never surface them.
+  - `install_tile` accepts no design: spacing, depth and coefficient are listed as ignored args and `DEFAULT_TILE_SYSTEM` is always applied (`field-work.ts:1421-1432`; `tile-drainage.ts:70-75`), even though `TILE_DESIGN_BOUNDS` and validation exist (`:84-141`).
+  - There is no water-ops panel that names the three outlet modes and their one-line consequence; the action dialog is the only path.
+  - There is no repair queue and no separation of "queued" from "repaired"; the blowout badge can disappear from the asset list while a work order is still pending.
+  - The infrastructure list does not say which field work a failed ditch, culvert, lane or entrance blocks.
+  - There is no payoff view, so the money spent on tile is never reconciled against workable days or yield.
+  - Expected drainage gain versus settled soil-water change is never labelled; the game shows neither number.
+  - The winter burst alert is the only proactive drainage warning, and it is about pipes, not tile blowouts.
+  - Glossary has no entry for tile, outlet, blowout, coefficient or controlled drainage.
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

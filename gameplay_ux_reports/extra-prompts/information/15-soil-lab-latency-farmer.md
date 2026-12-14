@@ -125,3 +125,20 @@ Legend: yes = fully served; partial = some published data or a generic surface e
 - Turnaround, business-day arithmetic, interpolation, sampling uncertainty and the nitrate credit are engine-owned (`soil-test.ts`); the UI displays them and never estimates a missing value.
 - Whether the credit reaches a fertiliser rate is an engine decision path; the UI shows the credit it is given and its source.
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-04-information-integrity-interaction-validity.md`.
+- **Delivered since the report** (wave run, per the area plan): evidence drawer, release panel + `GET /release`, integrity and run-verify tabs (Boundaries/Records/Money), info workbench, scheduler fairness.
+- **Still open:**
+  - There is no Soil lab card: no field list, no last-test date, no order button with its price, and no note about what sampling conditions change.
+  - The sampling form is the raw schema. `field-work.ts:1032-1041` explains the fee and the turnaround in tool prose, but the player never sees the composite count or acres in the dialog.
+  - No pending state exists even though the engine knows the turnaround draw, the business-day arithmetic and the available date (`soil-test.ts:317-351`). The generic report-day calendar (`info-desk.tsx:698-731`) marks records whose kind matches `/report/` and does not know about soil samples.
+  - The report is only reachable as a tool result. Its analyte table, conditions, confidence and age are not composed into a readable drawer, and the IDW surface for precision-grid samples (`soil-test.ts:580-650`) has no visual.
+  - The nitrate credit is computed and attached to the fertiliser observation (`observe.ts:764-792`) but no fertilise dialog cites it, so a student cannot connect the report to the rate.
+  - Confidence is only the error model constant (`soil-test.ts:93`) plus condition penalties (`:258-315`); none of it is labelled as an estimate on screen.
+  - The age of a report (`soil-test.ts:463-473`) is invisible, so an old reading and a fresh one look identical.
+  - There is no empty state ("No soil samples yet...") and no unavailable state for an unpublished turnaround.
+  - The info desk's `INFO_KIND` (`info-desk.tsx:21-22`) does not include soil or lab records, so even the raw records do not land in the Information desk.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

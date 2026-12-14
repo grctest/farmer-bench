@@ -128,3 +128,20 @@ Legend: **yes** = the mode shows or can do it today; **partial** = reachable but
 - Whether the shock catalog ever includes output-commodity shocks; if it is input-only, the UI must not imply sale prices can spike from the same system.
 - The supplier price-shock draw on the live quote path and the input stock caps (`input-market.ts:759`).
 - Enterprise economics models that turn input costs into margins.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: in-progress.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`.
+- **Delivered since the report:** market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - Supply shocks are not in `TurnContext.desks`: the raw `observation.supplyShocks` is delivered (`observe.ts:251`) but nothing renders it, and `buildDesks` has no shock view (`observation.ts:605`).
+  - The Shop shows no price, stock or shock state (`shop-dialog.tsx:159`), so the player buys blind and cannot see rationing.
+  - The Market desk "Input prices" card is sourced from the commodity close table, not the input market (`market-desk.tsx:119`); it is effectively always empty.
+  - The rich `get_input_market` quote - base, multiplier, macro adjustment, stock, rationing, substitutes, ETA - exists only as Manual/AI tool text.
+  - No enterprise margin model reaches the UI except flowers (`finance-desk.tsx:727`), so neither the before/after margin card nor the attributed line can be built.
+  - `inputMarketObservation` (in-transit exposure, scheduled deliveries, seed-shortage alerts) is only wired into the `get_input_market` extras (`tools/registry/market-input-read.ts:43`).
+  - No shock history, no start/end display, no alert when a shock begins or expires.
+  - No partial-fill messaging in the order dialog; the player learns about a shortfall from the preview details, if at all.
+  - No receipt surface that keeps the multiplier after the shock expires.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

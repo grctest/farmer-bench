@@ -127,3 +127,19 @@ Legend: `yes` = the surface exists and is usable; `partial` = some evidence or o
 - Owner-hours accounting and the three-day lag delivery (`info-advice.ts`).
 - The advice journal's outcome tracking.
 - Reliability-band data for each source.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-10-people-and-contractors.md`):
+  - consult reply card
+- **Still open** (this report's own Gaps):
+  - The extension office has no identity in the client; a student sees only a source id in a list (`info-desk.tsx:653-665`). - still open
+  - The three-day lag is the entire lesson of the feature, and nothing in the UI shows it before or after the request. - still open
+  - No deadline comparison: the engine can answer on day N+3, but no screen knows which decision it was meant to inform. - still open
+  - The brief is a single `value ± errorBand`; evidence and recommendation are not separated because no recommendation body is published to the client. - still open
+  - The 0.25 owner-hours cost is invisible even though it is charged (`info-advice.ts:682-692`). - still open
+  - A second opinion from the extension office is possible in the engine (`consultation.ts:1029`) but unreachable from the dashboard. - _likely addressed - verify_ (wave: "consult reply card")
+  - No compare tray, journal or empty state, and a duplicate request produces an engine code with no plain sentence (`language.ts:3-38`). - still open
+  - No seasonal reminder, though a three-day lag is exactly the kind of constraint a reminder teaches. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

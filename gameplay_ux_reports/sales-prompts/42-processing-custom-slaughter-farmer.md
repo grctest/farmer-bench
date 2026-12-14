@@ -128,3 +128,19 @@ Legend: yes = the surface exists and is named; partial = the capability exists o
 - Processor capacity, queue scheduling and acceptance thresholds are engine rules.
 - Transport distance and truck capacity come from the logistics system.
 - Payment terms negotiated with a processor depend on the contract model.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: in-progress.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`.
+- **Delivered since the report:** market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - No processor place. The Animals desk's Sell tab shows only a cull quote (`animals-desk.tsx:730-744`); the processor queue lives in a read tool, and `send_to_processing` is one of three quick actions per herd at best (`animals-desk.tsx:802-805`).
+  - No slot calendar. `processorDeliverySlots` assigns accepted and queued slots by ready day, welfare and priority (`livestock-processing.ts:806-890`) and `processorCapacityForState` (`:146`) knows the daily head capacity, but none of it is projected.
+  - No preview of the money: the payout is built from carcass grade, welfare multiplier, transport outcome, processor standing and the late-sale haircut (`markets.ts:1690-1830`), and the result carries `payoutCents`, `dueDay`, `welfareMultiplier`, `carcassGrade` and `processorStandingDelta` (`:1950-1990`) - all dropped after the turn.
+  - The receivable is invisible. The scheduled `processing` item (`markets.ts:1843-1860`) is deliberately skipped by `records.ts:18-30`, so a player cannot see that money is owed or on which day it arrives until cash posts.
+  - Acceptance is post-hoc. Withdrawal, weight bounds, welfare floor and capacity are checked inside the handler (`markets.ts:1710-1780`); there is no pre-flight checklist or `nextSlotDay` offered before the refusal.
+  - Processor standing is projected by the engine but discarded by the typed wire view (`observation.ts:413-422`), so the player cannot see that welfare or delivery history changes the terms multiplier.
+  - `process_livestock` and `send_to_processing` are two different economic paths (inventory lot versus receivable) with no copy explaining the difference.
+  - No delivery card persists a refusal, and no ticket reconciles the promised receivable to the settled payout.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

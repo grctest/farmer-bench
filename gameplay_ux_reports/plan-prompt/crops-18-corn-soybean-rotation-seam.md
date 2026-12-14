@@ -121,3 +121,19 @@ Legend: yes = the surface supports the requirement end to end; partial = some pr
 - The continuous-corn penalty curve must reach harvest yield for the UI to be truthful (`refinedRotationQualityFactor`).
 - Legume nitrogen fixation and corn removal settlement must be exposable as itemized values (`crop-completion-harvest.ts:617-645`).
 - Aligning or documenting the two penalty models is engine work before the UI can show one authoritative number.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · open (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-06-crops-pests-and-perennials.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: field risk chips, crop-protection drawer, handling profile, planting preview, perennial hub fixes, weed screen, rotation timeline.
+- **Still open** (this report's own Gaps):
+  - Two penalty models, one shown: the chip's ×0.9x is the planting-time acceptance factor (`field-history.ts:672-680`), while the season's quality is multiplied by `refinedRotationQualityFactor` (`agronomy.ts:1992`) - a student who plans by the chip is reading a different number from the one the engine applies. - still open
+  - The 5/10/15% curve from the prompt does not exist. The real continuous-corn penalty is about 3% per consecutive season with a 0.86 floor, plus pathogen and weed multipliers; none of it is named. - still open
+  - The soybean nitrogen credit is itemized only in the settlement payload; the harvest summary and the field card never say "soybean fixed Y lb N". - still open
+  - The history is a single sentence, not a timeline: no per-year rows, no expanding row that shows what each season carried (yield, N, penalty, legume credit). - still open
+  - A missing or out-of-order year is silently skipped; nothing flags a history gap or explains the conservative assumption. - still open
+  - No pre-plant rotation effect in the confirm dialog, so the penalty is discovered after harvest - the opposite of the prompt's "never after harvest". - still open
+  - Shared pathogen pressure (sunflower/dry bean/sunflower flowers are in `ROTATION_PATHOGEN_HOST_GROUPS`, `crop-quality.ts:1612-1640`) is also invisible, which is the same gap in a different rotation. - still open
+  - No two-cycle comparator and no season-recap rotation line: `season-recap.ts` reports money, score and decisions only. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

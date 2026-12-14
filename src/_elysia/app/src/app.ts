@@ -7,6 +7,7 @@ import { SECURITY_HEADERS, securityPlugin } from './plugins/security.ts';
 import { staticRoutes } from './plugins/static.ts';
 import { createConfigRoutes } from './routes/config.ts';
 import { createJobRoutes } from './routes/jobs.ts';
+import { createLensRoutes } from './routes/lenses.ts';
 import { createRunRoutes } from './routes/runs.ts';
 import { createSeasonRoutes } from './routes/seasons.ts';
 import { createSessionRoutes } from './routes/sessions.ts';
@@ -40,6 +41,7 @@ export async function createServerApp(
       }),
     )
     .use(createConfigRoutes(context))
+    .use(createLensRoutes(context))
     .use(createRunRoutes(context))
     .use(createSeasonRoutes(context))
     .use(createJobRoutes(context))

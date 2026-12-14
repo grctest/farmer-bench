@@ -127,3 +127,21 @@ Legend: yes = the mode has a dedicated, legible surface; partial = reachable but
 - Biogas rate, digestate nutrient composition and handling cost, power tariff, lien rules, settlement timing and NAV valuation are engine-owned; the UI presents them faithfully.
 - Herd head count and manure volumes come from the livestock system; field nutrient levels come from the soil system.
 - The lender's pledge and release authority belongs to the credit/lender system; the UI consumes its state.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-11-finance-programs-land-and-competitors.md`):
+  - lien release card
+  - lender/tax cards
+- **Still open** (this report's own Gaps):
+  - `ManureDesk` (`manure-desk.tsx:187-469`) has no digester section at all: no build gate, no herd gauge, no condition, no settlement countdown. - still open
+  - `build_digester` sits in the market verb list beside `Sell land`, so the player meets it as a commodity action, not as the start of a chain (`action-catalog.ts:843-864`). - still open
+  - `settle_biogas_revenue`, `apply_digestate` and `release_lien` are missing from the catalog, so Guided Farm cannot reach them at all. - still open
+  - `get_enterprise_status` already computes the herd shortfall, digestate lots, flat-revenue flag and settlement day (`diversification.ts:505-554`); none of it is projected into `TurnContext` or a desk view. - still open
+  - `sales.energyExport` is `unknown` on the wire (`protocol.ts:814`) and is dumped through `EngineSlice` (`market-depth.tsx:614-638`), which truncates at 12 labelled facts and teaches nothing about meter, tariff or lien. - still open
+  - `PowerPanel` covers outages and fuel (`power-panel.tsx:112-284`) but not export, tariff or collateral, and it lives on the equipment desk (`equipment-desk.tsx:1438`), far from the digester. - still open
+  - A blocked export returns `SALE_REQUIRES_LIEN_RELEASE` in the inbox with no lien badge beforehand and no one-click release; the only lien display is the borrowing-base badge (`finance-desk.tsx:649-670`). - still open
+  - Digestate appears in the storage lot list as an ordinary product row; nothing says it cannot be sold as grain or that its value is already in NAV. - still open
+  - No component shows the same dollar counted once across cash, inventory and NAV, so the "no double counting" promise is invisible. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

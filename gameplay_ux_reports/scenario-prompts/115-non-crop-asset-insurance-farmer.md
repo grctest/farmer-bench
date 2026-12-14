@@ -131,3 +131,19 @@ Legend: yes = surfaced and usable; partial = exists but incomplete, buried or re
 - Peril damage to assets and the Night settlement of an indemnity are engine events.
 - The policy catalog and asset values are catalog truth.
 - Inspection gating is engine-owned; if no inspection action is exposed, the policy card must show a pending state rather than imply coverage.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-15-scenario-personas-business.md`): desk KPI chrome; inbox receipt with state hash/NAV/entity refs.
+- **Still open:**
+  - Non-crop policies are stored as encoded strings in `programsState.applications` (`non-crop-insurance.ts:354-360`); `collectEntityRecords` walks objects, so an encoded policy never becomes an entity record and never reaches `policyRows` or `policyChoices` (`records.ts:178-232`, `finance-plan.ts:480-509`, `insurance-plan.ts:67-83`).
+  - The Guided claim wizard therefore lists only policy-like records that happen to exist; a player who just bought non-crop coverage cannot select it.
+  - The engine publishes the whole claim computation - premium, payout, notice met, recorded loss day, active/lapsed, loss, carried, required, deductible, coinsurance share, already settled - and the wizard shows none of it (`insurance.ts:1113-1260`).
+  - Coinsurance is a first-class rule (80% requirement, `non-crop-insurance.ts:60-90`) and is never shown as a number or a sentence before the claim.
+  - The notice deadline is computed from the recorded loss day, not a caller date, but the UI has no loss card and no deadline line; the player learns the rule only from a denial.
+  - `enroll_non_crop_policy` takes a real asset id, a sum insured, a deductible and a renewal day; there is no asset picker, no comparison of catalog options, and no worked example ("if a $40,000 shed is lost...").
+  - No asset insurance screen exists in `office-dialog.tsx:191-215`; the Policies table is buried at the bottom of the Money desk.
+  - No lapse banner, no due-day countdown, no inspection chip, no history tab, and no year comparison.
+  - The empty state, loss card and claim receipt have no component to live in. - likely addressed - verify
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

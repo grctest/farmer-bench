@@ -142,3 +142,20 @@ Legend: yes = reachable and complete for the requirement; partial = reachable bu
 - MMP cadence, setback and winter-ban enforcement are engine rules; the UI surfaces the status and the reason.
 - A player-initiated milk dump does not exist by design (`lifecycle-verbs.ts:47-51`); the UX must explain the automatic gate rather than promise a dump button.
 - If the engine cannot produce a dairy-only or beef-only margin, the season recap shows an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): unified sale-gate banner across livestock/milk/flower/grain; herd-work slice; workspace tabs; ~75 code sentences.
+- **Still open:**
+  - `farm-board.tsx:237-288` renders cattle as one generic chip; the stage mix (lactating, dry, pregnant, calf, feeder), tank temperature and manure standing are not on the card even though `view-model.ts:42-60` carries calving due, product units and withdrawal.
+  - `dairy-desk.tsx` and `animals-desk.tsx` are separate rooms: the prompt's one Herd screen with a Dairy tab does not exist, and nothing links a milk-room row to its Herd page.
+  - `dairy-plan.ts:74-88` `DairyHerdRow` omits SCC, fat and protein even though `DAIRY_KEY` already recognizes `scc` (`dairy-plan.ts:102-103`), `milk_test` is a curated action (`action-catalog.ts:646`) and `glossary.ts:208` defines SCC.
+  - No dry-off curve or confirmation surface; `dry_off` is buried in the `husbandry_task` enum (`registry-livestock-husbandry.ts:1580`) and the guidance says dry-off before 200 days is uneconomical (`:169`).
+  - Calving assistance, colostrum and pregnancy checks are uncurated verbs inside `manage_livestock`; the newborns and cold-wet risk the engine already projects (`observe-views.ts:3595-3627`) are not rendered anywhere.
+  - No pregnancy-check, sync-protocol or embryo-transfer card; `herd-plan.ts:241-273` only reads what the breed action wrote.
+  - The tank card shows temperature but not milk kilograms, components or the SCC deduction, so the milk ticket cannot teach why the price moved.
+  - No movement-certificate or standstill panel; `standstill_status` and `movement` exist only as tool verbs (`livestock.ts:97`).
+  - `livestock.ts:97` is a 400-word tool description that leaks into the UI wherever `action.description` is shown - a jargon wall at exactly the wrong moment.
+  - No calving-pen card, manure gauge on the cattle surface, or "dairy, then manure" chore sequence. - likely addressed - verify
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

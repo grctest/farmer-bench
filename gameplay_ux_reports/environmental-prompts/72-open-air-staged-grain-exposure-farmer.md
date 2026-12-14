@@ -128,3 +128,20 @@ Legend: yes = dedicated player-facing surface; partial = reachable through a gen
 - Staged-lot cover state and a covering tool do not exist yet; the UX can show them only after the engine persists them.
 - Night settlement and lot regrading are engine authority.
 - Where the multipliers are not applied at runtime, the UI must show an honest estimate that says which factors the engine actually priced.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
+- **Delivered since the report:** regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - Staged lots have no row anywhere. The storage desk filters them out (`observe-views-slices.ts:159-160`) and the inventory view sums them by product, so a lot sitting on the yard has no identity, no hours and no moisture in the UI.
+  - No cover or vermin state is persisted, so the board cannot show an honest cover icon; the Night applies both multipliers regardless (`market-system.ts:666-677`). The prompt's honest fallback - say cover is not tracked and offer hauling - does not exist.
+  - The projected exposure loss is never shown before the Night settles; the player sees only the aftermath in a generic notice.
+  - The wet-bin clock is visible only after a lot is already in a bin, and the intake preview does not state that the clock will start on arrival or at what rate.
+  - The Night's staged-lot loss does not produce a per-lot alert with bushels by reason and the grade change; the only notice is the aggregate wet-holding line.
+  - There is no rain-while-staged warning tying the forecast to a lot on the yard.
+  - The haul/dry/stage comparison is absent: the haul wizard is a delivery-and-settlement flow, not a staging triage.
+  - Grade regrading after the Night is not announced on the lot, so a downgraded staged lot is discovered at sale.
+  - No empty state explains what staging is or where grain appears.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

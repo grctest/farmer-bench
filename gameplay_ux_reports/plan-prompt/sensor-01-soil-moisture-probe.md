@@ -118,3 +118,19 @@ Legend: **yes** = the surface exposes the requirement with real state; **partial
 - Hidden soil moisture, the noise draw, accuracy multipliers, feasibility rules, water rights, pivot condition and settlement are engine-owned; the UI may only display the published band and advice.
 - The sensor catalog rows (price, accuracy, focuses, lifetime) are content; the UI reads them.
 - Whether a sensor can be resold or reassigned is a core capability; the UI exposes it only if it exists.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-07-inputs-water-and-sensors.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: amendment profile drawer/picker, diesel depot, variety chooser, irrigation receipts, nutrient advice, water service in the wizard.
+- **Still open** (this report's own Gaps):
+  - No probe card anywhere: the Shop never lists sensors, and `buy_sensor` arrives as one of dozens of "specialist" chores with a bare schema form (`action-catalog.ts:1250-1264`), so price, accuracy multiplier, install hours and lifetime are not in the player's language. - still open
+  - The field is never the home of a sensor: the Info desk's "My sensors" table (`info-desk.tsx:471-537`) is the only list, and there is no Sensors strip on field detail. - still open
+  - Moisture is never shown as number plus band plus word on a field: `readBands` is gated to the Info desk's selected record (`info-desk.tsx:265-269`), while the field card prints raw scalar hints. - still open
+  - The engine already computes an advised millimetre target with the observed moisture, noise multiplier and confidence (`sensor-irrigation.ts:197-226`, exposed through `schedule_irrigation` in `crop-animal-expansion.ts:298-345`), but the wizard never reads it; the slider is the only depth control. - still open
+  - Feasibility is only a rejection: no chip pre-check names water right, pipe condition or saturation before the player commits (`field-work-irrigation-gates.ts:70-83`). - still open
+  - The residual line in the Info desk is effectively dead: no record publishes `residualCents`, so the honest NAV sentence never renders (`info-desk.tsx:246-264`). - still open
+  - The probe's confidence gauge on the Water desk uses a percentage with no band, no unit and no "what changed" sentence (`water-desk.tsx:1109-1125`). - still open
+  - There is no empty state teaching "a probe narrows the moisture band", and no way to see an expired probe fall back to the default band. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

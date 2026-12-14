@@ -1,9 +1,16 @@
 import { describe, expect, test } from 'bun:test';
 import type {
   FarmBenchSettings,
+  FarmOutcome,
   FarmScoreBreakdown,
+  RunResultRecord,
 } from '../src/benchmark.ts';
-import { configView, navBreakdownView, scoreView } from '../src/redact.ts';
+import {
+  configView,
+  navBreakdownView,
+  runListItem,
+  scoreView,
+} from '../src/redact.ts';
 
 const settings: FarmBenchSettings = {
   dataDir: '/data',
@@ -55,5 +62,49 @@ describe('nav redaction', () => {
     expect(view.terminal.total).toBe(1_500);
     expect(view.profitCents).toBe(500);
     expect(view.outcome).toBe('completed');
+  });
+});
+
+describe('run list items', () => {
+  const identity = { provider: 'human', modelKey: 'local', runId: 'run-1' };
+  const record = (outcome: FarmOutcome) =>
+    ({
+      seasonId: 'human-play',
+      score: {
+        outcome,
+        terminal: { total: 1_000 },
+        profitable: outcome === 'completed',
+      },
+    }) as unknown as RunResultRecord;
+
+  test('a failed result card is not labelled completed', () => {
+    const item = runListItem({
+      identity,
+      record: record('agent_failure'),
+      hasManifest: true,
+      hasArchive: true,
+    });
+    expect(item.status).toBe('failed');
+  });
+
+  test('a finished season is completed', () => {
+    for (const outcome of ['completed', 'bankrupt'] as const) {
+      const item = runListItem({
+        identity,
+        record: record(outcome),
+        hasManifest: true,
+        hasArchive: true,
+      });
+      expect(item.status).toBe('completed');
+    }
+  });
+
+  test('without a result card the caller keeps the stored status', () => {
+    const item = runListItem({
+      identity,
+      hasManifest: false,
+      hasArchive: false,
+    });
+    expect(item.status).toBeUndefined();
   });
 });

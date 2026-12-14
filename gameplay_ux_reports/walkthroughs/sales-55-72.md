@@ -253,3 +253,18 @@ Status: in-progress
 | 7 | Withdrawn or rebooked sale fails closed and is explained | partial | Contract cancellation economics exist (src/farmbench/engine/marketing-contracts.ts:1573-1650) but no deferred-specific withdraw/rebook refusal is surfaced in the UI. |
 | 8 | Receivables ledger and collection calendar agree | unmet | No receivables ledger or collection calendar exists in src/_astro/src; records list ids only (src/_astro/src/components/game/records-dialog.tsx). |
 Notes: Booking, storage fee, haircut and Night collection are engine-complete and tested; the decision-support UI (comparison, fee breakdown, ledger, calendar) is wholly absent.
+
+## Progress (2026-12-13)
+
+- **Ledger:** no `LEDGER.json` entry for this path (walkthroughs are not in the ledger).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`): market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell.
+- **Still open:**
+  - all 18 sub-reports remain open (18 in-progress); the walkthrough's own tables count 20 met, 114 partial and 8 unmet criteria.
+  - Engine build/settle/digestate path is tested; the dashboard has no biogas surface, ticket or project tracking.
+  - Engine lifecycle is covered by tests; every player-facing ledger, evidence and expiry surface is missing.
+  - Offer-bound settlement and caps are engine-supported; the guided services loop and cancellation preview do not exist.
+  - Forage engine (cure, test, baled provenance) is well tested (tests/unit/engine/forage.test.ts), but the hay-lot and byproduct experience is absent.
+  - Compost and waste tools exist; there is no cull-routing surface or trust-building block card.
+  - The processing wizard gives a real guided shell; recipe, labour, shelf-life countdown and finished-lot inspection are missing.
+  - ...and 12 more per-report Notes lines in the walkthrough above.
+- **Verification:** spot-checked in source: `contract-book.tsx:696` exports ContractBook and `market-desk.tsx:1019` renders it.

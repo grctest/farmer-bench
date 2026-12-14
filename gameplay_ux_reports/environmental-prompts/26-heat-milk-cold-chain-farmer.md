@@ -129,3 +129,20 @@ Primary flow: morning milking -> warm afternoon -> dairy card trend turns up -> 
 - The nightly herd pass owns tank temperature and milk movement; the UI previews and reports.
 - Weather generation decides the hot days; the UI attributes them.
 - A player-initiated dump verb is engine work; the UI cannot offer a dump dialog until one exists.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
+- **Delivered since the report:** regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - No trend line and no history: the Milk room shows one gauge reading (`dairy-desk.tsx:143-162`), so the player cannot see the tank climbing hour by hour or distinguish a fast rise from a plateau.
+  - Hours in the danger zone are never computed for the player even though the engine knows the tank temperature each tick; `dairy-plan.ts:74-88` does not carry it.
+  - `coolerCapacityCPerTick` is published by the observation (`observe-views.ts:3646`) but is absent from `DairyHerdRow` and the desk, so cooling capacity is invisible.
+  - Ambient heat is not on the dairy card; the only weather reading is the compact strip in `farm-summary.tsx:83-87` ("Weather high/low · rain"), far from the tank.
+  - The dump alert says a dump happened or is coming, but there is no receipt: no volume, no value, no cause row, and no link to tank history.
+  - There is no player-initiated dump at all (`lifecycle-verbs.ts:96-106`); the prompt's dump dialog can only be a preview of an engine-forced dump until a verb exists.
+  - The milk sale has no ticket. `sell_product` opens a generic form and `sale-estimate.ts` only understands grain lots, so a quality discount can only be discovered after settlement.
+  - No dairy section in the season recap, so the summer's milk lost, discounts and cooling spend are never totalled.
+  - The tank alert fires above 3 °C (`observe-alerts.ts:1694`), which is below the engine's safe maximum of 4 °C (`dairy-operations.ts:185-190`); the player sees a warning while the tank is still saleable and has no explanation of the difference.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

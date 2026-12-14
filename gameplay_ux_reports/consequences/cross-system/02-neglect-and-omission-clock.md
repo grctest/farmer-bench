@@ -132,3 +132,20 @@ Legend: yes = a dedicated surface exists today; partial = reachable through a ge
 - Crew and machine capacity are scheduler truth; the board displays the slots and the blockers.
 - Window coverage and void factors are engine calculations; the UI shows them as labelled estimates until harvest settles.
 - The owner fatigue model is engine calibration; the chip displays it without inventing a recovery rate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-01-consequence-chains.md`.
+- **Delivered since the report** (wave run, per the area plan): work-window strip with wrap-around, alert ranking/dedupe/critical floor, HUD deadline pin, herd care-due card.
+- **Still open:**
+  - The Today board is a suggestion list, not a due board: `buildSuggestions` emits at most eight heuristic items sorted by priority (`suggestions.ts:19-25,97-101,332-340`), so clocks compete with market events and the final "Finish the phase" entry, and nothing shows last-done or overdue days.
+  - Alert and deadline records are typed `unknown[]` (`protocol.ts:1197-1198`) and the Journal Alerts tab prints only `summaryOf(alert)` (`journal-panel.tsx:346-362`). Severity, `expectedWindow`, `daysUntil`, `amountCents` and `enablingTool` are dropped; the Deadlines tab shows kind, days and amount but no entity or action (`364-390`).
+  - Care clocks are scattered by desk: herd reserves and withdrawal clocks (`animals-desk.tsx:315-370,711-720`), tank temperature (`dairy-desk.tsx:143-162`), machine service (`equipment-desk.tsx:933-970`), water systems (`water-desk.tsx:800`), manure duties (`manure-desk.tsx:209,268`). No one surface answers "what is due today across the farm?" - likely addressed - verify (herd care-due card)
+  - Compounding debt has no representation. The penalty terms exist inside engine factors (`perennial-blocks.ts:1487-1509`; herd condition models) but the UI shows a single current value with no trend, no bound and no "this is the cost of waiting one more day".
+  - The no-catch-up rule is never stated at the moment of action. The action dialog previews the immediate effect but not what a missed session already cost; the dairy card does not show missed milking sessions at all, so a warm tank reads as a cooler problem only.
+  - Owner wellbeing has no chip. `workedHoursToday` is charged by perennial tools (`tools/registry/perennial-blocks.ts:31-87`) and the gate can refuse with `OWNER_HOURS_EXCEEDED`, but the player never sees hours used, the cap, or fatigue.
+  - Fine lines are not itemized: a manure overflow fine appears as a record field (`manure-plan.ts:41-65`) and a deadline amount as a number in the Journal; there is no per-fine ledger with due event, day and cap.
+  - The nearest irreversible deadline is not pinned. It lives in a tab and in a capped list (`journal-panel.tsx:50-60`; `observe-views.ts:4448-4490`), not on the farm HUD.
+  - Repeated chores are protected only by engine codes; the UI has no "already claimed today" phrasing, and the outcome banner falls back to the code words (`language.ts:35-43`).
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

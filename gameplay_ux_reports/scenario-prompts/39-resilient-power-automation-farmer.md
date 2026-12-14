@@ -140,3 +140,20 @@ Legend: yes = the requirement is fully available in that surface; partial = a na
 - Scheduler carry-over, resume conditions and stale cancellation are engine authority; the UI explains the decisions.
 - Infrastructure failure and repair are engine rules; the UI shows the blocked seam.
 - Capital residuals, haircuts, liabilities and NAV are engine and scoring authority; the UI displays both bases.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-15-scenario-personas-business.md`): typed infrastructure/farm-plan/negotiation/custom-hire/land-enterprise slices; desk KPI chrome; inbox receipt with state hash/NAV/entity refs.
+- **Still open:**
+  - `DeskViews.infrastructure` is `unknown` (`protocol.ts:935`), and `WaterDesk` reads only `winterisation` and drainage assets (`water-desk.tsx:350-373`), so `gridUp`, `cause`, `outageDaysRemaining`, `generatorFuelL`, `installedAutomationLoadKw`, `generatorReserveHours` and `pausedAutomation` never reach a screen. - likely addressed - verify
+  - `PowerPanel` parses machine and record scalar fields with regexes (`power-plan.ts:6-20`, `:213-231`) and derives a fuel percentage (`:238-261`); it cannot know whether the grid is up or how many hours of load remain.
+  - Two competing summaries exist: `power-plan.ts powerSummary` and `automation-plan.ts powerSummary` (`:239-269`) read different inputs and can show different numbers, neither from engine authority.
+  - A transfer switch is a boolean badge. The engine tracks `generator_auto_transfer` condition and `powerAvailable` (`operations.ts:902-906`; `power-system.ts:218-230`), but the panel cannot say "manual transfer only" versus "automatic".
+  - No critical-load mapping: the engine totals installed automation load but the projection does not say which barn, parlour or pump each load protects.
+  - Carry-over is a finance year-boundary panel, not a work-order drawer: no age, cause, conditions, auto-cancel window, resume/cancel or priced sunk cost.
+  - `resumePlan` exists only inside one machine's dossier (`machine-dossier.ts:542-559`), so a paused order whose machine is unassigned or sold is invisible.
+  - No simulator: the student cannot ask what stops before an outage.
+  - `buildSuggestions` (`suggestions.ts:97-340`) has no power rule; low reserve and paused automation arrive only as generic alert text.
+  - Automation and sensor residuals, haircuts and liabilities are not labelled as separate NAV buckets.
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

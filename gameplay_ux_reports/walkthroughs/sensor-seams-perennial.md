@@ -462,3 +462,18 @@ Status: in-progress
 | 11 | Unimplemented steps are honestly disabled, not faked | met | Unknown line kinds are refused (`isProcessingLineId`, `isPostharvestLineId` -> UNKNOWN_PRODUCT) with no silent fallback |
 | 12 | Cull cannot reach the premium florist outlet | met | `flower-enterprise.ts#settleFloristDemand` refuses cull-only inventory with QUALITY_REFUSED and points at sell_direct; `tests/unit/engine/enh-price-authority.test.ts` shows the florist_c discount |
 Notes: Grade derivation, read-only pricing, cooling and cull refusal are real; the explanation, itemisation and line-value display are missing.
+
+## Progress (2026-12-13)
+
+- **Ledger:** no `LEDGER.json` entry for this path (walkthroughs are not in the ledger).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-07-inputs-water-and-sensors.md`, `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-06-crops-pests-and-perennials.md`, `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-09-automation-infrastructure-energy.md`, `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-11-finance-programs-land-and-competitors.md`, `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-12-processing-manure-and-logistics.md`, `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-03-observability-operations-spatial.md`): amendment profile drawer/picker; diesel depot; variety chooser; irrigation receipts; nutrient advice; water service in the wizard; handling profile; perennial hub fixes; weed screen; power & backup card; nightly log; infrastructure watch; energy site card; rule-bound state; capacity ownership split; lien release card; position book; lender/tax cards; stable record kinds; typed manure/value-added/postharvest slices; Manure hub; batch wizard; florist bench; notices/domains/capacity/cash-flow/spatial projections; Work Orders desk with coverage receipt; Grid telemetry drawer; Night desk.
+- **Still open:**
+  - all 32 sub-reports remain open (32 in-progress); the walkthrough's own tables count 123 met, 140 partial and 2 unmet criteria.
+  - Scope and the improved-decision story are engine-side only; the desk does not explain what the gauge covers.
+  - Fidelity plumbing exists in the engine, but the sale preview and the terminal-backed labelling are missing.
+  - Source-scoped fidelity, expiry and duplicate protection are solid; feed comparison and a renewal action are missing from the desk.
+  - The digester chain is well covered in the engine, but the pledging seam for power proceeds is absent and the desk story is thin.
+  - The single grade gate is enforced in the engine, but the shared badge, mixing preview and reconciliation are missing.
+  - Evidence and dedupe are engine-real; the claim-readiness, appeal and settlement receipts are not surfaced.
+  - ...and 26 more per-report Notes lines in the walkthrough above.
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

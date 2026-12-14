@@ -124,3 +124,19 @@ Legend: yes = the mode has a dedicated, legible surface; partial = reachable but
 - APH, coverage, premium, price basis, indemnity math, settlement day, dedupe keys and appeal outcomes are engine-owned; the UI displays them and never computes an authoritative payout.
 - Weather and crop-loss events come from the environmental and crop systems; acreage reports from the FSA filing system.
 - Non-crop insurance lines are separate entities; this prompt covers the crop policy chain only.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-11-finance-programs-land-and-competitors.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: certification/program matching, capacity ownership split, lien release card, typed readouts, position book, lender/tax cards.
+- **Still open** (this report's own Gaps):
+  - The only claim surface is `InsuranceClaimWizard` (`insurance-claim-wizard.tsx:17-199`), opened from the finance desk (`finance-desk.tsx:515`); it collects policy, cause, acres and a note, then hands off to a raw form. - still open
+  - No component anywhere shows the 72-hour notice window, the adjuster hold or the day-365 settlement; the player learns the rules from a rejection. - still open
+  - The policy card does not foreground APH or coverage level; `insurancePlan` only prints whatever coverage-like fields it can pattern-match (`insurance-plan.ts:171-178`). - still open
+  - The claim's document requirements are invisible. The engine tracks filed documents and readiness; the UI has no list, no status per document and no rejection reason. - still open
+  - Prevented planting is a catalog button with no acreage-report requirement, no shared-event warning and no combined recovery figure; the dedupe refusal only appears as an error. - still open
+  - There is no appeal entry point in Guided Farm, and no display of days left in the window or possible outcomes. - still open
+  - Cancel and renew have no controls of their own; the player must find the enroll form and know its `action` argument. - still open
+  - The indemnity settlement has no calendar marker or receipt, so the day-365 payoff is invisible even when it lands. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

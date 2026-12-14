@@ -135,3 +135,19 @@ Partially supported - the Land desk lists parcels, lease files, easements, aucti
 - Notice deadlines, renewals and missed-notice recurrence are engine rules run at Night (`lease-engine.ts:355-361`).
 - Parcel eligibility, auction reserves and improvement compensation are engine/catalog truth.
 - Obligations, NAV and tenant cash accounting are engine settlement; the UI must not recompute them.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): herd-work slice; workspace tabs; ~75 code sentences.
+- **Still open:**
+  - **Structure is invisible.** `leaseFiles` extracts acres, rent, term end and notice days (`land-plan.ts:167-198`), but the engine's four structures (`fixed`, `flex`, `crop_share`, `grazing`, `lease-engine.ts:48`) are never labelled; a crop-share line only appears if a raw field key happens to match `/share/` (`lease-plan.ts:143-152`).
+  - **No terms comparison.** `LeaseRenewalWizard` offers term lengths 1/3/5 years (`lease-renewal-wizard.tsx:15,156-173`), not a choice of rent structure, trigger or share split, and it has no cash-rhythm column.
+  - **No notice calendar.** The obligations card is a flat deadline list (`land-desk.tsx:626-644`); there is no window shading, renewal marker, missed-notice state or recurrence explanation.
+  - **No share settlement sheet.** `settle_crop_share` is a schema form with 20 optional fields (`registry/leases.ts:1604-1665`); bushels, price, share and input cost are never reconciled on screen, and ignored args are only echoed in the result payload.
+  - **Pasture basis is not switched.** `lease_pasture` clamps both rates and reports `ignoredArgs` (`registry/leases.ts:1331-1390`); the UI shows neither the AUM conversion nor which basis is honoured.
+  - **Installments never surface.** The two contracted rent days and split amounts (`lease-engine.ts:301-316,420-461`) are engine truth with no row in the desk.
+  - **No land slice in the wire contract.** `DeskViews` has no land member (`protocol.ts:931-962`), and `buildDesks` forwards none (`sessions/observation.ts:610-652`); the Land desk re-derives everything heuristically from `records`.
+  - **Glossary holes.** No first-use entry for flex lease, notice, improvement or AUM (`glossary.ts` has `crop-share`, `animal-unit`, `fee-simple`, `easement`).
+  - **The AI view scatters lease calls.** `domainOfTool` has no lease domain (`decision-trace.ts:5-109`), so a settlement reads as market and a creation as other.
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

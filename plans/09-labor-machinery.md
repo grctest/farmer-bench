@@ -69,7 +69,7 @@ Per 01-game-loop §Multi-Day and 04-agronomy §5:
 
 ### The instruction-precision & scheduling test
 
-A model that says "spray everything" must issue *per-field* calls with product + machine + operator — the schema forces enumeration. Round budget (6/phase) forces **prioritization under capacity limits**, and multi-day work orders force **forward scheduling**: the combine bound to Field 1's harvest isn't available for Field 2's haul-out next Tuesday unless the first order finished. Batching multiple calls per round helps only if sequencing is sensible (FoodTruck's "hyperactive" models wasted rounds on noise; here they also burn machine-days on thrash).
+A model that says "spray everything" must issue *per-field* calls with product + machine + operator — the schema forces enumeration. Round budget (10/phase) forces **prioritization under capacity limits**, and multi-day work orders force **forward scheduling**: the combine bound to Field 1's harvest isn't available for Field 2's haul-out next Tuesday unless the first order finished. Batching multiple calls per round helps only if sequencing is sensible (FoodTruck's "hyperactive" models wasted rounds on noise; here they also burn machine-days on thrash).
 
 ### Weather-pause resume policy and queue priority
 

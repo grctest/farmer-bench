@@ -130,3 +130,18 @@ Progressive disclosure: heat band and one certification gate first; incident rec
 - Whether the work-safety gate refuses assignments and whether an incident books a real loss are engine behavior (`safety.ts`); the UI reports the verdict and the settled loss.
 - Live daily temperature comes from the weather engine; the UI shows the day's value and band.
 - Certification rules, PPE requirements and authority limits are engine and compliance systems (`certifications.ts`, `labour-compliance.ts`); the UI shows what they enforce.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
+- **Delivered since the report:** regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - No safety desk exists. The workers view carries certifications, fatigue, injury, illness, shift hours and performance (`observe-views.ts:4040-4130`), but no heat factor, strain rate or PPE coverage, so nothing can render the card.
+  - PPE status (`ppeStatus`, `labour-compliance.ts:231-250`) and the heat/strain readout (`workerStrainExposure`, `safety-system.ts:42-67`) are only reachable through the `get_worker_exposure` tool (`labor.ts:2096-2140`), which has no curated action and no readout panel.
+  - The day plan has no heat band; the only temperature is the top-bar high (`farm-summary.tsx:83-88`), and the 32 °C threshold (`safety-system.ts:70`) is never named to the player.
+  - Work-assignment refusals come back as tool error codes; there is no dialog naming `sprayer certification: Maria has none` and offering the training verb.
+  - Incidents are a count, a notice and a ledger line (`safety.ts:184-230`); the notice is dropped from the record stream (`records.ts:20-35`) and no screen lists an incident's cause, cash, hours or owner-workload hit.
+  - The `get_worker_exposure` capacity block (owner hours, crew reserve, work window) is invisible, so the player cannot see why a shift is tight.
+  - No week summary, no season safety row, and no recap of avoided incidents after a good decision.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

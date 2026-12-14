@@ -131,3 +131,21 @@ Legend: yes = the surface supports it today; partial = an adjacent element exist
 - The rankable allowlist, the minimum ranked sample and the leaderboard builder are scoring and engine authority.
 - Replacing a harness-failed attempt is season-manager authority; the UI displays the swap.
 - The UI classifies nothing itself; it displays the engine's classification, reasons and counts.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-04-information-integrity-interaction-validity.md`.
+- **Delivered since the report** (wave run, per the area plan): evidence drawer, release panel + `GET /release`, integrity and run-verify tabs (Boundaries/Records/Money), info workbench, scheduler fairness.
+- **Still open:**
+  - The leaderboard API is fully built - season routes return `LeaderboardView` with `runCount` and `smallSample` (`src/_elysia/app/src/routes/seasons.ts:182-191`, `protocol.ts:312-336`) - but no Astro page consumes it; the only 'leaderboard' reference in the frontend is an unused tab constant (`route-query.ts:10`).
+  - `smallSample` is a bare boolean (`protocol.ts:321`, `redact.ts:235`); the view carries no minimum and no shortfall, so "3 of 5" cannot be rendered without a protocol change.
+  - The Runs page and run detail never show whether a run is ranked or excluded: `RunListItem` (`protocol.ts:129-144`) has no rankability field, even though the validity summary derives one.
+  - The validity summary maps an excluded run to the state `self-attested` (`validity-summary.ts:68-76`) - exclusion is not self-attestation, and that label teaches the wrong thing.
+  - No exclusion list is exposed next to the board, so the prompt's "excluded but still on the board" check has no surface.
+  - There is no harness-failure replacement view: `requiresSameSeedReplacement` (`rankability.ts:93-97`) is referenced only by the season machinery, and `buildLeaderboard`'s duplicate-run guard (`results.ts:1121-1125`) is invisible.
+  - The publication refusal exists only as a throw: `buildLeaderboard` with `publication: true` throws below five ranked attempts (`results.ts:1136-1144`) and the CLI prints a warning (`src/farmbench/cli/commands/leaderboard.ts:38-43`); the dashboard neither blocks nor warns.
+  - The V10 gate evidence string already contains the count, minimum and `smallRankedSample` (`src/farmbench/validity/gates.ts:571-581`), but it is only visible in a CLI decision file.
+  - Practice runs are labelled in the Play screen (`src/_astro/src/islands/PlayScreen.tsx:403`, `PlayScreen.tsx:467`), which is the only rank hint a player sees in Guided Farm.
+  - No probe, reset or finding affordance exists, so injecting a harness failure or a small sample cannot be played.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

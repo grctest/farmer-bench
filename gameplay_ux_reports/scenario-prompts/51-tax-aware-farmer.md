@@ -136,3 +136,18 @@ Legend: yes = surfaced and usable; partial = exists but incomplete, buried or re
 - Basis recording, capital gain on land, machine and structure disposals and prepaid input accounting are engine state.
 - Ledger close, trial balance, P&L, balance sheet and cash flow are engine reports the UI displays.
 - Any value the engine does not publish (for example next year's exact tax bill) keeps an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-15-scenario-personas-business.md`): typed infrastructure/farm-plan/negotiation/custom-hire/land-enterprise slices; desk KPI chrome; inbox receipt with state hash/NAV/entity refs.
+- **Still open:**
+  - The tax summary is orphaned: `buildDesks` (`observation.ts:610-652`) copies a fixed key list and drops the top-level `tax` object, so even the raw readout is only visible in the evidence JSON dump (`RunDetail.tsx:439`).
+  - No election surface: `set_tax_election` exists, but no screen shows the current election, the asset class the engine recorded, or which caller assertions were rejected (`finance-tax.ts:130-140`).
+  - No basis ledger: the per-asset basis on the funds seam (`tax.ts:44-75`) has no view, so a purchase cannot be reconciled to its depreciation.
+  - No filing checklist: the day-300 window, once-per-year guard, prepayment application, refund and unsupported-deduction assessment are all in the tool (`finance-tax.ts:168-375`) and none are explained before the button.
+  - The underpayment penalty is posted silently at Night (`tax.ts:808-828`) and only a `notice` records it; the Guided UI shows no notices.
+  - Property-tax installments appear as anonymous deadline rows, not as a parcel card with assessed value, dates and posted amounts.
+  - No close sheet: the trial balance and the three statements returned by `close_period`/`get_balance_sheet`/`get_cash_flow_statement` are never laid out with a pass/fail strip.
+  - No tax terms in the glossary: `glossary.ts` has `basis` only as a market basis, not a tax basis, and no depreciation, MACRS, §179, prepayment or penalty entry.
+- **Verification:** spot-checked in source: `TaxCard` (`finance-desk.tsx:351`) renders the tax desk view with file/pay/election verbs.

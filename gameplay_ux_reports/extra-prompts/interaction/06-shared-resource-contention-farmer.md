@@ -134,3 +134,21 @@ Partially supported - the Office contractor desk quotes per-service weekly pools
 - Whether pools stay per service or become one cross-service pool is an engine model decision; the UI can only describe what is published.
 - Contractor work orders entering the scheduler are engine state; the UI only tags them as external.
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-04-information-integrity-interaction-validity.md`.
+- **Delivered since the report** (wave run, per the area plan): evidence drawer, release panel + `GET /release`, integrity and run-verify tabs (Boundaries/Records/Money), info workbench, scheduler fairness.
+- **Still open:**
+  - The Contractor surface is buried one level down: the player must know to open Office and pick "contractors" (`office-dialog.tsx:207`) before seeing any pool, while the Farm board shows only fields, herds and buildings.
+  - The engine models one pool **per service**, not one pool for all contractor work (`BASE_POOL_CREW_DAYS` per service, `contractor-capacity.ts:88-99`). The desk silently merges services in the calendar using the maximum remaining percentage (`crew-plan.ts:146-156`), which can make a fully booked service look open because another service has room.
+  - Quote rows show a capacity percentage that is reputation-adjusted while the pool and booked columns are the unadjusted base quote (`observe-views.ts:4827-4845` spreads `...quote` then overrides only `remainingCapacityPct` and `quotedRateCents`). A player can compute a different free share from the numbers shown side by side.
+  - `contractor-desk.tsx:451-453` prints crew days as "—" whenever the server omits them, with no explanation of what a crew day is or why the number is missing.
+  - The booking list has no row-level share: no "4 of 24 crew days", no pool left after this booking, no enterprise or field grouping beyond the raw record kind.
+  - There is no cancel affordance on a booking row, so the exact forfeit can only be discovered through the tool index or an alert sentence.
+  - The refusal path is generic: no remaining-days line, no next-week jump, and the form is not kept filled for adjustment.
+  - No view proves that the 25% rate is the same for every enterprise; the player has to trust it.
+  - Contractor crew days are not shown as external work orders in the plan or queue, so the player cannot see when the booked crew will run.
+  - The wizard's penalty line is an estimate from the UI's own crew cost (`contractor-booking-wizard.tsx:120-122`), not the engine's locked-cost penalty for the booking that will exist.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

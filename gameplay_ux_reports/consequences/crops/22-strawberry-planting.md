@@ -135,3 +135,19 @@ Legend: yes = a dedicated surface exists today; partial = reachable through a ge
 - Block growth, biennial, age and quality factors are engine calibration; the UI displays them.
 - The provisional haircut comes from the source register, not the UI; the register tolerance is engine truth.
 - Owner-hour capacity and care windows are engine truth; buyer grades and lien rules are engine truth.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-01-consequence-chains.md`.
+- **Delivered since the report** (wave run, per the area plan): work-window strip with wrap-around, alert ranking/dedupe/critical floor, HUD deadline pin, herd care-due card.
+- **Still open:**
+  - The provisional disclosure is engine-side only. `harvestBlock` stamps `provisional`, `provisionalConstantId`, `provisionalHaircutPct` and `provisionalUnhaircutValueCents` on the lot (`perennial-blocks.ts:1078-1085`), and they do survive into the fourteen-scalar record dump (`sessions/records.ts:125,149-165`), but `fruitLots` reads only product, quantity, unit, grade and value (`perennial-plan.ts:365-392`) and the lot card renders only those (`perennial-desk.tsx:466-500`).
+  - The haircut is invisible, so a 50% cut (`source-register.ts:1427`; `perennial-blocks.ts:216-232`) looks like a wrong book value rather than an honest estimate. The sale tool repeats the tag (`perennial-blocks.ts:1244-1255`) but the Guided result receipt shows only the generic details table (`journal-panel.tsx:196-230`).
+  - The unhaircut number is never shown, so the player cannot learn that it is not payable; and because no outlet is presented beside it, the refusal story ("no outlet pays it") has nothing to attach to.
+  - Harvest is Manual-only in practice: the tool exists (`tools/registry/perennial-blocks.ts:334-374`) but there is no Guided action, so a student cannot pick the first-year crop from the Guided Farm. Establishment is likewise absent from `action-catalog.ts`.
+  - The block view's `yearsToBearing`, `nextTool` and `nextHarvestYearIndex` (`perennial-blocks.ts:1528-1603`) are published inside the field observation (`tools/registry/observability.ts:575-589`) but `liveMetricsFor` reads only top-level scalars (`record-context.ts:37-64`), so the desk cannot say "bears this year" even when it is true.
+  - The wrap-around prune window 340-60 is unreadable: `windowAlerts` subtracts today from the end day and discards negatives (`perennial-plan.ts:403-409`), while the engine alert carries `expectedWindow` and `nextOpenDay` (`perennial-blocks.ts:1692-1701`) into the generic Alerts list.
+  - The ×0.85 unpruned term, the overload term and the 0.05 biennial correction are computed (`perennial-blocks.ts:1487-1509`) and never attributed; the vintage table (`perennial-plan.ts:337-363`) cannot distinguish a real harvest from an advisory or skipped entry, which the engine excludes from the mean (`perennial-blocks.ts:1501-1504`).
+  - The sale gate is engine-side only: `QUALITY_REFUSED` and `SALE_REQUIRES_LIEN_RELEASE` (`perennial-blocks.ts:1189-1195`) surface after submit through `OutcomeBanner` (`outcome-banner.tsx:179-238`), not as a pre-sale state on the lot card, and the instant-sale basis (`perennial-blocks.ts:304-313`) is never stated.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

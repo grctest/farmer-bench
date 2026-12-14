@@ -133,3 +133,20 @@ Legend: yes = a dedicated surface exists today; partial = reachable through a ge
 - A bookable inspector interaction would require core/registry work; this prompt deliberately presents seeded audits instead.
 - Whether the Local CSA program needs an outlet flag is a core/market question; the UI reflects the configured outlets.
 - Detailed certification standards and record schemas are compliance content; the binder reads what exists.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-10-people-and-contractors.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: crew readiness + worker cards, counterparty standing, contractor shelf/peak marker, consult reply card, delegation board.
+- **Still open** (this report's own Gaps):
+  - No program comparison exists. The six definitions with transition years, audit probability, premium and fee per acre (`certifications.json`) are only readable through `get_certifications`; the desk's header is four count badges (`certification-desk.tsx:132-139`). - still open
+  - The "Guided application" is the generic program wizard (`program-application-wizard.tsx:42-234`), not a certification flow; it does not show transition years, audit risk or the premium trade-off in a program card. - still open
+  - No transition timeline: years completed and remaining appear, if at all, as a raw record field, and the desk's only hint is a sentence (`certification-desk.tsx:36-37`). - still open
+  - No records binder: records are a flat list in the selected-record panel; `log_certification_record` is a specialist form with no row to attach from and no readiness score. - still open
+  - No audit notice banner and no audit result card. Related deadlines are plain list rows (`certification-desk.tsx:321-346`) and a failed audit changes a status field the player must find. - still open
+  - The office never explains that audits are random and unbookable, even though the tool metadata is explicit (`certification.ts:30-70`). - still open
+  - No suspension banner: reinstatement is one quick-action button among many (`certification-desk.tsx:347-364`) with no reason, fix or fee shown. - still open
+  - The premium is invisible at market outlets; the player cannot see base price versus certified premium before selling, and a withheld premium is only a tool-result detail (`market-channels.ts:1352-1362`). - still open
+  - `glossary.ts` has no certification, transition or audit term, and the desk has no empty-state teaching. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

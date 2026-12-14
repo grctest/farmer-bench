@@ -135,3 +135,20 @@ Legend: yes = a dedicated working surface; partial = a generic or read-only surf
 - Barn temperature, humidity and frost come from the weather and housing systems; interior climate is not yet modelled.
 - Herd health and welfare are livestock engine state.
 - Power and generator behavior come from the power system.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-09-automation-infrastructure-energy.md`):
+  - nightly log
+  - rule-bound state
+- **Still open** (this report's own Gaps):
+  - No barn climate projection exists. `WeatherView` carries outdoor `tMinC`/`tMaxC`/`relativeHumidityPct` (`protocol.ts:1152-1166`), but `TurnContext` has no housing interior temperature, humidity or heat index (`protocol.ts:1191-1219`), so the widget cannot be built from current data. - still open
+  - `Hud` renders weather in one muted line (`farm-summary.tsx:83-89`); there is no frost-tonight chip, no ventilation status and no herd-health link beside it. - still open
+  - The health-support effect is engine-side only (`automation-effects.ts:368-400`); nothing in `_astro` reads `AUTOMATION_VENTILATION_DONE` or explains that a capped herd produces a no-op night. - still open
+  - `automationPlan` has no ventilation semantics: the same condition/rule/power lines would render for a scraper, an egg collector or a camera (`automation-plan.ts:39-57,193-237`). - still open
+  - The nightly miss reasons (`power_unavailable`, `no_execution_seam`, `asset_already_executed_tonight`) are persisted but never shown (`automation.ts:73-80,693-733`). - still open
+  - `FarmBoard` shows a health band but no barn climate, no frost exposure and no "protected tonight" state (`farm-board.tsx:238-288`). - still open
+  - `WorkforcePanel` has no automation hours line, so the 0.75 / 0.25 trade is invisible (`workforce-panel.tsx`). - still open
+  - `TurnContext.alerts` is `readonly unknown[]` (`protocol.ts:1197`); frost and power alerts are rendered as free text by `summaryOf` (`office-dialog.tsx:615-627`) rather than as a structured, actionable frost card. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

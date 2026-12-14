@@ -138,3 +138,19 @@ Legend: yes = surfaced and usable; partial = exists but incomplete, buried or re
 - Species cull weights, product approvals and prices are catalog/engine truth.
 - Session scheduling, Night passes and the sale gate are engine rules; the UI surfaces the state and the reason.
 - If the engine cannot confirm a fridge reading for this herd, the card says `not measured` instead of showing a perfect cold chain.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): welfare breakdown; unified sale-gate banner across livestock/milk/flower/grain; herd-work slice; workspace tabs; ~75 code sentences.
+- **Still open:**
+  - No muster surface: `manage_herd_work` is a specialist free-form tool (`action-catalog.ts:1249-1264`) with no catalog definition, herd target or kind enum, so Guided Farm can only open one long schema form.
+  - Sessions are invisible as sessions: `HerdWorkSession` records are stored under `extendedSystems.herdWork.sessions` (`herd-work.ts:49-58`) and become generic `session` records (`records.ts:178-232`) that the Animals desk's kind filter never picks up (`animals-desk.tsx:45-49`). - likely addressed - verify
+  - FEC, resistance, fridge temperature and vaccine efficacy are engine state (`herd-work.ts:38-118`) plus a `status` action (`tools/registry/herd-work.ts:223-238`), with no player surface. - likely addressed - verify
+  - The weigh average is engine-seeded, which is right, but the UI cannot show the sample size, the previous average or that the number was not typed.
+  - A drench can be blind: the tool derives FEC from state and rejects when none exists (`tools/registry/herd-work.ts:191-201`), yet the form shows neither the FEC value nor the "no FEC - drench would be blind" state. - likely addressed - verify
+  - Resistance rises silently: `runDrenchDecision` accumulates it (`herd-work.ts:505-537`) and no screen shows before/after. - likely addressed - verify
+  - The condition history buffer is kept by the engine (`track_condition`) but the gauge only shows the current score. - likely addressed - verify
+  - The fridge excursion alert is not attached to a herd and so misses the herd page; it survives only in the journal alerts tab.
+  - No drench, hoof-trim or weigh history grouped by herd; sessions are only findable by scrolling all records.
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

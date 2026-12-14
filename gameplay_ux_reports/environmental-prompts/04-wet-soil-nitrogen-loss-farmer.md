@@ -123,3 +123,18 @@ Legend: yes = dedicated player-facing surface; partial = reachable through a gen
 - Tile drainage volume and its effect on saturation remain engine authority.
 - Wet-spring retention application at fertilizer completion is an engine wiring concern; the UI reports its state.
 - Crop uptake and yield settlement remain engine authority.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
+- **Delivered since the report:** regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - **The N gauge is misleadingly simple.** It shows nitrate alone as `N`, without `kg N/ha`, without distinguishing ammonium or organic N, and with `status` always unknown because no target band is projected. The player cannot tell a healthy pool from a starving one.
+  - **The loss pathways are invisible.** Denitrification and leaching are engine numbers in the field object that no hint pattern, stress chip or panel reads; the only alert is the waterlogging warning (`observe-alerts.ts:1153`), which names WFPS but not kg of N lost.
+  - **No saturation state.** `waterFilledPoreSpace` is a 0-1 number in the payload with no band or plain-language explanation.
+  - **No receipt, no residual.** The player can never answer "where did my fertilizer go?" with the UI; the N balance is an engine concept only.
+  - **Drainage is in another room.** Tile capacity lives on the Water desk; the Nitrogen tab that needs it does not exist.
+  - **Retention is hidden inside a booking.** The fall-N retention factor is a detail of the order response; nothing at application time says whether it was applied.
+  - **The recap teaches nothing about timing.** It shows money and score, not the application-versus-loss story.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

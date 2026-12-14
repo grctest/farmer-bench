@@ -130,3 +130,19 @@ Legend: yes = fully served; partial = some published data or a generic surface e
 - Inventory caps and application limits are engine-owned; the UI shows the refusal rather than inventing a maximum.
 - If a conversion factor is not published, the preview shows "unavailable" instead of an approximate factor.
 - A persisted audit of min/max and rounding events needs engine or store support before the chart can be honest.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-04-information-integrity-interaction-validity.md`.
+- **Delivered since the report** (wave run, per the area plan): evidence drawer, release panel + `GET /release`, integrity and run-verify tabs (Boundaries/Records/Money), info workbench, scheduler fairness.
+- **Still open:**
+  - The engine has the exact primitives - `assertSafeInteger`, `assertNonNegativeInteger`, `roundHalfEvenRatio`, `applyRatioHalfEven` and `allocateMoney` (`money.ts:22-113`), plus `toScaledInteger`/`fromScaledInteger` (`units.ts:185-203`) - but no dashboard component calls any of them.
+  - `GameInput` has `min`, `max` and `step` but no `unit` field (`game/types.ts:30-42`), so a number input can never say what it is counting, and `action-dialog.tsx:501-529` renders no unit picker.
+  - Preview details are flat scalars (`protocol.ts:1240-1248`) and `previewDetails` truncates strings and drops non-finite numbers (`preview-details.ts:17-80`); exact and stored values cannot be carried side by side today.
+  - Inventory is aggregated by product and rounded to two decimals before display (`observation.ts:1082-1110`), even though stored quantities are safe integers; the screen implies fractions are normal while the engine forbids them.
+  - `money()` returns an em dash for an undefined or non-finite value (`lib/format.ts:1-8`), which is a blank, not the labelled "unavailable" state the prompt asks for and never distinguishes "not published" from zero.
+  - Sale previews are labelled estimates in money only (`sale-estimate.ts:13-40`, `game-ui.tsx:96-108`); the quantity side has no exact/stored split and no rounding note.
+  - There is no quantity chip, rate card, audit chart, probe or export in the UI.
+  - Trust trap: a whole-looking number can be a rounded display (`observation.ts:1110`) while the stored value is an integer - the player cannot tell which number is authoritative.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

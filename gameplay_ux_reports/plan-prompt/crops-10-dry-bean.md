@@ -125,3 +125,19 @@ Legend: yes = the surface supports the requirement end to end; partial = some pr
 - The shared Sclerotinia pathogen model across sunflower and dry bean.
 - The 60 lb/bu grain profile and grade rules.
 - Market pricing for dry beans.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-06-crops-pests-and-perennials.md`):
+  - handling profile
+- **Still open** (this report's own Gaps):
+  - The 35 °C ceiling is a silent engine cap: the player cannot see the dryer's air temperature, cannot set it, and gets no heat-damage warning before the batch runs (`storage.ts:1218-1222,1247-1249`; `equipment-desk.tsx:1440-1495`). - still open
+  - No Sclerotinia rotation story: the engine names sunflower as a shared host and settles an unsprayed wet stand (`crop-completion-harvest.ts:1045-1069`, `pests.ts:489-490,1240-1260`), while the rotation panel shows only a generic first reason (`crop-desk.tsx:1063-1065`). - still open
+  - Harvest guidance uses the 15% grain rule instead of the 16-22% harvest band and the 22% severe gate (`crop-plan.ts:338-344`; `grain-handling.json:167-169`). - still open
+  - The 40 lb/ac N reference is invisible, so a student cannot tell a deliberate low-N plan from a missing input. - still open
+  - Splits are not a lot field and dockage has no dollar attribution; the grade ticket cannot say what each defect cost. - still open
+  - No feed diversion versus contract fallback comparison, and the disposal slice is an untyped `unknown` rendered generically (`protocol.ts:814`, `market-depth.tsx:614-638`). - still open
+  - No bin card recommendation beyond a heating badge; no drying cost, time or quality-loss estimate before commit. - still open
+  - No dry-bean empty state or season review of drying decisions. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

@@ -338,16 +338,108 @@ export function raiseTransplants(
   };
 }
 
+function weatherFactorForNightMin(nightMinC: number): number {
+  if (nightMinC <= 0) return 0.9;
+  if (nightMinC <= 5) return 0.95;
+  return 1;
+}
+
 /** Live-weather establishment factor; capacity and expiry windows are untouched. */
 export function transplantWeatherFactor(
   seed: string,
   day: number,
   yearIndex = 0,
 ): number {
-  const weather = weatherForRunDay({ seed, day, yearIndex });
-  if (weather.tMinC <= 0) return 0.9;
-  if (weather.tMinC <= 5) return 0.95;
-  return 1;
+  return weatherFactorForNightMin(
+    weatherForRunDay({ seed, day, yearIndex }).tMinC,
+  );
+}
+
+/**
+ * Establishment inputs for one batch before hand-off: batch health, the
+ * seeded night-cold factor and the night minimum they were read from.
+ * Purpose: a batch card and the hand-off settlement show one number from one
+ * formula, so the preview can never disagree with what is banked.
+ * Owner: engine/transplants.ts. Sync: `useTransplantBatch` consumes this
+ * preview; the UI only renders its published fields.
+ */
+export interface TransplantEstablishmentPreview {
+  readonly healthFactor: number;
+  readonly weatherFactor: number;
+  readonly effectiveFactor: number;
+  /** Seeded night minimum behind the weather factor, °C. */
+  readonly nightMinC: number;
+}
+
+export function transplantEstablishmentPreview(
+  batch: { readonly healthPct?: number | undefined },
+  seed: string,
+  day: number,
+  yearIndex = 0,
+): TransplantEstablishmentPreview {
+  const healthFactor = transplantHealthPopulationFactor(batch);
+  const nightMinC = weatherForRunDay({ seed, day, yearIndex }).tMinC;
+  const weatherFactor = weatherFactorForNightMin(nightMinC);
+  return {
+    healthFactor,
+    weatherFactor,
+    effectiveFactor: healthFactor * weatherFactor,
+    nightMinC,
+  };
+}
+
+/** Published nights in a batch's hand-off window comparison. */
+export const TRANSPLANT_WINDOW_FORECAST_DAYS = 6;
+
+/** One night of the seeded hand-off window, from the same cold authority. */
+export interface TransplantNightForecast {
+  readonly dayOffset: number;
+  readonly yearIndex: number;
+  readonly day: number;
+  readonly nightMinC: number;
+  readonly weatherFactor: number;
+  readonly effectiveFactor: number;
+}
+
+/**
+ * Bounded night-by-night establishment estimate for one batch, starting
+ * tonight. Purpose: the hand-off card can compare tonight with a warmer night
+ * without re-deriving the weather factor in the UI.
+ * Owner: engine/transplants.ts. Sync: `transplantEstablishmentPreview`.
+ */
+export function transplantNightForecast(
+  batch: { readonly healthPct?: number | undefined },
+  seed: string,
+  yearIndex: number,
+  day: number,
+  horizon = TRANSPLANT_WINDOW_FORECAST_DAYS,
+): readonly TransplantNightForecast[] {
+  const start = absoluteDay(yearIndex, day);
+  const nights = Math.max(
+    0,
+    Math.min(horizon, TRANSPLANT_WINDOW_FORECAST_DAYS),
+  );
+  const forecast: TransplantNightForecast[] = [];
+  for (let dayOffset = 0; dayOffset <= nights; dayOffset += 1) {
+    const absolute = start + dayOffset;
+    const nightYearIndex = Math.floor((absolute - 1) / 365);
+    const nightDay = absolute - nightYearIndex * 365;
+    const preview = transplantEstablishmentPreview(
+      batch,
+      seed,
+      nightDay,
+      nightYearIndex,
+    );
+    forecast.push({
+      dayOffset,
+      yearIndex: nightYearIndex,
+      day: nightDay,
+      nightMinC: preview.nightMinC,
+      weatherFactor: preview.weatherFactor,
+      effectiveFactor: preview.effectiveFactor,
+    });
+  }
+  return forecast;
 }
 
 /** Consumes a ready batch, banking its establishment bonus on the field. */
@@ -386,13 +478,12 @@ export function useTransplantBatch(
   }
   const profile = TRANSPLANT_CROPS[batch.cropId];
   if (profile === undefined) return { ok: false, code: 'UNKNOWN_CROP' };
-  const healthFactor = transplantHealthPopulationFactor(batch);
-  const weatherFactor = transplantWeatherFactor(
+  const effectiveHealthFactor = transplantEstablishmentPreview(
+    batch,
     seed,
     clock.day,
     clock.yearIndex,
-  );
-  const effectiveHealthFactor = healthFactor * weatherFactor;
+  ).effectiveFactor;
   const { transplantHealthPct: _previousHealth, ...fieldWithoutHealth } =
     field;
   void _previousHealth;

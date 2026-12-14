@@ -242,7 +242,7 @@ export function MemoryNotebook({
           <p className="text-xs text-muted-foreground">
             {memory.archiveTotal === 0
               ? 'Nothing archived yet. Entries appear here when the notebook overwrites an old note.'
-              : `The newest ${memory.archive.length} of ${memory.archiveTotal} retained entries are loaded. Older pages stay with the memory tool.`}
+              : `The oldest ${memory.archive.length} of ${memory.archiveTotal} retained entries are loaded (the archive fills oldest first). Each section card above shows its newest stamp; the memory tool pages through the rest.`}
           </p>
           {memory.archiveTotal === 0 ? null : (
             <>
@@ -423,6 +423,12 @@ export function MemoryNotebook({
           )}
         </CardContent>
       </Card>
+
+      <p className="rounded border border-dashed px-2 py-1 text-xs text-muted-foreground">
+        <span className="font-medium text-foreground">Save receipt:</span> not
+        published - the run store saves the notebook with the run snapshot, but
+        it does not report which entries persisted or which are unsaved.
+      </p>
 
       <Card>
         <CardHeader>

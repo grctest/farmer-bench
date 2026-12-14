@@ -126,3 +126,20 @@ Legend: yes = dedicated player-facing surface; partial = reachable through a gen
 - Field-to-energy conversion, contract settlement and payback math are engine authority (`src/farmbench/engine/diversified-enterprises.ts:110-200, 855-1030`); the UI displays results and never recomputes them.
 - Panel capacity, maintenance state and contract terms are engine data; the UI cannot invent a kWh or a rate.
 - The spot market and contract pricing are engine and market systems; the UI shows what settled.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
+- **Delivered since the report:** regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - **The solar record is published and unused.** `solarMj` is in the weather view (`src/farmbench/engine/observe-views.ts:1802`) and the protocol (`src/_elysia/app/src/protocol.ts:1160`); no component in `src/_astro/src` references it.
+  - **No Solar card exists.** The Enterprise surface is the Market desk, which has only the export slice (`src/_astro/src/components/game/market-desk.tsx:730`); there is no per-site card.
+  - **Conversion is a one-shot verb with no aftermath.** `Convert a field to energy` (`src/_astro/src/game/action-catalog.ts:843-847`) opens a form; after it commits nothing shows the site, its capacity or its output.
+  - **The settlement is hidden.** `settle_energy_contracts` (`src/farmbench/tools/registry/diversification.ts:262-290`) is not in the guided catalog, so a Guided player cannot collect the contracted year at all.
+  - **The payback data is computed then dropped.** `paybackYears` and `navDeltaCents` are returned by `convertFieldToEnergy` (`src/farmbench/engine/diversified-enterprises.ts:783-793`) and no surface displays them.
+  - **No estimate/settled styling.** Persisted settled fields exist (`diversified-enterprises.ts:975-1010`) but there is no before/after or band.
+  - **The production strip is absent.** There is no monthly kWh bar chart, so a cloudy stretch cannot be read against the contract line.
+  - **No contract card.** Remaining volume, expiry and spot exposure are not shown anywhere; only the aggregate export quote is.
+  - **Irrigation energy is the only kWh surface.** The Water desk shows today's irrigation passes, kWh and cost (`src/_astro/src/components/game/water-desk.tsx:235-290, 540-544`), which is consumption, not solar generation.
+- **Verification:** Wave audit 2026-12-13; spot-checked in source: `solarMj` is still projected (`observe-views.ts:2262`, `protocol.ts:3035`) and still unread in `src/_astro/src`; the energy verb exists in `action-catalog.ts` (line numbers drifted).

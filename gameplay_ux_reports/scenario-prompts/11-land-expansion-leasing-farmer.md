@@ -147,3 +147,21 @@ Legend: yes = a dedicated, complete surface exists; partial = the capability exi
 - Water right volume and flow, tile drainage effects, burst-pipe outcomes, infrastructure repair costs and Night failures are engine state.
 - Machine prices, contractor capacity, automation service and power draw are catalog/engine truth.
 - Any value the engine does not publish (for example a market appraisal of a parcel beyond engine NAV) keeps an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): unified sale-gate banner across livestock/milk/flower/grain; workspace tabs; ~75 code sentences.
+- **Still open:**
+  - The Land desk header (`land-desk.tsx:229-251`) counts obligations but does not list the next three deadlines or a covenant status light; those live three desks away in Finance (`finance-desk.tsx:1248-1300`) and in the journal.
+  - No parcel map. `map-layout.ts:103` lays out fields for `farm-board.tsx:157-181`; parcels, liens and water access have no spatial view or list-equivalent drawer.
+  - The lease file row (`land-desk.tsx:444-488`) omits the lease structure (fixed/flex/share/grazing), the next installment, a notice countdown and renewal status; `leaseFiles` (`land-plan.ts:167-198`) only extracts acres, rent, term end and notice days.
+  - No auction sheet beyond opening bid and reserve: no current bid, competitors, closing window, fees or post-win closing estimate (`land-desk.tsx:563-624`, `auctionRows` `land-plan.ts:231-255`).
+  - No expansion ledger and no acquisition-to-NAV trail; the NAV buckets are a separate Finance panel (`finance-desk.tsx:775-790`).
+  - `buy_land`, `create_lease`, `give_lease_notice`, `terminate_lease`, `settle_crop_share`, `get_lease_status`, `request_rent_renegotiation`, `request_credit`, `lease_machine` and `get_lease_status` are all specialist rows (`action-catalog.ts:1250-1264`), so Guided Farm has no verbs for them.
+  - No lien block on the parcel sale path: a liened parcel is not visually refused before the generic form opens.
+  - Flex rent is not labelled "estimate until settlement" anywhere; crop-share rows show no last settlement.
+  - No machine/crew capacity preview when acres are added; `workforce-panel.tsx` has no machinery rows at all.
+  - Curtailment does not visibly block irrigation: `irrigation-pass-wizard.tsx:181-200` reads a right limit but has no curtailment state from the water desk.
+  - Empty state does not teach: it says a table is empty instead of "a lease needs no down payment - a purchase needs cash or credit".
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

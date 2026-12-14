@@ -133,3 +133,21 @@ Legend: yes = the mode exposes the task end to end; partial = something exists b
 - Drift tolerance, label limits and bee-hazard conditions are server-side checks (`application-constraints.ts:209-263,525-645`).
 - Delivery lead, sprayer prices and used condition are catalog values (`equipment.json:169-195`).
 - Whether switch-trip speed is the only place the catalog speed applies is a core detail.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-08-equipment-fleet.md`):
+  - machine identity page
+  - calibration state
+- **Still open** (this report's own Gaps):
+  - The spray form is a generic schema form: `spray_field` exposes `field_id`, `machine_id` and `operator` (`action-catalog.ts:106-116`), and nothing reconstructs the label gates (`maxWindMph`, `phiDays`, `reiHours`, `bufferM`, restricted-use certification) that the engine evaluates (`application-constraints.ts:209-263,371-377`). - still open
+  - Certification is not a gate in the flow. The crew ledger knows certifications (`crew-plan.ts:628-644`) and the engine refuses restricted-use application without one (`application-constraints.ts:371-377`), but the spray dialog never says "no certified applicator" or offers training. - still open
+  - Calibration is a passive table, not a panel: it shows a day and "days since" (`equipment-desk.tsx:1010-1036`) with no interval, no expiry date and no "Overdue" chip, even though the engine treats a missing or stale stamp as overdue and debits cash (`machinery-system.ts:1270-1310`). - _likely addressed - verify_ (wave: "calibration state")
+  - The drift/buffer idea has no visual: wind is one number in triage (`pest-triage-wizard.tsx:132-135`), with no safe/caution/unsafe band, no downwind sensitive-site direction, no buffer ring and no bee-hazard chip. - still open
+  - PHI/REI are echoed as record keys, not resolved dates: the triage preview prints the raw window entry (`pest-triage-wizard.tsx:267-273`) without comparing it to the field's harvest ETA. - still open
+  - No sprayer shop card, no tank/boom/burn comparison and no lead-time warning: the shop Equipment tab is a single button (`shop-dialog.tsx:124-133`), so the 35-day lead is invisible until the machine record has `leadTimeDays` (`protocol.ts:1037-1039`). - still open
+  - The post-pass story is absent: there is no efficacy/cost/waste ticket, no drift notice stamp and no link from a waste line back to the calibration that caused it. - _likely addressed - verify_ (wave: "calibration state")
+  - The auction check shows dependents only (`equipment-desk.tsx:1281-1322`); hammer, commission, transport, lien and NAV delta are not shown before listing. - still open
+  - Suggestions and hints stop at "check the label, wind and harvest interval" (`hints.ts:9-10`, `suggestions.ts:91-95`); no suggestion ever names a spray window, a calibration or a certification. - _likely addressed - verify_ (wave: "calibration state")
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

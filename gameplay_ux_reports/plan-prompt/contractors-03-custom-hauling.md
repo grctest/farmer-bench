@@ -124,3 +124,19 @@ Legend: yes = a dedicated, legible path in that mode; partial = the desk or raw 
 - Whether a haul-crew hire has any gameplay effect beyond cost and standing is a core design question; the UI must not invent an effect.
 - The real elevator delivery, freight and receivable settlement are core-owned (`elevator.ts`, `logistics.ts`); the UI presents them as the separate path they are.
 - Hauling's quote curve and peak week are core contractor-market values; the dashboard can only display them once the projection publishes them.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-10-people-and-contractors.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: crew readiness + worker cards, counterparty standing, contractor shelf/peak marker, consult reply card, delegation board.
+- **Still open** (this report's own Gaps):
+  - The service card actively teaches the wrong thing: `Hauling - Field grain moved to storage.` (`contractor-desk.tsx:42`) contradicts the engine's recorded-only set (`hire-contractor.ts:60-64`). - still open
+  - The truthful settlement notice ("recorded only - no grain moved; deliver through schedule_delivery/scheduleHaul/haul_load/sell_spot") is written at `coop-system.ts:1271`, but notices are not part of `TurnContext` or any dashboard projection, so nobody sees it. - still open
+  - `recordedOnly` and `nextEnablingTool: 'haul_load'` are computed in the booking row (`observe-views.ts:4764-4809`) and stripped by the wire projection (`observation.ts:517-534`). - still open
+  - Hauling is absent from the contractor quote projection and the guided booking wizard, so the 700¢ base, peak week 31 and remaining capacity cannot be read at all. - still open
+  - The immediate hauling hire validates a lot and bushels but does not reduce the lot, then returns `hauledLotId`, `hauledBushels`, `dest` and `distanceKmBasis` (`hire-contractor.ts:1169-1177`), which reads like a completed haul unless the recorded-only flag is shown beside it. - still open
+  - No cross-link between the Contractor desk booking and the Settlement desk delivery, so the two halves of the job live in different rooms. - still open
+  - No "Grain to move" suggestion: `buildSuggestions` only raises bin heating and offers `store-grain` (`suggestions.ts:195-220`), never delivery. - still open
+  - Cancelling a crew leaves no explicit receipt that no receivable or inventory change was created (`coop-system.ts:576-630`). - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

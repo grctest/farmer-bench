@@ -129,3 +129,19 @@ Legend: yes = the surface supports the requirement end to end; partial = some pr
 - Crop-scoped machine enforcement in the equipment catalog.
 - Contract-gated settlement and potato market pricing.
 - The mandatory next-season tillage rule in the engine.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · open (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-06-crops-pests-and-perennials.md`):
+  - handling profile
+- **Still open** (this report's own Gaps):
+  - The machine gate is invisible until refusal: the equipment desk never explains that a planter or harvester is crop-scoped, and there is no hire option beside the explanation. - still open
+  - No blight card: pressure, leaf-wetness hours, spray window and cost/benefit from `crop-quality.ts:62-110` are engine-only; the pest desk shows a profile threshold without pressure. - still open
+  - The cure is a single sentence, not a clock: no 10-14 day countdown, no 13-16 °C band, and no rot-risk warning if the player finishes early (`lot-quality.ts:733-735`; engine cure in `crop-quality.ts:127-240`). - still open
+  - The cellar has readings but no projection: no loss per 30 days, no grade trend, no deliver-now recommendation, and `StorageLotView` lacks the cure and clamp fields (`protocol.ts:838-858`). - still open
+  - Harvest readiness is grain logic on a tuber: a 15% moisture gate for a crop harvested at 75-80% (`crop-plan.ts:338-344`; `grain-handling.json:270-287`). - still open
+  - No bruise, stone or blight reason on the lot card, so US No.1/No.2/sample arrives unexplained. - still open
+  - No vine-kill action (the stage alias "vine kill = mature" exists in `observability.ts:2031` but no verb or readiness check reaches the player), and the plow obligation has no card - it is only an alert line (`observe-alerts.ts:1109-1126`). - still open
+  - No potato empty state and no season review of cure or cellar decisions. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

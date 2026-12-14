@@ -135,3 +135,21 @@ Legend: yes = the surface shows it with real values today; partial = only some v
 - Seedbank advance, weed stage, stone damage, bruise dockage, compaction and crop injury are engine models; the UI displays them.
 - Calibration stamps, implement condition and settlement are engine/catalog truth.
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-01-consequence-chains.md`.
+- **Delivered since the report** (wave run, per the area plan): work-window strip with wrap-around, alert ranking/dedupe/critical floor, HUD deadline pin, herd care-due card.
+- **Still open:**
+  - The weed row shows the stage band but not the bank behind it. The observation deliberately publishes a bounded stage band (`weedStage`, `weedPressure`) and never the raw seedbank (`observe-views.ts:2940-2959`), yet the prompt's core lesson is that one pass is a deposit, not a cure. The UI has no projected return, no multi-season trend and no copy explaining the withholding.
+  - No compaction risk before a pass. The field observation publishes `compaction` (`observe-views.ts:2820-2822`), and the engine raises it sharply on a wet pass (`crop-operations.ts:454-466`, `1823-1944`), but `WeedRow` shows no moisture chip, no wet-ground warning and no compaction cost (`field-pass-planner.tsx:116-171`).
+  - The row-hoe button is disabled only when the crop is not a row crop (`field-pass-planner.tsx:159-166`); a high injury risk or a late band still leaves it clickable, so the warning can be ignored.
+  - No implement tile: condition, hours, service, calibration and tractor pairing are never shown beside the pass they affect. Calibration lives three levels away in the Equipment machine dossier (`equipment-desk.tsx:979-1039`), while depth calibration feeds the pass (`crop-operations.ts:1855-1857`).
+  - No hours, fuel or cost estimate for a weed pass, and no cost at all in the planner; only the stone survey computes hours (`field-ops-plan.ts:52-55`).
+  - No tine-strike or breakdown card, and the repair quote does not say which field passes it blocks (`equipment-desk.tsx:1041-1073`).
+  - Stone load never reaches the harvester story in the UI. The engine applies stone damage and bruise dockage at harvest (`crop-completion-harvest.ts:269-311`, `693-709`), but harvest readiness in `crop-desk.tsx` does not name stones as a cause.
+  - No treatment action from the weed row even though `spray` exists in the catalog (`action-catalog.ts:105-114`); a farmer with a late band is told to "terminate chemically" but has no button (`field-ops-plan.ts:145-148`).
+  - No multi-season resistance or seed-return history; the cover-mix credit is shown (`field-pass-planner.tsx:173-199`) but not connected to the weed bank.
+  - The empty state does not teach the first purchase the prompt asks for ("Buy a mechanical weeder and a 75 hp tractor").
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

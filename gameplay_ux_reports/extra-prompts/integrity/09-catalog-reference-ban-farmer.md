@@ -132,3 +132,21 @@ Legend: yes = fully supported today; partial = some evidence or engine backing b
 - Serialization and reload of state belong to the engine; the compare view only shows what was stored.
 - A practice catalog editor and a field-path leak report are engine/server work before the diff and leak probes can exist.
 - If a bundle hash is not published, the binding card keeps an honest unavailable state.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-04-information-integrity-interaction-validity.md`.
+- **Delivered since the report** (wave run, per the area plan): evidence drawer, release panel + `GET /release`, integrity and run-verify tabs (Boundaries/Records/Money), info workbench, scheduler fairness.
+- **Still open:**
+  - The no-reference guard is real but invisible: `createRun` (`facade.ts:219`), `restoreRun` before cloning and after (`facade.ts:269`, `279`), every phase commit (`facade.ts:307`, `349`) and every dispatch (`dispatcher.ts:396`) call `assertNoCatalogReferences`.
+  - The guard's failure is unhelpful even to a developer: `sharedCatalogReferences` returns objects (`catalog-reference.ts:96-103`) and `assertNoCatalogReferences` throws `farm state embeds N catalog object reference(s)` with no field path (`catalog-reference.ts:106-116`). A player could never act on it.
+  - `detachCatalogReferences` clones catalog-owned leaves at the commit boundary (`catalog-reference.ts:124-186`), which is why the guard can pass after event systems build records from catalog definitions - the mechanism the prompt wants explained is entirely hidden.
+  - The bundle hash exists in three places but never reaches the game: `LoadedCatalogBundle.hash` (`loader.ts:122-130`), `hashCatalogBundle` (`loader.ts:421-440`), `/api/catalog` `contentHash` (`protocol.ts:114-127`, route `config.ts:60-75`) and `RunManifestView.catalogHash` (`protocol.ts:159`; written at `run-manifest.ts:57-63`). The only render is the RunDetail Manifest card (`RunDetail.tsx:271-275`).
+  - `$catalog` is defined in the frontend store (`api/queries.ts:19`) but no component consumes it; only the prefetch loop touches it (`queries.ts:82`).
+  - `TurnContext` (`protocol.ts:1191-1219`) and `SessionView` (`protocol.ts:572-600`) carry no catalog identity, so the Guided Farm header cannot show a pinned bundle even if it wanted to.
+  - Records are single-line objects: the office list renders `record.id` and `record.label` together (`office-dialog.tsx:568-590`), and the Integrity desk's Selected record shows id, label and a Copy id button in one row (`integrity-desk.tsx:596-611`) - there is no column that separates "what was stored" from "what the catalog resolves it to today".
+  - No reload compare exists; the closest surface is the replay frame/diff view (`RunDetail.tsx:284-484`), which compares engine states, not stored ids versus embedded objects.
+  - There is no catalog editor at all, so the prompt's central proof - edit a price, see the run unchanged - has no place to happen.
+  - An id that no longer resolves is indistinguishable from one that does: `labelOf` simply returns undefined (`records.ts:117-123`).
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

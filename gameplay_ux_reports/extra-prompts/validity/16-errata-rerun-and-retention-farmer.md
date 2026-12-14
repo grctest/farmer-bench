@@ -133,3 +133,21 @@ Legend: yes = fully served; partial = some published data or a generic surface e
 - Rule-change detection, the rerun requirement and the retention assertions are validity authority (`src/farmbench/validity/errata.ts`, `retention.ts`, `bundles.ts`).
 - Replacing a harness-failed attempt is season-manager authority (`season/manager.ts:276-334`); the UI displays the swap and the retained original.
 - Reports and the release workflow consume these rules; the UI shows whether they do and what they decided.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Not supported** · status `triage` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-04-information-integrity-interaction-validity.md`.
+- **Delivered since the report** (wave run, per the area plan): evidence drawer, release panel + `GET /release`, integrity and run-verify tabs (Boundaries/Records/Money), info workbench, scheduler fairness.
+- **Still open:**
+  - No Errata and retention card; `integrity-plan.ts` has no freshness or retention model.
+  - `DeskViews` has no validity slice (`protocol.ts:931-...`), and no Elysia route exposes errata, drift or replacement.
+  - Rule hashes reach the run report only through the provenance map when the result record carries them (`redact.ts:22-24`, `:126-144`); the manifest has only `rulesetId` (`protocol.ts:156-165`). "Which hash changed" cannot be answered on a run page.
+  - The retention assertions are throw-only (`retention.ts:74-97`, `:99-111`) and produce no structured result a UI could render.
+  - The runs table hides `failureClass` even though `SeasonAttemptView` carries it (`protocol.ts:285-296`), and the protocol has no `replacedByRunId`/`replacementOfRunId`, so a harness failure and its replacement look like unrelated runs.
+  - The season report route returns totals, failures and a leaderboard only (`protocol.ts:374-381`); the write-path rules that throw on drift or a bad replacement (`season/reports.ts:593-630`, `:638-676`) never reach the dashboard, and the leaderboard route merely returns a reason string on error (`seasons.ts:120-141`).
+  - The release rerun gate reads `changedRules` and manifests from CLI options (`scripts/release.ts:78-115`); no dashboard shows the fresh/stale split.
+  - Manual mode has no errata form; `action-catalog.ts` has no validity action.
+  - The AI cockpit cannot show the rule hash, retained seed or replacement (`AIScreen.tsx`, `RunDetail.tsx`).
+  - No probe, banner or restore path exists.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

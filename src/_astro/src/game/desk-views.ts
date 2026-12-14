@@ -62,6 +62,14 @@ export type PastureDeskView = NonNullable<DeskViews['pasture']>;
 export type PasturePaddockView = PastureDeskView['paddocks'][number];
 export type PastureStockingView = PastureDeskView['stocking'][number];
 export type PastureLeaseView = PastureDeskView['leases'][number];
+export type SprayerHygieneView = NonNullable<DeskViews['sprayerHygiene']>;
+export type SprayerMachineView = SprayerHygieneView['machines'][number];
+export type SprayerStorageView = SprayerHygieneView['storage'][number];
+export type PollinatorNoticeView = SprayerHygieneView['notices'][number];
+export type RinsateRecordView = SprayerHygieneView['rinsate'][number];
+export type BoomSpillView = SprayerHygieneView['boomSpills'][number];
+export type SeedDeskView = NonNullable<DeskViews['seed']>;
+export type SeedLotView = SeedDeskView['lots'][number];
 
 export function manureDesk(
   context: TurnContext | undefined,
@@ -145,4 +153,28 @@ export function customHireDesk(
   context: TurnContext | undefined,
 ): CustomHireDeskView | undefined {
   return context?.desks?.sales?.customHire;
+}
+
+export function sprayerHygieneDesk(
+  context: TurnContext | undefined,
+): SprayerHygieneView | undefined {
+  return context?.desks?.sprayerHygiene;
+}
+
+export function seedDesk(
+  context: TurnContext | undefined,
+): SeedDeskView | undefined {
+  return context?.desks?.seed;
+}
+
+export type DisasterDeskView = NonNullable<DeskViews['disaster']>;
+export type DisasterEventView = DisasterDeskView['events'][number];
+export type DisasterAidKindView = DisasterDeskView['aid'][number];
+export type DisasterResponseIncidentView =
+  DisasterDeskView['response']['incidents'][number];
+
+export function disasterDesk(
+  context: TurnContext | undefined,
+): DisasterDeskView | undefined {
+  return context?.desks?.disaster;
 }

@@ -124,3 +124,20 @@ Legend: yes = the surface supports the requirement end to end; partial = some pr
 - Fusarium/DON disease pressure and the 48 lb/bu grain profile.
 - The storage and spoilage model.
 - Malting and feed market pricing.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-06-crops-pests-and-perennials.md`):
+  - field risk chips
+  - handling profile
+- **Still open** (this report's own Gaps):
+  - Protein is shown as a bare number after the lot exists, with no 9-12.5% malting band, no feed/malting/overshoot zones and no link to the nitrogen that moved it (`lot-quality.ts:123-125`; `crop-quality.ts:1866`). - still open
+  - No N planner: a student cannot see a projected protein before committing the rate, so the overshoot lesson happens only after the harvest (`crop-completion-harvest.ts:749-790`). - still open
+  - Germination is never shown even though it is a settlement gate (`crop-quality.ts:1929-1930`) and decays in storage; it is not in `SALEABLE_LOT_KEYS` (`observation.ts:186-216`). - still open
+  - DON risk is a post-hoc lot line, not a heading-weather forecast; the spray card does not show expected DON reduction (`crop-completion-harvest.ts:960-1000`). - still open
+  - Test weight is on the lot but not in the harvest panel, and the 15% severe gate is not distinguished from the 12.5-13% ideal (`grain-handling.json:101-103`). - still open
+  - No malting or feed channel card with the four gates as met/unmet, and no "why this grade" sentence listing protein, moisture, germination, quality or DON (`crop-quality.ts:1915-1938`). - still open
+  - The malting premium and feed discount are engine constants (`market-sale-paths.ts:713-714`) that no UI compares, so routing feels like a lottery. - still open
+  - No premium-at-risk meter for storage days, and no straw lot despite the `straw_yielding` flag (`crops/barley.json:72`). - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

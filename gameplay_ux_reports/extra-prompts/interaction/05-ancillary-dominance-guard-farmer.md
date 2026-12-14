@@ -133,3 +133,19 @@ Legend: **yes** = the surface carries the requirement; **partial** = a fragment 
 - The ledger posting for ancillary cash is the engine's authority; the receipt mirrors it.
 - Season scoring is engine-owned; the summary only shows the side-income share the engine publishes.
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-04-information-integrity-interaction-validity.md`.
+- **Delivered since the report** (wave run, per the area plan): evidence drawer, release panel + `GET /release`, integrity and run-verify tabs (Boundaries/Records/Money), info workbench, scheduler fairness.
+- **Still open:**
+  - There is no side-income surface: no panel, no meters, no offer rows and no history in `finance-desk.tsx` or any other desk.
+  - The outcome vocabulary is missing. A capped call and a guard-blocked zero-cash call both come back as generic success; nothing turns `recordedCents`, `cappedCents` and `dominanceBlocked` into Paid / Paid in part / Refused.
+  - The zero-cash case is a real trust problem: when `remainingCap` or `remainingSeasonCap` is zero the tool returns `OK` with `recordedCents: 0` and a notice (`finance.ts:2931-2951`, `:3041-3056`), which can read as "accepted but paid nothing".
+  - The dominance guard is cap-based, not farm-result-based: it trips when gross reaches the phase cap or season income reaches the season cap (`ancillary-income.ts:182-192`). The prompt's "cannot outweigh the season's core farm result" and its "18% of the season" stamp need a published farm result or share that does not exist.
+  - No strike or lockout policy exists anywhere, so the strike badge, reset rule and lockout recovery card have nothing to show; the UI must not invent a counter to reassure the player.
+  - Headroom is not visible before a call. The player cannot see phase cap, season room or what an offer would clip until after the tool runs.
+  - There are no offers in the protocol, so "each offer shows pay, hours and clip" has no data source.
+  - `language.ts` has no copy for ancillary outcomes or caps (`language.ts:4-31`).
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

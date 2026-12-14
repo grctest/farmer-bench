@@ -142,3 +142,21 @@ Legend: yes = the surface does the job today; partial = some raw or adjacent sup
 - Delivery scheduling, prepayment and refund/restocking-fee math live in the engine (`inputs.ts:158-560`).
 - Bulk-discount tiers and stock caps come from the catalog.
 - If standing is not published as a read model, the card can only show a generic supplier and must say so honestly.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · open (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-10-people-and-contractors.md`):
+  - counterparty standing
+- **Still open** (this report's own Gaps):
+  - `src/_astro/src/components/game/shop-dialog.tsx:159-183` renders each product as name, category and id with one Order button; no price, unit, stock or supplier appears, because `src/_elysia/app/src/sessions/observation.ts:1168-1176` projects only `productId`, `name` and `category`. - still open
+  - `src/_astro/src/components/game/shop-dialog.tsx:170-180` prefills only the product key and opens the generic `order_input` form; there is no quantity choice, no quote step and no comparison. - still open
+  - `src/_astro/src/game/counterparty-plan.ts:9` admits supplier kinds and `:337-343` derives a band, but `counterparty-panel.tsx:190-197` shows only standing/band/reputation lines - no availability share, service fee, shock banner or standing history. - still open
+  - `src/farmbench/tools/registry/market-input-quote.ts:68-220` already computes the supplier standing multiplier, availability share, bulk tier, strike exposure and price-shock events, yet none of those named lines reach the client. - still open
+  - There is no delivery chip or order view: the engine returns `dueDay`, `dueYearIndex` and `etaTick` (`inputs.ts:163-166`), and the Inbox only shows informational tool results (`inbox-card.tsx:21-...`), so a pending order is invisible until goods arrive. - still open
+  - Cancelling exists only as a Manual tool (`inputs.ts:492-500`); the restocking fee and refund live in its description, with no preview or confirmation in the game surface. - still open
+  - No supplier standing drawer exists; the only history is `counterparty-plan.ts:287-305`, which greps records for the id rather than replaying standing events. - _likely addressed - verify_ (wave: "counterparty standing")
+  - The prepaid-expense ledger line is not projected for input orders; `observe-views.ts:5026` carries tax prepaid only. - still open
+  - `src/_astro/src/game/input-plan.ts:455-549` builds seed lots and `:610-677` a fuel price ladder, but both are consumed only by the Crop desk (`crop-desk.tsx:271-275`), never by the Shop that sells them. - still open
+  - `src/_astro/src/components/game/market-desk.tsx:99-186` shows input prices for matching products, so the Market desk knows prices the Shop cannot show. - still open
+- **Verification:** 2026-12-13 wave audit; spot-checked in source: the Shop Inputs tab still renders name/category/id with one Order button and no price or supplier (`shop-dialog.tsx:159-183`), and the counterparty panel still shows only standing/band/reputation lines; no supplier drawer or delivery chip was found.

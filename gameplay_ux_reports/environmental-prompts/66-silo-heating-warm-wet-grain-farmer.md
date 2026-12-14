@@ -126,3 +126,19 @@ Legend: yes = dedicated player-facing surface; partial = reachable through a gen
 - The grain and oilseed heating thresholds, the Night loss formula and the wet-holding clock are engine calibration (`storage-logistics.ts`, `drying.ts`); the UI displays them.
 - Aeration equilibrium, drying capacity and lot grading are engine authority.
 - Where the observation readout and the Night loss predicate use different thresholds, that is an engine consistency issue; the UI must not silently harmonise them by inventing a number.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
+- **Delivered since the report:** regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - The Storage hints panel re-derives heating from `moisture > 20 && temperature > 20 && hours > 24` (`storage-desk.tsx:187-204`) while the engine gate is 20/20/24 for grain and 15/15/12 for oilseed (`storage-logistics.ts:1029-1073`); an oilseed lot can heat in the engine while the UI says normal, and the UI threshold is not the engine's.
+  - `StorageLotView` (`protocol.ts:854-862`) omits `grainTemperatureC`, `wetHoldingLimitHours`, `oilseed` and any equilibrium field even though the engine readout computes them (`drying.ts:1727-1847`).
+  - The structure risk summary is an OR across lots: one `heating` badge with no lot, no bushels, no threshold and no next action.
+  - Aeration is not an action in the Guided Farm catalog. The only storage verb is "Dry stored grain" with a target moisture (`action-catalog.ts:582-588`), so the fan - the core mitigation - is hidden in the tool index or Manual.
+  - The aeration equilibrium is computed after the pass, not previewed: the player learns whether the fan could help only from the receipt (`storage.ts:1734-1740`).
+  - The `SILO_HEATING` notice is a single inbox line; nothing accumulates the season's heating bushels beside fan and drying cost, so the trade the prompt calls "the honest trade" is never shown.
+  - The humid-night refusal ("aeration will not help tonight") exists only as an engine outcome, never as a sentence on the card.
+  - Oilseed lots are never marked in the desk, so the lower threshold is invisible until a loss appears.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

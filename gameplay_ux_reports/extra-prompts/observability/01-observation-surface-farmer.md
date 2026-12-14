@@ -136,3 +136,20 @@ Legend: yes = the mode has a working surface for this; partial = raw data or a g
 - Cache keys, invalidation and per-phase freshness are engine-owned.
 - Herd and crew readiness, pending inputs and cash-flow figures are engine settlement outputs.
 - If a state field never reaches the observation, that is an engine fix, not a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-03-observability-operations-spatial.md`.
+- **Delivered since the report** (wave run, per the area plan): notices/domains/capacity/cash-flow/spatial projections, Farm Desk shell, Zone Board with quality, Work Orders desk with coverage receipt, Grid telemetry drawer, Day Clock/sleep dialog, Night desk, spatial evidence card.
+- **Still open:**
+  - `src/_astro/src/islands/GameScreen.tsx:749-988` has no Farm Desk region: the left column is the map, selected entity and chore menu; the right column is Hud, workforce, suggestions, objectives, achievements and journal.
+  - `src/_astro/src/components/game/farm-board.tsx:238-271` renders a herd as id, species glyph, head count and a health band, so due chores and tools are not on the map either.
+  - `src/_astro/src/game/view-model.ts:284-291` `farmHeaderLines` reduces the farm to day, phase, rounds, cash, debt and NAV; nothing carries committed or expected cash.
+  - `src/_astro/src/components/game/selected-entity.tsx:44-96` is the only entity inspector and shows no readiness, due day, enabling tool or source badge.
+  - `src/_astro/src/game/suggestions.ts:97-114` is a heuristic list capped at 8 (`MAX_SUGGESTIONS`, line 24); it has no phase stamp, source, pin, blocked state or alternative action.
+  - `src/_astro/src/components/game/people-desk.tsx:545-553` consumes crew readiness only for training progress; blocked reasons and due days are discarded, and no component consumes `readiness.herdCare`.
+  - `src/_astro/src/components/game/office-dialog.tsx:487-538` is the closest desk: four stat tiles plus records by kind, with alerts sliced to 6 (`375`) and deadlines to 6 (`376`) - a summary, not a queue.
+  - `TurnContext` types `observation` as `unknown` (`protocol.ts:1194`) and several desk views - finance, infrastructure, apiary, readiness - as `unknown` (`protocol.ts:934-955`), so a slice has to be re-parsed or re-derived in the client.
+  - The context served by the API is whatever the last turn request produced (`manager.ts:443`, `967-969`); there is no `contextBuiltAt` stamp, so a stale view is indistinguishable from a fresh one.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); spot-checked in source: the Farm Desk shell now exists (`GameScreen.tsx:990`, `farm-desk.tsx:426-464`) with freshness stamp and needs-you queue; selected-entity and suggestions sources were not rechecked.

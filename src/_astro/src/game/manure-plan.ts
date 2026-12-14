@@ -292,6 +292,47 @@ export function mmpMeter(input: {
   };
 }
 
+export interface PenaltyNotice {
+  readonly id: string;
+  readonly code: string;
+  readonly message: string;
+  readonly day: number;
+  readonly yearIndex: number;
+}
+
+const PENALTY_NOTICE = /penalt|fine/i;
+
+/**
+ * Penalty notices grouped by the crop year the engine recorded them in.
+ * The ledger journal only carries a day, but a notice carries its year, so
+ * this is the one penalty history that can be grouped honestly.
+ */
+export function penaltyNotices(
+  notices: readonly {
+    readonly id: string;
+    readonly code: string;
+    readonly message: string;
+    readonly day: number;
+    readonly yearIndex: number;
+  }[],
+): PenaltyNotice[] {
+  return notices
+    .filter((notice) => PENALTY_NOTICE.test(notice.code))
+    .map((notice) => ({
+      id: notice.id,
+      code: notice.code,
+      message: notice.message,
+      day: notice.day,
+      yearIndex: notice.yearIndex,
+    }))
+    .sort(
+      (left, right) =>
+        right.yearIndex - left.yearIndex ||
+        right.day - left.day ||
+        left.id.localeCompare(right.id),
+    );
+}
+
 /** Mass in, mass out and mass on hand, each labelled from the engine ledger. */
 export interface MassRow {
   readonly label: string;

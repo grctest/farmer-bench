@@ -139,3 +139,20 @@ Legend: **yes** = a player-facing surface exists with the requirement's content;
 - Cooler, bin and tank capacity are engine storage limits; the UI displays the capacity and the block.
 - Holds, residue results and food-safety grades come from the engine; the market gate consumes them.
 - Drying energy pricing and the dryer's throughput are engine rules; the queue only displays them.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-01-consequence-chains.md`.
+- **Delivered since the report** (wave run, per the area plan): work-window strip with wrap-around, alert ranking/dedupe/critical floor, HUD deadline pin, herd care-due card.
+- **Still open:**
+  - `src/_astro/src/components/game/storage-desk.tsx:369` prints each storage alert as `{alert.code}: {alert.message}`, even though `StorageAlertView` carries `enablingTool` (`protocol.ts:860`). The player sees a raw code and no way to act.
+  - `storage-desk.tsx:89` says "No grain lots are in storage" while `storage.lots` may hold milk, honey, forage or roots; the empty state teaches the wrong mental model.
+  - `STORAGE_LOT_KEYS` (`src/_elysia/app/src/sessions/observation.ts:292`) drops `curingDays` and `enablingTool` that `StorageObservation` already publishes (`observe.ts:1604`, `observe.ts:1616`).
+  - Capacity is a structure-level gauge with no lot-to-structure mapping: `StorageStructureView` (`protocol.ts:819`) has no lot ids, so the player cannot see which bin holds which lot or what blocks intake.
+  - `storage-desk.tsx:23` uses one 15.5% moisture threshold while `lot-quality.ts:648` has per-crop safe bands; the same lot can read "wet" in hints and "within band" in guidance.
+  - There is no dryer queue, no drying receipt and no cooldown panel. `desks.postharvest` is an `unknown` slice (`protocol.ts:950`) and `context.desks.storage` exposes no dryer.
+  - `market-depth.tsx:252` `BuyerBoard` can show a per-buyer net comparison, but `market-desk.tsx:700` calls it without a `lot`, so the estimate table never renders.
+  - The risk table (`storage-desk.tsx:383`) is capped at 20 rows and the passport list at `max-h-64` (`storage-desk.tsx:93`) with no filter, so a multi-product farm loses lots below the fold.
+  - No cool-chain card exists for milk beyond the bulk tank gauge, and no shelf-life meter exists for graded produce or flowers; `processing-desk.tsx:95` lists shelf life only as a hint line.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

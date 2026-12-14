@@ -129,3 +129,21 @@ Legend: yes = fully supported today; partial = some evidence or engine backing b
 - Ledger posting, trial balance and period close are engine authority (`ledger.ts:146-181`, `476-514`, `554-601`); the UI displays them and never re-sums in secret.
 - The closed-period guard belongs to the ledger; the desk shows its verdict rather than assuming a seal. Today the close tool reopens the ledger (`finance-tax.ts:402-405`), so the guard must be finished in the engine first.
 - If a period's status is not published, the badge keeps an honest unavailable state.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-04-information-integrity-interaction-validity.md`.
+- **Delivered since the report** (wave run, per the area plan): evidence drawer, release panel + `GET /release`, integrity and run-verify tabs (Boundaries/Records/Money), info workbench, scheduler fairness.
+- **Still open:**
+  - Postings are invisible by construction: `collectEntityRecords` skips `ledger`, `events`, `notices` and `scheduled` (`records.ts:17-30`), and `TurnContext` has no ledger field (`protocol.ts:1191-1219`). The player cannot inspect a single posting.
+  - The finance desk's "NAV breakdown" looks like a ledger but is not one: it merges the finance observation slice and NAV-like records through `navBreakdown` (`finance-plan.ts:441-477`) and renders asset/liability buckets with a derived residual (`finance-desk.tsx:773-806`). The caption says "as reported", which is honest, but it is not the trial balance from postings.
+  - `LedgerTable` is a shared presentation component already used for settlement line items (`action-dialog.tsx:296-307`), so the visual idiom for a balanced ledger exists; it is simply never fed the actual ledger.
+  - `close_period` is a real tool (`finance-tax.ts:380-438`): it refuses a second close via the marker (`390-398`), calls `closePeriod` (`ledger.ts:554-601`), publishes a `PERIOD_CLOSED` notice (`412-420`) and returns the trial balance and balance sheet (`423-434`). But it then sets `closed: false` (`402-405`) and nothing else in the engine reads `period_closed:` - a grep finds the marker only in `finance-tax.ts:389,446-447`. The seal is a label, not a guard.
+  - `postLedgerEntry` does refuse a closed ledger with the close tick in its message (`ledger.ts:160-164`), but that state lasts only inside `closePeriod`; after the tool returns, the ledger is postable again. A Night batch or a later fee can post into the "closed" year.
+  - `closePeriod` with no income or expense balances returns a closed ledger without a retained-earnings posting (`ledger.ts:580-582`), so a close can seal an empty period with no visible trial-balance change.
+  - `assertLedgerBalanced` (checking every posting and the global totals) is real (`ledger.ts:429-459`) and runs on each posting (`ledger.ts:255`) and in state invariants (`invariants.ts:1138`), but its failures are engine errors with no player-facing surface.
+  - The trial balance is a 56-account list including zero balances (`ledger.ts:476-484`, chart at `62-117`); no UI groups or filters it.
+  - The Manual surface can call `close_period` and `get_balance_sheet`, but its result card shows only a code and message (`PlayScreen.tsx:640-655`), so the returned `trialBalance` and `periodStatus` are discarded.
+  - The Integrity desk, which the prompt names as the period evidence home, has no period, ledger or trial-balance card - its panels are chains, NAV residual, duplicate ids, collateral, insurance and futures (`integrity-desk.tsx:244-675`).
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

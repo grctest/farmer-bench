@@ -143,3 +143,22 @@ Legend: yes = the flow exists and is legible end to end; partial = a generic or 
 - Carcass grading rules and buyer prices are engine/catalog truth.
 - Facility compliance categories (CFO thresholds) are engine rules; the UI translates them to plain language.
 - THI weather and storm/power events come from environmental systems.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-05-livestock-and-wildlife.md`):
+  - complete herd projection
+  - shop species cards
+  - herd standstill/withdrawal
+- **Still open** (this report's own Gaps):
+  - No phase strip: `cattlePhaseForAgeDays` and `cattlePhaseGainFactor` (`livestock-ration.ts:145-162`) are engine-only; the herd page has no phase row at all (`animals-desk.tsx:687-751`). - still open
+  - No finish curve: `avgWeightKg` is a single Production-card number (`herd-plan.ts:332-341`), while the market weight (650 kg) and market-ready derivation live in `livestock-cohorts.ts:1535-1552`. - still open
+  - No grade forecast or explanation: the beef grade ladder is in `livestock-processing.ts:279-345` and `get_cull_quote` in `quotes.ts:427`, but the Sell tab only lists linked records (`animals-desk.tsx:730-744`). - still open
+  - No days-on-feed clock: `HerdObservation` exposes `daysSinceBirth` (`observe.ts:1254-1267`) but no days on feed, so "day 84 of 180" cannot be rendered without a new projection. - still open
+  - No sell-now/hold compare: nothing on the client reads daily gain or feed cost, and no read-only projection exposes them. - still open
+  - Facility compliance character is absent: housing shows only capacity (`animals-desk.tsx:999-1034`); there is no CFO/non-CFO plain-words note. - still open
+  - Pen condition, mud and ventilation have no view; heat is only an alert word on the map (`farm-board.tsx:101-116`). - still open
+  - The empty state has no placement cost or 180-day expectation (`animals-desk.tsx:934-935`). - still open
+  - AI visibility is domain-level tool names with error counts (`decision-trace.ts:25-41`); no grade outcome per decision. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

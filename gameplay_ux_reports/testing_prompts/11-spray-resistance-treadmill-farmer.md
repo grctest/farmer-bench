@@ -134,3 +134,20 @@ Legend: yes = the mode has the surface and the evidence behind it; partial = the
 - Sprayer hygiene, rinsate legality and the contamination debit are engine authority (`sprayer-hygiene.ts`); the UI shows the costs.
 - Drift complaints and neighbour standing are community authority (`community.ts`); the UI shows the record.
 - Injury hazard and PPE effects are safety authority (`labor-system.ts`); the UI shows the factor.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-16-testing-probes.md`.
+- **Delivered since the report:** proof receipt; envelope witness; call-id replay/conflict ledger; integrity "Try it" drawer with findings; provenance seal; honesty formatters. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - The Pest desk is a record browser first and a decision surface second: the pressure meter and resistance segments only appear after selecting a record (`pest-desk.tsx:369-395`), so there is no at-a-glance "which field is over threshold and how close is resistance".
+  - Resistance history counts modes and uses a heuristic band, but the engine's real trajectory (`resistanceStampAfterPass`, `resistanceFactorAfterSpray`, `application-constraints.ts:1791-1860`) is never surfaced; the player sees a count, not the efficacy that is left.
+  - There is no sprayer card: last product, cleanout state and contamination per machine exist in the engine (`manage_sprayer status` returns `residueProductId`, `lastCleanoutDay`, contamination maps `sprayer-hygiene.ts:226-270`) and in `context.records`, but nothing assembles them.
+  - The changeover refusal arrives after submit; the "clean or override" choice is not presented as a priced pair anywhere.
+  - The illegal rinsate path is a generic boolean in a generic form; the 25% detection chance is never stated before the choice, which is exactly the honesty failure the prompt warns about.
+  - Re-entry exists only as a number inside a chip if a record happens to report `rei` (`pest-desk.tsx:958-986`); there is no banner, no countdown and no field-work block message.
+  - A drift complaint is counted but not narrated: the Neighbours desk shows a complaint total and reputation fields, not "wind drift on the neighbour's field, standing -8".
+  - The triage wizard's preview is honest ("values come from reported records only", `pest-triage-wizard.tsx:306`) but thin: it does not enumerate the label checks, the expected efficacy after resistance, the re-entry, or the sprayer changeover it will trigger.
+  - The season says nothing about the treadmill: no measured yield or quality difference, no score comparison against a rotation strategy, and no "found no effect" honest alternative.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

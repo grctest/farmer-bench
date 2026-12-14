@@ -131,3 +131,21 @@ Legend: yes = the surface supports it today; partial = an adjacent element exist
 - Performance budgets, the committed baseline and the profile comparison are validity authority.
 - Calibration band acceptance is validity authority.
 - The release gate consumes the performance and calibration verdicts; the UI displays them.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-04-information-integrity-interaction-validity.md`.
+- **Delivered since the report** (wave run, per the area plan): evidence drawer, release panel + `GET /release`, integrity and run-verify tabs (Boundaries/Records/Money), info workbench, scheduler fairness.
+- **Still open:**
+  - No frontend or route reads the performance machinery. Only `scripts/validity-gates.ts:38-45` imports `runPerformanceProfile`, `performanceBaselineRows` and the comparisons; the run report builds validity from manifest/archive/ranking/outcome/provenance only (`src/_elysia/app/src/validity-summary.ts:141-147`, `routes/runs.ts:588-609`).
+  - Two unrelated budget systems exist with no unified view: `PERFORMANCE_BUDGETS` (tick 50 ms, observation 25 ms, ...) at `performance.ts:34-49`, and the profile baseline `expectedP95Ms` x3 at `:592-605`. The profile rows' "budget" is only the derived limit (`:710`), because the budget labels do not match the profile labels.
+  - `--collect` still uses the non-strict comparison (`validity-gates.ts:670-671`), so a label missing from the baseline silently passes in the release evidence path (`performance.ts:638-642`) while `--profile` now fails it. The two commands disagree about the same profile.
+  - Release never runs `--profile` (`release.ts:118-189`): the new baseline identity and per-label rows never reach a release decision; only `--collect`'s parity comparison is folded into `publishable` (`validity-gates.ts:677-678`).
+  - Warmup elapsed time is not recorded at all: `measureProfile` runs warmups then discards their timings (`performance.ts:283-285`), and the profile keeps only `warmupSamples`/`timedSamples` counts (`:238-239`), so the prompt's warmup-vs-budget column cannot be filled from the artifact.
+  - Failure strings name the p95 and the limit but not the baseline value (`performance.ts:645`, `:673`); the baseline is only in the row's `baselineP95Ms`/`deltaMs` (`:715-717`), which no surface prints.
+  - Calibration acceptance is buried in JSON (`calibration-report.ts:1408-1441`); the bands that drove the disposition are not named in the V8 evidence string, which lists only failing metric ids (`gates.ts:917-925`).
+  - There is no per-label "not exercised" row state: `PerformanceBaselineRow` is within/exceeded/no-baseline only (`performance.ts:688`), and absence is a separate `labelCoverage.missing` list (`validity-gates.ts:302-307`).
+  - The contract test covers within/exceeded/no-baseline rows and the strict no-baseline failure (`tests/unit/zz-todo-v3-contracts.test.ts:260-323`), but it cannot run here because `fast-check` is missing from `node_modules` (imported at `:7`) - an environment gap, not a UI surface.
+  - No probe, wiring panel, advisory label, calibration row or finding exists anywhere in the dashboard, including the Integrity desk (`src/_astro/src/components/game/integrity-desk.tsx:250-738`) and the run Evidence card (`src/_astro/src/components/play/evidence-card.tsx:72-124`).
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

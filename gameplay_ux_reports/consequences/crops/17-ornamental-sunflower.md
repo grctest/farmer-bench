@@ -128,3 +128,19 @@ Legend: yes = a dedicated surface exists today; partial = reachable through a ge
 - The 720 °C·d per-cut cycle, bloom, flower-quality and vase-life models are engine calibration; the UI displays them.
 - The `fs25_boosted` hive response, sclerotinia host groups and cooler capacity are engine truth.
 - Florist A/B/C/cull grades, the demand cap and settlement are engine and catalog truth; the UI never recomputes them.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-01-consequence-chains.md`.
+- **Delivered since the report** (wave run, per the area plan): work-window strip with wrap-around, alert ranking/dedupe/critical floor, HUD deadline pin, herd care-due card.
+- **Still open:**
+  - The three-cut season is published (`flowerCutting`) and read nowhere; the cut windows Jul 5-25, Aug 5-25, Sep 5-25 are enforced by `flower-contract.ts:120-140` but a student only meets them as a post-submit rejection.
+  - The hive is the prompt's second lever - `fs25_boosted` sensitivity 0.5 and 0.5 hives/ac (`bees.ts:614-620,656`) - yet the pollination block is projected only at the flowering stage (`observability.ts:767-830`) and there is no hive card, no effect of a missed hive on the expected stem grade, and no Guided `manage_bees`.
+  - Nothing in the UI distinguishes `sunflower_flowers` (bunch, ornamental, 8 stems/bunch, 1.2 lb net) from the oilseed `sunflower` crop (`flower-contract.ts:52-85`). The lot and sale surfaces show a product id and a unit, so the misconception the prompt names is unaddressed.
+  - Heat and lodging are real engine inputs (`floweringHotDays`, `hailDamagePct`, `observability.ts:708-714`) but no sunflower-specific warning reads them; the generic Alerts tab shows ten priority-sorted lines (`journal-panel.tsx:346-362`).
+  - Sclerotinia rotation pressure is published (`rotationPathogenPressure`, `observability.ts:691-697`) and the host group exists (`crop-quality.ts:1626`), but the rotation hint in the crop desk only knows legume/continuous-crop cases (`crop-plan.ts:190,216-247`).
+  - The cooler board, vase-life countdown, demand headroom at the point of sale and cull disposal are missing exactly as in the cut-flower case: the flower enterprise summary sits in Finance (`finance-desk.tsx:726-779`), not by the lot.
+  - Cull lots have no visible exit; the sale path refuses them but the Guided `dispose` verb is waste collection, not flower disposal (`action-catalog.ts:574-580`).
+  - There is no empty state and no glossary entry for lodging, cull or vase life; first-use terms fall back to `explainCode`'s generic text (`language.ts:32-38`).
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

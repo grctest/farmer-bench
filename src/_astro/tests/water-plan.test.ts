@@ -4,11 +4,12 @@ import {
   assetWatchRows,
   blockedAccessRows,
   capacityStatus,
-  energySiteRows,
   droughtBand,
+  energySiteRows,
   irrigationEstimate,
   irrigationPlanner,
   irrigationSettlement,
+  rightExpiryNotice,
   rightRenewal,
   sensorConfidence,
   stageWindow,
@@ -229,6 +230,31 @@ describe('rightRenewal', () => {
   });
 });
 
+describe('rightExpiryNotice', () => {
+  test('words expiry from the published year and the session year', () => {
+    expect(rightExpiryNotice(4, 1)).toEqual({
+      label: '3 years left',
+      tone: 'future',
+    });
+    expect(rightExpiryNotice(2, 1)).toEqual({
+      label: '1 year left',
+      tone: 'future',
+    });
+    expect(rightExpiryNotice(1, 1)).toEqual({
+      label: 'expires this year',
+      tone: 'due',
+    });
+    expect(rightExpiryNotice(0, 1)).toEqual({
+      label: 'expired',
+      tone: 'expired',
+    });
+  });
+
+  test('claims nothing when the right publishes no expiry year', () => {
+    expect(rightExpiryNotice(undefined, 1)).toBeUndefined();
+  });
+});
+
 describe('winterisationChecklist', () => {
   test('lists boolean-ish winter items and ignores year/day numbers', () => {
     const checklist = winterisationChecklist([
@@ -420,7 +446,12 @@ describe('waterServiceView', () => {
     const [row] = waterServiceView([
       { id: 'F-1', waterService: { status: 'ok' } },
     ]);
-    expect(row).toEqual({ fieldId: 'F-1', sourceId: 'none', kind: 'unknown', status: 'ok' });
+    expect(row).toEqual({
+      fieldId: 'F-1',
+      sourceId: 'none',
+      kind: 'unknown',
+      status: 'ok',
+    });
   });
 
   test('is empty when no field publishes the block', () => {
@@ -454,7 +485,10 @@ describe('waterSourceOptions', () => {
       ],
     };
     expect(
-      waterSourceOptions([{ fieldId: 'F-1', waterBudget: sources }, { fieldId: 'F-2', waterBudget: sources }]),
+      waterSourceOptions([
+        { fieldId: 'F-1', waterBudget: sources },
+        { fieldId: 'F-2', waterBudget: sources },
+      ]),
     ).toEqual([
       {
         id: 'src-well',
@@ -549,7 +583,9 @@ describe('irrigationPlanner', () => {
   });
 
   test('leaves unpublished values absent', () => {
-    expect(irrigationPlanner([{ fieldId: 'F-9' }])).toEqual([{ fieldId: 'F-9' }]);
+    expect(irrigationPlanner([{ fieldId: 'F-9' }])).toEqual([
+      { fieldId: 'F-9' },
+    ]);
     expect(irrigationPlanner([])).toEqual([]);
   });
 });
@@ -633,9 +669,7 @@ describe('assetWatchRows', () => {
         affects: ['field_access'],
       },
     ]);
-    expect(blockedAccessRows(rows).map((row) => row.assetId)).toEqual([
-      'IF-1',
-    ]);
+    expect(blockedAccessRows(rows).map((row) => row.assetId)).toEqual(['IF-1']);
   });
 });
 

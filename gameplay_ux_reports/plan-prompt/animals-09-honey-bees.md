@@ -138,3 +138,21 @@ Legend: yes = a dedicated surface exists today; partial = reachable through a ge
 - Honey and pollination prices and contract terms are catalog/engine truth.
 - Bloom calendars, weather and drift exposure come from environmental systems.
 - Crop yield effects are engine seam rules; the UI shows the resulting change.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-05-livestock-and-wildlife.md`):
+  - pond/wildlife/beneficial cards
+  - shop species cards
+  - herd standstill/withdrawal
+- **Still open** (this report's own Gaps):
+  - The apiary is projected (`desks.apiary`, `protocol.ts:936`; `observe-views.ts:3722-3850`) but rendered only as a filtered scalar strip and a contract list inside the Neighbours desk (`neighbours-desk.tsx:285-291`) - the hives, mites, queens, stores and winter risk never reach a player. - _likely addressed - verify_ (wave: "pond/wildlife/beneficial cards")
+  - The shop's Animals tab never mentions bees (`shop-dialog.tsx:114-123`), and the redirect copy (`language.ts:29`) is dead because the schema excludes bees (`livestock.ts:115`). - _likely addressed - verify_ (wave: "shop species cards")
+  - `action-catalog.ts` has no apiary verbs at all; `manage_bees` and `get_bee_treatment_guard` are tool-index entries only. - _likely addressed - verify_ (wave: "pond/wildlife/beneficial cards")
+  - `miteDynamics.predictedThresholdDay` is published as `null` (`observe-views.ts:3813-3822`), so the promised day-190 peak marker has no data behind it yet. - still open
+  - No hive grid, no dead-colony card with a cause and a replace action, no stores bar, no winter-prep checklist. - still open
+  - No pollination chip on a crop card and no spray-on-own-bloom warning in the apiary flow (the only hive-aware spray warning lives in the pest triage wizard, `pest-triage-wizard.tsx:194-199`). - _likely addressed - verify_ (wave: "pond/wildlife/beneficial cards")
+  - `suggestions.ts:97-341` has no mite-clock or winter-stores nudge; `tutorial.ts:70-107` has no apiary objective. - _likely addressed - verify_ (wave: "pond/wildlife/beneficial cards")
+  - No autonomy label on AI-chosen treatments, splits or harvests. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

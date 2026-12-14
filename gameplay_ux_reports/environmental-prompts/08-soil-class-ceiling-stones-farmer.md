@@ -130,3 +130,19 @@ Legend: yes = a dedicated, labeled player-facing surface; partial = the value is
 - Crop yield settlement remains engine authority; the ceiling-adjusted plan preview needs an engine projection before the UI can show it.
 - The class ceiling table lives in catalog calibration (`catalog/data/realism/grading.json`); the UI reads it through the engine.
 
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
+- **Delivered since the report:** regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - **The class is a hidden number.** `soilClass` and its multiplier are on every field observation but no component reads them, so the player never learns that Riverbend can outgrow Mill Field.
+  - **The ceiling never reaches a decision.** The planting wizard shows soil temperature and water but no yield expectation, ceiling-adjusted or otherwise (`season-plan.ts:30-88`).
+  - **Compaction is a chip, not a consequence.** A single percent badge (`crop-plan.ts:149-159`) does not name the wet pass that caused it, the yield drag, or the lighter-machine alternative.
+  - **Stone dockage stops at the field gate.** The planner reads the standing survey (`field-ops-plan.ts:35-76`) but nothing closes the loop with the bruise dockage settlement after harvest.
+  - **Lime is a note in a pH gauge.** `limeStatus` and `limeStale` are folded into one muted line (`input-plan.ts:322-337`); there is no age, no fresh/stale chip and no response arrow.
+  - **The grade card is a lot table.** Grade and moisture appear, but test weight, damage and the stone dockage line do not (`crop-desk.tsx:621-697`).
+  - **No ceiling-versus-management story.** Nothing separates "this field cannot do better" from "you worked it wet", so a poor season looks like bad luck or bad play with no way to tell.
+  - **No glossary support** for soil class, compaction or stale lime; `glossary.ts` covers test weight, dockage and grade (`src/_astro/src/game/glossary.ts:93,107,121`) but not the soil mechanics.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

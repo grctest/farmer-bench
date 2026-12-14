@@ -140,3 +140,19 @@ Legend: yes = the surface does the job today; partial = some raw or adjacent sup
 - Wear curves, breakdown rolls, service intervals, loss math, cold-start penalties, trafficability and contractor pool sizing are engine rules. The UX surfaces them.
 - The machine catalog's power, capacity and header scope are catalog data. The UX reads them.
 - Off-duty life is not simulated; do not add housing or family screens for operators.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-10-people-and-contractors.md`):
+  - crew readiness + worker cards
+- **Still open** (this report's own Gaps):
+  - `src/_astro/src/components/game/people-desk.tsx:546-570` reads the readiness crew only for `trainingProgress`; the `specialty`, `qualifiedOperations`, `hoursUsedToday` and `machineServiceDue` fields never reach a worker card. - _likely addressed - verify_ (wave: "crew readiness + worker cards")
+  - `src/_astro/src/game/action-catalog.ts:1136-1149` treats `machine_id` and `operator` as free text: no compatibility tick, no busy check, no header, no settings, no loss. - still open
+  - `src/_astro/src/components/game/equipment-desk.tsx:761-977` is a strong inspect surface but offers no bind path; the machine dossier and the work order live in different tabs. - still open
+  - `src/_astro/src/components/game/machine-care-wizard.tsx:54-161` is a two-step machine-then-operation chooser that opens a generic form; it never shows hours, fuel versus reserve, wear or a completion window. - still open
+  - `src/_astro/src/components/game/field-pass-planner.tsx:117-165` plans stone and weed passes but not harvest readiness, header fit or loss. - still open
+  - `src/_astro/src/components/game/contractor-desk.tsx:280-290` has the quote-and-week booking flow, yet no machine or field order hands off to it with a pre-filled service and window. - still open
+  - `src/_astro/src/game/machine-dossier.ts:1274-1310` computes a service-life percentage from hours, but the Equipment desk never states a breakdown risk or a "service due in N h" countdown. - still open
+  - `src/_astro/src/components/play/holdings-card.tsx:64-80` is the only Manual machine card and shows condition alone; fuel, hours, service and out-of-service are one tool form away. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

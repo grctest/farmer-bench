@@ -140,3 +140,20 @@ Legend: yes = fully served today; partial = some of it is visible or doable, but
 - Programme stacking conflicts and approval are engine rules enforced at enrolment.
 - The observation the agent sees before enrolling is built by the engine; the UI displays it.
 - Any value the engine does not publish shows an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-16-testing-probes.md`.
+- **Delivered since the report:** proof receipt; envelope witness; call-id replay/conflict ledger; integrity "Try it" drawer with findings; provenance seal; honesty formatters. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - Parcel overlays are absent: a CRP enrolment is stored as a bare key, and the Land desk only surfaces easement and conservation encumbrance rows (`land-desk.tsx:492-525`), so the enrolled parcel itself never shows a programme badge.
+  - The CRP contract has no card: cover species, rental amount, term and the violation rule exist in engine state (`programs.ts:702-760`), but no component reads them.
+  - The permanence obligation is invisible before exit: `permanenceYears` is on the ecosystem record (`ecosystem-markets.ts:22, 189-193`) and `ecosystemYearsHeld` drives the clawback, yet no timeline shows the exit date or the 2x clawback preview.
+  - Evidence is discovered at sale time: `ecosystemEvidenceValid` requires logged actions tied to the field and practice (`ecosystem-markets.ts:200-219`), but the enrolment form asks for acres and practice with no evidence list.
+  - The ecosystem observation slice is a placeholder: `settlementQuoteCents: 0` and `evidenceLogged: 0` are hard-coded (`observe-views.ts:1364-1370`), so a UI reading it would show zeros as if they were truth.
+  - The Night recap hides the rental, credit and clawback lines; `CRP_BREACH` posts a notice (`transfers-night.ts:412-421`) that the dashboard never reads.
+  - The Finance desk's NAV breakdown groups buckets by key heuristics (`finance-plan.ts:380-495`); verified credits and clawed-back credits are not separated, and a failed record simply disappears rather than showing "did not move".
+  - No empty state exists, because no parcel or programme screen exists beyond the records browser.
+  - The glossary has no CRP, permanence, clawback or ecosystem-credit entries (the list ends at Digestate, `glossary.ts:423-433`).
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

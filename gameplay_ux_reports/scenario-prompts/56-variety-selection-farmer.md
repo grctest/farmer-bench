@@ -139,3 +139,20 @@ Legend: yes = a named dashboard surface covers it; partial = a raw record, gener
 - Soil-class yield multipliers, lime staleness, compaction and stone damage are engine models.
 - Seed pricing, deposits, supplier fills and strikes are engine rules.
 - Refuge and seed-SKU gates, stewardship fines and specialty settlement are engine authority.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): flower stand/lot detail; herd-work slice; field-card primitive; workspace tabs; ~75 code sentences.
+- **Still open:**
+  - Varieties are absent from the client contract. `observation.ts:1150-1167` projects only crop-level catalog fields (`cropId`, `name`, `category`, `seedRateQuantity`, `daysToMaturity`, `standLifeYears`); `TurnContext` (`protocol.ts:1191-1219`) has no variety slot and `CropDeskView` carries only `fieldHistory` (`protocol.ts:964-966`).
+  - The Crop desk offers one Plant button per crop with no variety choice (`crop-desk.tsx:186-251`), and the crop guide repeats the same catalog traits (`crop-desk.tsx:864-913`).
+  - `get_variety_ranking` returns yield and cold-risk factors with reasons (`observe.ts:1582-1680`), but it is a specialist read tool: it appears only in More tools and desk quick actions, never as a chore. - likely addressed - verify
+  - The plant form exposes only required args plus `machine_id`/`operator` (`action-catalog.ts:1157-1186`); depth, downforce, seed SKU and variety stay hidden unless typed into the raw JSON editor (`action-dialog.tsx:200-210`).
+  - There is no field-fit card: `fieldStress` (`crop-plan.ts:71-174`) never reads `soilClass`, `stoneLoad`, lime age or past crops, and `phStatus` (`input-plan.ts:262-345`) shows one farm-wide pH gauge, not per-field values.
+  - Seed lots are aggregated product rows (`input-plan.ts:454-549`) with no variety SKU, trait licence or premium; `CropInputsCard` renders them as plain lines (`crop-desk.tsx:441-505`).
+  - There is no order drawer, no pending-order ETA, no cancel-with-refund preview, and no refuge planner; the refuge fields are bare numbers in a generic schema form.
+  - There is no stewardship panel and no route for it: the office tabs (`office-dialog.tsx:53-189`) have no stewardship section, and the Crops tab only filters records and actions (`office-dialog.tsx:61-66`); the glossary lacks "refuge", "cleanout" and "seed SKU" (`glossary.ts:18-431`).
+  - The stand card (`field-stand-card.tsx:161-266`) shows emerged plants, crust loss and a replant button, but not the variety, the seed actually consumed, establishment factors or the expected-yield note.
+  - `suggestions.ts:97-341` has no variety, refuge or seed-stock nudge, and `tutorial.ts:70-107` teaches only five generic objectives; `hints.ts:3-32` has no seed-order hint.
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

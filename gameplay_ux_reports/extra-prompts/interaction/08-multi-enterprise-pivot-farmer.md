@@ -128,3 +128,20 @@ Partially supported - purchases already run through a preview-and-confirm action
 - Purchase routing, delivery and setup requirements are engine state; the UI does not assume a purchase is instantly productive.
 - A pre-purchase domain-delta projection is not currently published; until it is, the UI can only show an expected label.
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-04-information-integrity-interaction-validity.md`.
+- **Delivered since the report** (wave run, per the area plan): evidence drawer, release panel + `GET /release`, integrity and run-verify tabs (Boundaries/Records/Money), info workbench, scheduler fairness.
+- **Still open:**
+  - The engine plan and its versions are invisible: the protocol publishes the slice (`protocol.ts:953`) and no UI reads it, so a recorded plan cannot guide, warn or be amended from the dashboard.
+  - There is no Enterprises strip and no enterprise card anywhere; the Farm board's building tiles (`farm-board.tsx:280-320`) are structures, not active domains.
+  - The Shop offers livestock and machinery but not bees or land (`shop-dialog.tsx:8-16`), so the four-way pivot is split across three entry points with different affordances.
+  - A purchase never says which domain it activates or that the plan will need updating; the action preview is schema-shaped, not farm-shaped (`action-dialog.tsx:190-226`).
+  - The published `domains` and `capabilities` are dropped by the projection, so a half-configured enterprise is only a generic alert sentence.
+  - No stale-plan state exists, so nothing can show the old plan greyed with "recorded before your pivot".
+  - The "plan" the player meets in Guided Farm is the staged batch tray (`plan-tray.tsx:39-113`; `plan.ts:3-16`), which is a one-shot chore list, not the season plan - the two names collide with no explanation.
+  - There is no pivot recap, no domain-added count, and no statement that the season length and phases did not change.
+  - The season summary shows no seed in Guided Farm, so a pivot/no-pivot comparison under the same seed is not discoverable in play.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

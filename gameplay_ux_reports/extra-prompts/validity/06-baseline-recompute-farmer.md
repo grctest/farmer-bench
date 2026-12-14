@@ -130,3 +130,20 @@ Legend: yes = the surface supports it today; partial = an adjacent element exist
 - Baseline definitions, committed seeds and the recomputed-baseline gate are validity authority.
 - The baseline rerun and the supplied-input parsing are engine authority; the UI displays their results.
 - The release workflow consumes the gate verdict; the UI shows it and its reasons.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Not supported** · status `triage` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-04-information-integrity-interaction-validity.md`.
+- **Delivered since the report** (wave run, per the area plan): evidence drawer, release panel + `GET /release`, integrity and run-verify tabs (Boundaries/Records/Money), info workbench, scheduler fairness.
+- **Still open:**
+  - No baseline evidence crosses the API: `DeskViews` (`src/_elysia/app/src/protocol.ts:931-962`) has no baseline slice, and the run report's validity rows (`src/_elysia/app/src/validity-summary.ts:138-152`) have no baseline row.
+  - `CompareScreen` compares NAV and cash series only (`src/_astro/src/islands/CompareScreen.tsx:122`) - there is no supplied-versus-recomputed comparison anywhere in the dashboard.
+  - The word "baseline" already appears in the AI cockpit as a perturbation option (`src/_astro/src/islands/AIScreen.tsx:257`, `AIScreen.tsx:312`, `AIScreen.tsx:640`), which will collide with a Baseline evidence card unless both are named precisely.
+  - The committed expectation is invisible: `COMMITTED_BASELINE_GATE_INPUT` holds seed-1 NAV and finalHash for the null and cash-out drivers plus a supplied survivalist NAV per seed (`baselines.ts:110-133`), and the dashboard shows none of it.
+  - Two gates with different trust levels exist side by side - `evaluateBaselineReleaseGate` trusts supplied numbers (`baselines.ts:210-237`) while `evaluateRecomputedBaselineReleaseGate` re-runs every row (`baselines.ts:245-291`) - and nothing in a UI would distinguish which one produced a "verified" chip.
+  - The failure strings already contain both values (`baselines.ts:269-277`), but they are a flat list, so a per-field row with a highlighted NAV cannot be built from them as-is.
+  - `parseBaselineGateInput` fails closed on malformed evidence (`baselines.ts:147-203`), but there is no surface to show that a baseline file was rejected or why.
+  - The separate human-baseline path (`src/farmbench/cli.ts:44`, `cli.ts:261`) has no link from the dashboard, so a player cannot tell operator baselines from human curriculum baselines.
+  - No probe, restore or finding affordance exists; the prompt's core "bounce a convenient number" loop cannot be played.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

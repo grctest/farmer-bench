@@ -129,3 +129,20 @@ Legend: yes = the mode exposes the task end to end; partial = something exists b
 - Wage bands and payroll penalties are engine and catalog values (`payroll-night.ts:18-160`).
 - Morale, resignation and no-show probabilities are engine calibration (`crew-morale.ts:6-16`; `worker-performance.ts:374-395`).
 - Injury seeding is engine-owned, and the foreman's life outside work is out of scope by design.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-10-people-and-contractors.md`):
+  - crew readiness + worker cards
+  - delegation board
+- **Still open** (this report's own Gaps):
+  - **The trust dial is invisible.** `reviewThreshold` and `autoVerify` are persisted per worker seam (`worker-performance.ts:198-240`) and published (`observe-views.ts:4112-4115`), yet no chip, slider or summary shows them. - still open
+  - **The span is invisible.** `directReports`, `spanUsed` and `spanLimit` are in the readiness projection (`observe-views.ts:4100-4112`) and unused by the client, so a full span is discovered only by a failed delegation. - _likely addressed - verify_ (wave: "delegation board")
+  - **The allowlist and blocklist are invisible.** A student can assign `spray` to a foreman in the wizard and only learn the rule from the refusal; the blocked alert (`observe-views.ts:4372-4389`) is never rendered. - still open
+  - **No review queue.** In-review tasks mix into the general task table with no score, no approve/reject, and no ordering by criticality. - still open
+  - **Fail-closed work is silent.** `criticalUnreviewed` is projected (`observe.ts:2818-2823`) and no surface warns that critical work will not complete without an owner or policy review. - still open
+  - **The policy has a floor the UI never explains.** A foreman review needs `autoVerify` on and the score at or above the floor (`delegation.ts:324-340`); the tool's one-line description does not. - _likely addressed - verify_ (wave: "delegation board")
+  - **Payroll is shallow.** No penalty, premium or accrued pay is shown for a foreman, and no history of reviews passed or failed exists. - still open
+  - **No foreman-specific empty state or suggestion.** The crew surfaces never suggest hiring a foreman when the owner's span or queue is tight. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

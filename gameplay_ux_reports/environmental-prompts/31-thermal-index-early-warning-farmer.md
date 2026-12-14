@@ -125,3 +125,17 @@ Legend: yes = dedicated player-facing surface; partial = reachable through a gen
 - The nightly herd pass owns the condition and production outcomes that follow a warning; the UI reports them (`src/farmbench/engine/livestock-tick.ts`).
 - Weather generation decides the days that drive the indices; the UI attributes them.
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
+- **Delivered since the report:** regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - **`coldDanger` never reaches the board or suggestions.** `herdAlerts()` checks `heatDanger`, `beddingDry` and `withdrawalBlocked` only (`src/_astro/src/components/game/farm-board.tsx:102-107`), and the herd suggestion checks `heatDanger` only (`src/_astro/src/game/suggestions.ts:222-258`), although the care wizard reads both (`src/_astro/src/game/season-plan.ts:193-198`).
+  - **Indices without band words.** `thi`, `windChillC` and `thermalThreshold` are numbers (`src/farmbench/engine/observe-views.ts:3555-3570`); nothing translates them into `Caution`, `Danger` or `Extreme` for a student.
+  - **The index and the animal blur.** `heatDanger` mixes the day's weather with a herd-level flag, so the player cannot tell `hot day` from `the herd is suffering` - the separation the prompt requires.
+  - **A danger flag can have no response beside it.** Feedlot and layer heat windows alert (`src/farmbench/engine/observe-alerts.ts:1604-1660`), but a dairy herd at `heatDanger` gets no alert, and no card groups the affected herds with their available actions.
+  - **Alerts are a capped list, not an inbox.** The alerts tab slices to ten summaries (`src/_astro/src/components/game/journal-panel.tsx:346-360`), with no fired/answered state and no per-index cards for heat versus cold.
+  - **No season accounting.** Nothing counts band days or sets responses beside outcomes (`src/_astro/src/game/season-recap.ts:295-303`).
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

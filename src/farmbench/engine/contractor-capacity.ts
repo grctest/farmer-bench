@@ -382,16 +382,12 @@ export function bookContractor(options: {
     quote,
     contextForWeek(weekIndex),
   );
-  // Standing changes queue priority, never headcount: cap the adjusted figure
+  // Standing changes queue priority, never headcount: the shared helper caps
   // at the physically free crew-days so a trusted farm cannot book more than
   // the regional pool actually holds.
-  const physicalFreePct = contractorRemainingCapacityPct(
-    quote.poolCrewDays,
-    quote.bookedCrewDays + bookedCrewDaysForWeek(weekIndex),
-  );
-  const availableCrewDays = Math.min(
-    Math.floor((remainingCapacityPct / 100) * quote.poolCrewDays),
-    Math.floor((physicalFreePct / 100) * quote.poolCrewDays),
+  const availableCrewDays = contractorAvailableCrewDays(
+    quote,
+    contextForWeek(weekIndex),
   );
   if (remainingCapacityPct > 0 && crewDays <= availableCrewDays) {
     const rateCents = contractorQuotedRateCents(
@@ -449,6 +445,29 @@ export function contractorAdjustedRemainingPct(
   return reputationAdjustedContractorCapacityPct(
     drawn,
     context.contractorScore ?? 50,
+  );
+}
+
+/**
+ * Crew-days this farm can actually book in one quoted week.
+ * Purpose: one figure for both the booking gate and the published shelf row,
+ * so "left" is never re-derived from pool minus bookings in the UI. Standing
+ * raises the adjusted share but never above the physically free crew-days.
+ * Owner: this capacity model. Sync: bookContractor and the observation call it
+ * with the same quote and context, so a hint and a later booking agree.
+ */
+export function contractorAvailableCrewDays(
+  quote: ContractorWeekQuote,
+  context: ContractorCapacityContext = {},
+): number {
+  const remainingCapacityPct = contractorAdjustedRemainingPct(quote, context);
+  const physicalFreePct = contractorRemainingCapacityPct(
+    quote.poolCrewDays,
+    quote.bookedCrewDays + (context.bookedCrewDays ?? 0),
+  );
+  return Math.min(
+    Math.floor((remainingCapacityPct / 100) * quote.poolCrewDays),
+    Math.floor((physicalFreePct / 100) * quote.poolCrewDays),
   );
 }
 

@@ -141,3 +141,20 @@ Legend: yes = the requirement is directly supported; partial = the data or a fra
 - The Night order for rent (`obligations-night.ts:350-460`), the NAV treatment of leased land (`scoring.ts:1550-1560`) and acreage program keys and spot checks are engine authority.
 - Releasing fields and parcels on termination is engine work; the UI can only warn until it exists.
 - Any value the engine does not publish (for example a projected renewal rent) keeps an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-15-scenario-personas-business.md`): typed infrastructure/farm-plan/negotiation/custom-hire/land-enterprise slices; desk KPI chrome; inbox receipt with state hash/NAV/entity refs.
+- **Still open:**
+  - `src/_astro/src/components/game/land-desk.tsx` has no Tenancy header: it never says "you own no land", never sums leased acres by structure, and shows `noticeDays` as a static term field rather than days remaining.
+  - No lease board: `LeaseFile` (`land-plan.ts:18-25`) drops installments, renewal status, structure, share basis and the landlord; each lease has no Settle, Give notice, Renegotiate or End verb.
+  - `src/_astro/src/game/action-catalog.ts` defines no lease action at all; `create_lease`, `settle_crop_share`, `give_lease_notice`, `terminate_lease` and `request_rent_renegotiation` are specialist tools reached by tool name.
+  - No share-settlement sheet. The engine derives structure and price (`leases.ts:1650-1710`), but nothing shows the shared price, landlord share, tenant share or deduction lines before posting.
+  - `farm-board.tsx` has no parcel or lease layer, so a tenant cannot see which field belongs to which lease; there is no table alternative either.
+  - Rent obligations appear as anonymous deadline rows (`finance-desk.tsx:1020-1046`); there is no Pay verb, no cash-short path to the operating line or a stored-lot sale, and no link from the row to its lease.
+  - No acreage checklist comparing filed acres to planted history field by field; `program-plan.ts` only reads what a program record reports.
+  - NAV shows one total (`finance-desk.tsx:773-806`). The lease-rent liability is memo-only in the engine (`observability.ts:1423,1433`) and no "leased possession - not owned" line exists.
+  - `terminate_lease` marks the agreement terminated and stops rent (`leases.ts:2046-2135`) but does not release the materialized field or parcel; a tenant can end up with an orphan field.
+  - `season-recap.ts` has no tenancy attribution, so a tenant cannot prove the year after rent.
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

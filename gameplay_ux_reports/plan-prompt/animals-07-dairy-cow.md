@@ -142,3 +142,21 @@ Legend: yes = a dedicated surface exists today; partial = reachable through a ge
 - Class III and component prices are catalog/engine market truth.
 - HPAI hold and withdrawal durations are engine compliance rules.
 - Heat and cold stress come from the weather system; the UI displays the signal.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-05-livestock-and-wildlife.md`):
+  - complete herd projection
+  - herd standstill/withdrawal
+- **Still open** (this report's own Gaps):
+  - `DairyHerdRow` deliberately matches `scc`, `mastitisCases` and `milkingsPerDay` in `DAIRY_KEY` (`dairy-plan.ts:102-103`) but has none of those fields (`dairy-plan.ts:74-88`), so the desk filters on data it then discards. - _likely addressed - verify_ (wave: "complete herd projection")
+  - `parlourCrew` (due/done/missed milkings, qualified crew, withdrawal ticks, SCC, tank °C) is observed (`observe-views.ts:4687-4709`) but is not in any typed `TurnContext` field and no `_astro` file reads it. - _likely addressed - verify_ (wave: "herd standstill/withdrawal")
+  - The tank is farm-level, not herd-level: `bulkTankObservation(dairyHerds)` (`observe-views.ts:3487`) means every Milk room repeats one temperature and a student cannot tell which cow contaminated the load. - _likely addressed - verify_ (wave: "complete herd projection")
+  - The gauge is a current reading with no 3/4/9 °C marks, no trend and no dump threshold (`dairy-desk.tsx:143-161`); heat-leak is invisible until critical. - still open
+  - There is no dry-off guided verb: the engine action exists (`registry-livestock-husbandry.ts:1580`) but the catalog has no entry and the alert names a tool, not a button (`observe-alerts.ts:1765`). - _likely addressed - verify_ (wave: "species verbs")
+  - No milk-check settlement card and no grade/component projection; the sale is a generic product form and `milkSummary` carries no price (`dairy-plan.ts:205-237`). - still open
+  - The Animals desk's herd page has no dedicated milking tab (`animals-desk.tsx:517-548`); milking lives only in tool forms. - _likely addressed - verify_ (wave: "species module registry")
+  - `suggestions.ts:97-341` never nudges "cool the tank" or "ship milk"; `tutorial.ts:70-107` has no dairy objective. - still open
+  - No autonomy label distinguishes a model-chosen milking or dry-off from a player one; the Milk room buttons are unlabelled (`dairy-desk.tsx:205-227`). - still open
+- **Verification:** 2026-12-13 wave audit; spot-checked in source: `DairyHerdRow` now reads `scc`, `mastitisCases`, qualified crew and milk fat/protein from the parlour/milk slices (`dairy-plan.ts:265-300`), the tank line shows the engine's target/safe-max/full-dump marks with a band label and dump threshold (`dairy-desk.tsx:158-176`; `dairy-plan.ts:40-100`), the herd page renders the per-herd Milk room (`animals-desk.tsx:1095-1128,3140`), dairy tabs come from `speciesModule` (`herd-plan.ts:1055-1071`) and a guided `dairy-dry-off` action exists (`action-catalog.ts:963-971`). Still not found: fixed 3/4/9 °C ticks, the milk-check settlement card with grade/docks, a dairy suggestion or tutorial objective, and an autonomy label on milk-room buttons.

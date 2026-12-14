@@ -125,3 +125,17 @@ Legend: yes = the surface fully supports it; partial = some support or only in o
 - Settlement values come from the engine; the comparison table displays them and does not reconcile them.
 - Same-seed grouping and fairness persistence need a server projection; until it exists the cockpit shows only single-run labels.
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-04-information-integrity-interaction-validity.md`.
+- **Delivered since the report** (wave run, per the area plan): evidence drawer, release panel + `GET /release`, integrity and run-verify tabs (Boundaries/Records/Money), info workbench, scheduler fairness.
+- **Still open:**
+  - The stance is accepted by the session API (`protocol.ts:544`; `manager.ts:1188-1189,1241-1243`) and shown as configuration (`protocol.ts:93-94`; `SettingsScreen.tsx:90`), but no Guided, Manual or cockpit form lets a player choose one; the AI run form exposes observability and perturbation only (`AIScreen.tsx:610-650`).
+  - The separability report exists with a measured percentage, a 50% threshold and duplicate groups (`conduct.ts:436-455,483-538`), plus a persona falsification report (`conduct.ts:541-620`), and the dashboard surfaces none of it.
+  - The settlement comparison the prompt centers on is not stance-aware: Compare aligns two runs by day and shows NAV/cash, but it does not group by stance, show an outcome column, or stamp an "identical" verdict (`CompareScreen.tsx:120-200`).
+  - No fairness page exists in Records, and `SeasonReportView` has no fairness fields (`protocol.ts:374-381`), so even the season report cannot show a stance bundle.
+  - The tool-result viewer with "no stance field is present" has no counterpart; the closest trust artifact is the provenance redaction list (`redact.ts:27-43`).
+  - A run's stance is absent from the run detail manifest, so an operator cannot see which stance produced a run without opening server configuration.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

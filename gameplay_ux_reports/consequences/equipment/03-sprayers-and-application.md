@@ -136,3 +136,21 @@ Legend: yes = shipped and reachable; partial = a readout or one path exists but 
 - Label legality, efficacy, drift deposition, resistance and contamination factors are engine models; the UI displays them.
 - REI/PHI clocks, waste duty and buyer residue gates are engine settlement.
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-01-consequence-chains.md`.
+- **Delivered since the report** (wave run, per the area plan): work-window strip with wrap-around, alert ranking/dedupe/critical floor, HUD deadline pin, herd care-due card.
+- **Still open:**
+  - No spray planner: the spray action is a generic form (`action-catalog.ts:106-114`); there is no field stage summary, product legality picker, rate-against-label input or tank-mix compatibility check.
+  - No label-check verdict: `crop-desk.tsx:507-562` lists raw label facts but never says "legal for this crop and stage" or which crop/stage blocks it.
+  - No drift gauge: wind appears as a single line in the pest wizard (`pest-triage-wizard.tsx:126-135`) and a post-hoc warning in the machine dossier (`machine-dossier.ts:1232-1244`); there is no buffer distance, no neighbour/water/pollinator map and no numeric deposition readout.
+  - No REI/PHI countdown strip: PHI and REI are listed as facts only when a record happens to report them.
+  - No sprayer hygiene desk even though the engine models registration, cleanout cost, rinsate records, pollinator notices and contamination caps (`sprayer-hygiene.ts:32-50`, `:138-192`); `storage-desk.tsx` and `equipment-desk.tsx` never read it.
+  - No tank residue summary or freeze-risk chip on the sprayer tile; `MachineRow` shows condition, down and repair days only (`equipment-desk.tsx:233-274`).
+  - No cleanout or rinsate disposal action in the catalog (`action-catalog.ts` has spray but no clean/rinse verbs).
+  - No field residue card with last products, stamps and following crops; resistance is shown farm-wide in `pest-desk.tsx:859-877`, not per field.
+  - No expired-product or storage-efficacy warning in any form; product expiry is a plain row (`crop-desk.tsx:441-463`).
+  - No calibration overdue consequence on the sprayer card; the table shows days since only (`equipment-desk.tsx:979-1039`).
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

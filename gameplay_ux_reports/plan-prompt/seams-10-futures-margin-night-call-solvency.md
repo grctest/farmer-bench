@@ -124,3 +124,19 @@ Legend: yes = the mode has a dedicated, legible surface; partial = reachable but
 - Mark prices, maintenance floors, standing adjustments, settlement entries, liquidation and NAV are engine-owned; the UI displays them.
 - Cash and payables postings flow through the finance system; the UI shows the ledger lines.
 - Emergency micro-credit terms belong to the credit system; the UI quotes them.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-11-finance-programs-land-and-competitors.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: certification/program matching, capacity ownership split, lien release card, typed readouts, position book, lender/tax cards.
+- **Still open** (this report's own Gaps):
+  - `FuturesPositionView` carries no maintenance floor, equity, call amount, deadline or status (`protocol.ts:679-692`); the UI cannot render a call even if it wanted to. - still open
+  - The call banner is a one-line `margin call risk` warning (`market-depth.tsx:657-667`) with no amount, no `by day X`, no available cash and no buttons. - still open
+  - `deposit_futures_margin` and `close_position` are not in the Guided catalog; only `open-futures` is (`action-catalog.ts:604-609`), so the call cannot be answered from Guided Farm. - still open
+  - No top-up dialog exists: no amount with max, no cash after, no margin after, no confirmation of the new cushion. - still open
+  - The downstream consequence is invisible: no payable row, no credit-band effect and no date preview, even though the engine posts the shortfall as an obligation. - still open
+  - There is no settlement history per position; a closed or expired position disappears into generic turn history. - still open
+  - NAV is one number in the HUD plus generic buckets; the margin asset cannot be inspected or checked for double counting. - still open
+  - Equity and available cash are not distinguished, so a student can believe a call is already covered by cash. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

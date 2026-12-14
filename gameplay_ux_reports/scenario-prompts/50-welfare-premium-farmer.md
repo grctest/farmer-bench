@@ -136,3 +136,19 @@ Legend: yes = surfaced and usable; partial = exists but incomplete, buried or re
 - Processor minimums, outlet rules and animal prices are catalog/engine truth.
 - The sale gate, care ledger and paddock rest are engine rules; the UI surfaces the state and the reason.
 - If the engine cannot attribute a premium to a lot, the ticket says "no welfare premium applied" rather than implying one.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): welfare breakdown; unified sale-gate banner across livestock/milk/flower/grain; herd-work slice; workspace tabs; ~75 code sentences.
+- **Still open:**
+  - The welfare index never reaches the player: `HerdTile.welfareBand` is built (`view-model.ts:175-178,215`) and never rendered, and `herdConditionBand` (`herd-plan.ts:486-522`) prefers health, so welfare appears only when health is missing. - likely addressed - verify
+  - The welfare report's components (`spaceScore`, `housingScore`, `beddingScore`, `sccScore`, `careScore`, `procedureScore`, `facilityScore`, `issues`) are returned by `herdWelfare` (`livestock-welfare.ts:210-226`) but no screen breaks them out. - likely addressed - verify
+  - No care ledger: care ages, coverage and gaps live in `HerdCareObservation` (`observe.ts:1629-1655`) and `careStatus` (`care.ts`), but the Health tab is withdrawal clocks plus alerts (`animals-desk.tsx:711-721`).
+  - The housing gauge (`animals-desk.tsx:999-1034`) measures housing capacity, not the species stocking density that drives the welfare space score (`livestock-welfare.ts:101-110`). - likely addressed - verify
+  - No paddock surface: rest days, residual and stocking rate exist only in `PaddockState` (`grazing.ts:39-53`) and specialist tools.
+  - Transport welfare is computed but unreachable: the cull action fixes condition and hours (`animal-care.ts:1019-1029`) and `process_livestock` takes no transport inputs at all (`1136-1290`).
+  - The premium is invisible at decision time: no outlet comparison, and the settlement filter (`settlement-preview.ts:49-59`) keeps a generic `priceMultiplier` but drops the welfare-specific keys.
+  - No premium-at-risk warning and no `herdCare` routing in `suggestions.ts`.
+  - No welfare glossary term: `glossary.ts` has `withdrawal`, `scc`, `animal-unit` and `setback` but not welfare, band, premium multiplier or dystocia.
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

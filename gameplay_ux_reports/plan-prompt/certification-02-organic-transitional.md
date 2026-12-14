@@ -128,3 +128,19 @@ Legend: yes = a dedicated, legible path in that mode; partial = raw data or a ge
 - Per-year record accounting, seeded audit draws, suspension and premium settlement are engine-owned (`certifications.ts:539-590,672-1142`); the UI reads and explains them.
 - Outlet requirement resolution is catalog/markets-owned; only `food_hub` declares `requires_certification` today (`markets.json:151-178`).
 - Whether certification premiums stack or prorate is a scoring rule; the UI must display the engine's decision, not recompute it.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-11-finance-programs-land-and-competitors.md`):
+  - certification/program matching
+- **Still open** (this report's own Gaps):
+  - The Certification desk never lists a certification application: application records are kind `application`, and the desk filters kinds matching `certif|audit|organic|...` (`certification-desk.tsx:14-16,126-128`). - _likely addressed - verify_ (wave: "certification/program matching")
+  - No screen shows the program's premium, fee per acre or audit chance; the only engineering readout collapses the `credentials` array to a row count (`market-depth.tsx:600-616`). - still open
+  - The Guided wizard cannot create a first application - it offers only programs that already have a record - and when it does prefill, it passes the application id where the engine expects `organic_transitional` (`program-application-wizard.tsx:56-60,86-90`). - still open
+  - The chore "Apply for certification" opens a form with zero inputs because the tool schema has no `required` list (`action-catalog.ts:1157-1186`), so it dispatches with no certification id. - _likely addressed - verify_ (wave: "certification/program matching")
+  - Two-record progress is a bare `recordCount`; the two evidence records are not grouped under the application or shown with field/day. - still open
+  - The 35% figure is not legible: `seededAuditSchedule` enumerates every day whose draw falls under 35% - roughly a third of the year - while the night audit actually draws once per crop year and only for incomplete records (`certification.ts:41-72`, `certifications.ts:672-780`). - _likely addressed - verify_ (wave: "certification/program matching")
+  - No sale preview line, no outlet requirement badge and no withheld-premium reason; the proration rule `premium_pct × min(1, enrolled acres / sale units)` (`certifications.ts:234-278`) is invisible. - _likely addressed - verify_ (wave: "certification/program matching")
+  - No journey map or organic comparison, and the 3-year organic path needs an explicit `confirm:true` that the Guided wizard never sends (`certifications.ts:187-193`, `certification.ts:155-175`). - _likely addressed - verify_ (wave: "certification/program matching")
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

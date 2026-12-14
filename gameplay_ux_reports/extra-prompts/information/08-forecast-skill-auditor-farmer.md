@@ -133,3 +133,19 @@ Legend: yes = the surface fully supports it; partial = some support or only in o
 - Whether a purchase or forecast changes a real decision is an engine-path question; the UI can only show the citation the engine actually recorded.
 - If the engine does not score price forecasts in a season, the UI shows an honest gap rather than a fabricated score.
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-04-information-integrity-interaction-validity.md`.
+- **Delivered since the report** (wave run, per the area plan): evidence drawer, release panel + `GET /release`, integrity and run-verify tabs (Boundaries/Records/Money), info workbench, scheduler fairness.
+- **Still open:**
+  - `weather-card.tsx:71-114` receives `WeatherView.today` as `unknown` (`protocol.ts:1163-1166`) and reads only `forecastBand.band`; the published `forecastOutlook` bands, `uncertaintyLabel`, `basis: 'advisory-forecast'` and `settlementInput: false` never reach the player.
+  - `field-stand-card.tsx:72-93,133-150` is the only surface that prints a band ("rain 4-9 mm · estimate · ..."), proving the data path works, but it has no source, age or confidence, and it lives away from the weather card.
+  - `info-desk.tsx:244,734-791` uses `forecastSkill` from `sensor-plan.ts:385-426`: it averages `|error|` found in record fields, so it can print a number that disagrees with the engine's `forecastCalibrationReport` and it cannot show bias, Brier or coverage.
+  - `get_forecast_calibration` (`info-economy.ts:1331-1380`) is never referenced by any frontend file; there is no dashboard read path for the authoritative report.
+  - `toForecastRecordState` (`info-records.ts:142-180`) publishes `p10`/`p90`, `horizonDays` and `unit` but no `resolved`, `actual` or `error`, so the client table depends on untyped record fields (`sensor-plan.ts:396-400`).
+  - `action-catalog.ts:588-596` promises only a price forecast; the shared weather/price form the prompt asks for has no entry point, and the label actively misleads.
+  - No surface shows a forecast's age or source; the weather card's own 7-day grid is described as "derived from the run seed" (`weather-card.tsx:86-88`), which reads as fact rather than a seeded estimate.
+  - No pending state, no interval warning, no filter and no citation on a work order.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

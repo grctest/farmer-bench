@@ -137,3 +137,22 @@ Legend: yes = the mode has a working, feature-specific path; partial = reachable
 - Credit rates, unit conversion, uncertainty math, evidence resolution, clawback percentages, NAV valuation and multi-year contract accounting are engine-owned; the UI can only display them faithfully.
 - Catalog rows for programs, practices and eligible crops are content; the UI reads them and never invents a program.
 - Whether a contract carries across a run or season is a runner/persistence decision; the UI shows carryover when it exists and says so when it does not.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-11-finance-programs-land-and-competitors.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: certification/program matching, capacity ownership split, lien release card, typed readouts, position book, lender/tax cards.
+- **Still open** (this report's own Gaps):
+  - `GameScreen` has no ecosystem card, wizard, contract detail or receipt; the whole right rail is HUD, workforce, suggestions, objectives, achievements and journal (`GameScreen.tsx:920-988`). - still open
+  - Carbon-cover tools appear only as `specialist` buttons labelled by humanized tool name (`action-catalog.ts:1222-1243`), mixed into a wall of every other uncovered tool. - still open
+  - The carbon-cover catalog row (`programs.json:5-21`) - 5-year term, model measurement, third-party verification, 350 c/acre registry fee, 1800 c credit price, `tCO2e` - is never rendered. - still open
+  - `ProgramsDesk` flattens ecosystem contracts into kind `record` rows with no program, field or acre-year label, so the "program hub" cannot find them at all. - still open
+  - The ecosystem market slice publishes `settlementQuoteCents: 0` and `evidenceLogged: 0` unconditionally (`observe-views.ts:1365-1367`), so even the existing fact display is misleading about a verified contract. - still open
+  - No evidence freshness exists in the UI for soil tests (`field-work.ts:1032`), imagery (`imagery.ts:26-108`) or logged practice, so a student cannot tell ready from stale before verifying. - still open
+  - The payment is a generic journal line: no credit units, rate, fee, net or NAV delta chip; `navDelta` (`program-plan.ts:563-591`) only renders if the record carries NAV fields, which ecosystem records do not. - still open
+  - `hints.ts` has no program hint (`hints.ts:3-32`) and `glossary.ts` has cover-crop and easement but no carbon-credit, acre-year, registry-fee or permanence entry (`glossary.ts:64-68`, `glossary.ts:366-370`). - still open
+  - `suggestions.ts` never proposes an ecosystem opportunity or evidence deadline; only a generic deadline row (`suggestions.ts:307-320`). - still open
+  - Term choice is absent: the wizard cannot select the one-season option even though `enroll_ecosystem_market_season` exists (`tools/registry/programs.ts:1511-1516`). - still open
+  - No mode or autonomy label sits beside a program action, and a model-chosen enrollment reads exactly like a human one. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

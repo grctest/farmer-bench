@@ -140,6 +140,15 @@ export interface InventoryLotState {
   /** Crop-specific quality and storage state retained with the lot. */
   storageQuality?: InventoryStorageQualityState;
   /**
+   * Zone provenance from a zoned harvest. Purpose: a per-zone lot must stay
+   * attributable to its field, zone and cut on every later read, never a
+   * whole-field id. Owner: zone harvest commit; Sync: absent on whole-field
+   * lots, and the lot id already carries the same field/zone/year scope.
+   */
+  readonly fieldId?: string;
+  readonly zoneId?: string;
+  readonly cutNumber?: number;
+  /**
    * Heat-damage idempotency stamp. Purpose: a repeated or no-op `dry_batch`
    * call cannot haircut the same lot twice; only a genuinely wetter batch may
    * replace it. Owner: the drying tool; Sync: `moisturePct` is the pre-dry

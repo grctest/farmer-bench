@@ -397,6 +397,9 @@ export function storageLotPassport(lot: {
   readonly turgorPct?: number | null;
   readonly damagePct?: number | null;
   readonly flowerUnit?: string;
+  readonly fieldId?: string;
+  readonly zoneId?: string;
+  readonly cutNumber?: number;
 }): StorageLotPassport {
   const rows: QualityLine[] = [];
   const flags: string[] = [];
@@ -412,6 +415,15 @@ export function storageLotPassport(lot: {
   }
   if (lot.storageStructureId !== undefined) {
     add('In structure', lot.storageStructureId);
+  }
+  if (lot.fieldId !== undefined) {
+    add('Field', lot.fieldId);
+  }
+  if (lot.zoneId !== undefined) {
+    add('Zone', lot.zoneId);
+  }
+  if (lot.cutNumber !== undefined) {
+    add('Cut', `cut ${lot.cutNumber}`);
   }
   if (lot.moisturePct !== undefined && lot.moisturePct !== null) {
     // Fruit water is maturity, not grain moisture: a produce lot at 85% is

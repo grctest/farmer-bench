@@ -134,3 +134,21 @@ Legend: yes = the requirement is fully available in that surface; partial = a na
 - Body-condition derivation per species and detail level, trend history bounds, reserve coverage math, quality discounts, freeze fraction, sequential allocation, hunger and thirst tiers, and mortality tiers are engine-owned; the UI displays their results.
 - Whether standard detail publishes worst tier and affected heads (BC-02), and whether body condition reaches cull value (BC-03), are engine gaps; the UI shows an honest unavailable state until they are closed.
 - Forage budget rules and cover-day alerts are engine state; the UI only sets and reads them.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): unified sale-gate banner across livestock/milk/flower/grain; herd-work slice; workspace tabs; ~75 code sentences.
+- **Still open:**
+  - Condition is a gauge, not a story: the engine keeps a bounded `conditionScoreHistory` (`herd-state.ts:273`), derives a BCS trend (`livestock-depth.ts:44-79`) and reports it from `get_herd_status` (`animal-care.ts:879-881`), but the herd page shows one number.
+  - `track_condition` exists (`animal-care.ts:904-950`) yet there is no tracking on/off state, no start button and no history table in the UI.
+  - Reserve meters omit quality grade and the frozen-water share, although the herd projection carries `frozenWaterFraction` (`observe.ts:1311-1321`) and the engine computes quality and usable reserves (`livestock-reserves.ts:297-345`).
+  - No shortage-tier card: the tier ladder (full, reduced, critical, loss) with affected heads and production loss is engine-side (`livestock-reserves.ts:429-455`, `:551-565`) and is not projected to the herd desk.
+  - No Forage desk: a budget can be set only by finding the tool in Manual.
+  - No mortality journal; deaths live as linked records in the History tab.
+  - No top-up sheet that shows the reserve after the top-up, days gained, quality discount and what happens if the player waits.
+  - No freeze-front warning beyond generic winter alerts; no "condition fell two scores this week" warning.
+  - No season summary that separates technical support (survival) from economic viability (cash, NAV).
+  - Cull quote rows do not show the condition adjustment the engine applies when pricing the herd (`markets.ts:1628-1645`).
+  - Glossary has no condition-score, cover-days or animal-unit-of-month entry beyond the existing `animal-unit` (`glossary.ts:215`).
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

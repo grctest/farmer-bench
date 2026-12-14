@@ -127,3 +127,18 @@ Legend: yes = dedicated player-facing surface; partial = reachable through a gen
 - Whether the requirement blocks jointing and heading, and whether a winter-survival haircut reaches yield and grade, are engine behaviour.
 - The cold-band definition and per-cell temperature are engine weather data.
 - Replant and switch costs, seed availability and settlement are engine systems.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
+- **Delivered since the report:** regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - The chilling readout is published twice - `vernalizationFraction` on the field row (`observe-views.ts:2759-2770`) and a `VernalizationReadout` with `hours`, `requiredHours` and `shortfallHours` (`:617-635,3317`) - and the dashboard renders neither.
+  - A stalled stand shows "vegetative" with no reason, even though `stageForStandGdd` (`phenology.ts:588-620`) knows the gate is chilling.
+  - No warm-day count reaches the UI: the engine credits warm nights at 15% (`chill-photoperiod.ts:16-17`), but there is no per-day record a player can inspect.
+  - There is no projection or range, so the player cannot see "640 of 600, satisfied" or "520 of 600 at this pace".
+  - There is no warm-winter alert or recovery dialog; replant/switch are generic plant and terminate forms (`action-catalog.ts:44-50,143-149`) with no seed cost, window or expected-outcome preview.
+  - The harvest readiness card (`crop-plan.ts:292-350`) attributes nothing to winter chilling, and the engine writes no winter-survival haircut for the preview to show.
+  - Glossary help exists (`glossary.ts:50-55`) but nothing in the flow links to it at first use.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

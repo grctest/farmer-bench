@@ -134,3 +134,17 @@ Legend: yes = the mode has a working surface for this requirement; partial = a g
 - The provisional fish price, product catalog and lien rules are catalog/engine truth; the UI labels provisional values.
 - Harvest work-order creation and scheduling are engine rules; the UI shows queue state and the reason when it cannot run.
 - If the engine cannot bind a sale to a specific lot, the ticket shows the engine's actual consumed quantity and an honest note instead of a UI assumption.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-14-scenario-personas-enterprises.md`): unified sale-gate banner across livestock/milk/flower/grain; workspace tabs; ~75 code sentences.
+- **Still open:**
+  - `src/_astro/src/components/game/office-dialog.tsx` has no Ponds or Aquaculture desk, even though `buildDesks` forwards `ponds` (`observation.ts:627-639`) and `protocol.ts:951` declares the slice.
+  - `PondObservation` is not projected as a typed view: the pond array lives in the raw observation, and `view-model.ts` models only fields, herds and buildings, so the pond has no map tile or header.
+  - `src/_astro/src/game/action-catalog.ts` has no `build_fish_pond`, `stock_fish_pond`, `manage_fish_pond`, `harvest_fish_pond` or `sell_fish` entry; every pond verb is a specialist row in `tool-index-dialog.tsx` with raw inputs in `action-dialog.tsx`.
+  - No growth timeline, water trend, survival gauge or estimate band: `harvestReady` is a boolean and the late-harvest mortality estimate has no visual home.
+  - No harvest work-order card, lien guard or provisional-price badge; the sale path reuses the generic lot ticket and `grain-sale-wizard.tsx:39` estimate.
+  - `suggestions.ts`, `tutorial.ts`, `hints.ts` and `glossary.ts` have no pond content; `glossary.ts:329-336` explains a lien but not fingerlings, stocking density or survival.
+  - The AI cockpit shows pond tool names and error codes in the transcript (`RunDetail.tsx`), but no pond state delta or harvest-work status.
+- **Verification:** spot-checked in source: `animals-desk.tsx:1389` defines PondCard and renders it at :3124.

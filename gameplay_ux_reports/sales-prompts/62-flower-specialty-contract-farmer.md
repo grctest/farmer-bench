@@ -139,3 +139,20 @@ Legend: yes = the surface exists and is named; partial = the capability exists o
 - Whether a recurring florist programme exists in the catalog is catalog truth.
 - Identity gating and cleanout/handling evidence are engine checks.
 - Delivery scheduling and receivable posting are engine systems.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: in-progress.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`.
+- **Delivered since the report:** market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - Signed contracts are state, not records, so they never enter the record browser, the Programs desk or the Market desk (`programs-desk.tsx:449-470` filters record kinds only).
+  - The deliver form asks for opaque ids: `contract_id` has no entity options because contracts are not records (`entity-options.ts:34-115`).
+  - Documents are an array inside contract state, so filed paperwork is invisible and a missing document is discovered only from a refusal.
+  - The recurring programme's slot structure (`specialty-contracts.ts:548-551`) has no calendar; a missed slot is felt only after the shortfall posts.
+  - The premium fact in the Credentials slice is uncapped and unpaired with the spot alternative, so it can overstate the payoff.
+  - Deadline rows name the day but not the variety, document or slot that will decide the delivery.
+  - No surface explains the identity gate or greys out a mismatched lot before delivery.
+  - `suggestions.ts:97-341` never proposes filing a document, booking a slot or planning a cut for a contract.
+  - The AI cockpit cannot say whether the model checked the variety, the documents or the slot before delivering.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

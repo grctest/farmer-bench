@@ -127,3 +127,19 @@ Legend: yes = present and complete; partial = present but incomplete, generic, o
 - The engine owns the night pass order, delegation review state and finance settlement (`labor-system.ts`, `delegation.ts`, `finance/`); the UI displays them and never runs a pass.
 - Payroll computation and score changes are engine authority (`labour-management.ts`, `scoring.ts`); the ledger reports them.
 - Owner work capacity determines what can be reviewed; the inbox reflects the engine's state.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-03-observability-operations-spatial.md`.
+- **Delivered since the report** (wave run, per the area plan): notices/domains/capacity/cash-flow/spatial projections, Farm Desk shell, Zone Board with quality, Work Orders desk with coverage receipt, Grid telemetry drawer, Day Clock/sleep dialog, Night desk, spatial evidence card.
+- **Still open:**
+  - There is no Night Close panel or ordered checklist. The sequence exists only in the engine (`labor-system.ts:532-560` for the domain passes, `:660-662` for delegation-before-payroll, and `finance/README.md` for the finance subsystem order).
+  - The critical-review block is visible only as a generic alert (`observe-views.ts:4336-4347`) and a generic task queue (`crew-plan.ts:276-300`); no inbox shows the delegating worker, the task, the critical badge or Review/Reviewed state together.
+  - `criticalUnreviewed` is computed and published (`observe-views.ts:3926-3932,4228`) but only used for the alert and the supervisor review score.
+  - The payroll preview does not exist; the People desk deliberately omits hours and cost (`people-desk.tsx:371-430`), so an estimate cannot be compared with the settlement.
+  - `pay_payroll` reports `paidCents`, `premiumCents`, `remainingPayableCents` and `reviewWithheldCents` (`labor-payroll.ts:212-221`), but the result is a raw tool envelope and no ledger view groups it by reviewed input.
+  - The block is not explained: no UI says "Payroll is waiting on 2 critical reviews", and no step row shows waiting/blocked/done.
+  - The fixed order is not communicated, so a player cannot know that finance cannot be moved before labour.
+  - `yesterday` already carries postings, notices and completed/failed orders (`observe.ts:2864-2876`) but no dashboard surface reads it, so the night's settlement story is unavailable.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

@@ -127,3 +127,19 @@ Legend: yes = the surface supports the step today; partial = data or a generic t
 - Header loss, mismatch and test-weight math live in the engine.
 - Setting windows may be constants; the UI shows what the engine publishes.
 - Lodging and weather loss inputs are engine-side.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-08-equipment-fleet.md`):
+  - machine identity page
+  - calibration state
+- **Still open** (this report's own Gaps):
+  - **The alias is invisible.** A student has no way to learn that `corn_early` is corn; the catalog lists it as a valid scope but the UI never says why, and the glossary has no entry. - still open
+  - **No header bay.** There is no visual combine + header slot, no coverage strip, and no "switch from grain header · 1 hour" line. - still open
+  - **Mismatch is hidden.** `mismatchOverride` is an optional boolean in the Manual form's "More options"; Guided Farm's harvest action does not expose it at all (`action-catalog.ts:135-143`), so the 18% lesson is effectively unreachable by a student. - still open
+  - **No settings panel.** Snap rolls, head height, gathering chains, concave and fan have no sliders, windows or hints in the game surface. - still open
+  - **No loss preview or attribution.** `headerLoss` reads reported facts; nothing shows estimated loss as settings change, and the lot card does not split header vs settings vs mismatch. - still open
+  - **Wet corn and a full bin are discovered later.** There is no moisture block with a dryer shortcut at unload time. - still open
+  - **No pass card** with acres, bushels, loss and tank fill. - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

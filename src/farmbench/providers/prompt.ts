@@ -135,7 +135,7 @@ function isTranscriptList(
 export const CHARS_PER_TOKEN = 4;
 
 /** Stable prompt-template identity recorded on every transcript entry. */
-export const PROMPT_TEMPLATE_VERSION = 'farmbench-agent-v1';
+export const PROMPT_TEMPLATE_VERSION = 'farmbench-agent-v2';
 
 const PROMPT_TEMPLATE_LINES = [
   'FarmBench agent protocol {version} ({hash}).',
@@ -146,7 +146,8 @@ const PROMPT_TEMPLATE_LINES = [
   'A paused "machine breakdown" order needs repair_machine then activate_work_order.',
   'Plant inside the crop window (calibrated late tiers apply past the optimum; see get_replant_advice); a freeze forecast needs frostOverride on planting.',
   'Reflection blocks end_phase; call end_day or reflect to resume farming.',
-  'Batch reads in one calls array; every round is charged (morning allows 5).',
+  'Crew and machine hours cap the real work each phase: extra orders queue or stay unfinished. Call get_action_capacity before hiring hands or committing a big plan.',
+  'Batch reads in one calls array; every round is charged against the phase budget.',
   'sell_spot requires crop === lot.productId; pass lotId and scheduleHaul to settle a specific graded lot. The sale price is engine-quoted from the market and any caller priceCents is ignored.',
   'get_machinery_status reports sellerConflict and pre-purchase catalog leadTimeDays at the point of choosing buy_machine; the flag is advisory and never changes price or standing.',
 ] as const;
@@ -196,6 +197,7 @@ const CORE_TOOL_ARGUMENTS: Readonly<Record<string, readonly string[]>> = {
   hire_worker: ['role'],
   borrow_operating_line: ['amountCents'],
   get_upcoming_obligations: ['horizonDays'],
+  get_action_capacity: [],
   get_owner_status: [],
   get_org_chart: [],
   get_task_queue: [],

@@ -134,3 +134,19 @@ Legend: yes = the surface exists and is named; partial = the capability exists o
 - Whether a flower-cull waste duty kind exists is an engine/catalog rule.
 - Food-safety soundness rules and donation eligibility are engine truth.
 - Compost nutrient content and field application limits come from the soil systems.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: in-progress.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`.
+- **Delivered since the report:** market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - Flower cull lots are invisible as an object: the enterprise panel shows margin and cut counts, not cull bunches or cull share, though `cullSharePct` is in the projection (`protocol.ts:1106-1136`).
+  - The `culls` and `disposal` slices are livestock-only (`observe-views.ts:1119-1185`), so no flower cull ever reaches a desk.
+  - `disposeFlowerLot` has no player verb; a cull lot can only leave through a florist settlement that silently culls it, or a forced sale path.
+  - Donation is engine-only: no Donate action, no eligibility row, no disabled reason in the UI.
+  - Waste duty cost, due day and standing hit are posted by `chargeWasteDuty` and `wasteStandingHit` but never shown; the player meets them only as a cash drop or a standing fall.
+  - Compost has one terse line with no capacity, stage or expected finished tonnes, so the reward of composting is invisible.
+  - No summary suggests `Compost the cull tray` or `Waste duty due`, and no hints in `hints.ts:3-30` cover disposal.
+  - The sale refusal names `sell_direct` rather than the real next action, compost or dispose.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

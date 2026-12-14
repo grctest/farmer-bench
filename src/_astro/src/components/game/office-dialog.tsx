@@ -26,10 +26,12 @@ import { money, titleCase } from '@/lib/format';
 import { AnimalsDesk } from './animals-desk';
 import { ApiaryDesk } from './apiary-desk';
 import { CertificationDesk } from './certification-desk';
+import { ChainViewPanel } from './chain-view';
 import { ContractorDesk } from './contractor-desk';
 import { CounterpartyPanel } from './counterparty-panel';
 import { CropDesk } from './crop-desk';
 import { DairyDesk } from './dairy-desk';
+import { DisasterDesk } from './disaster-desk';
 import type { DeskProps } from './desk-types';
 import { EquipmentDesk } from './equipment-desk';
 import { FieldDesk } from './field-desk';
@@ -211,6 +213,18 @@ const TABS: readonly OfficeTab[] = [
     kind: /program|application|certif|lease|easement|policy|audit|chain/i,
     tool: /program|certif|compliance|application|audit|verif|lease|easement|conservation/i,
   },
+  {
+    id: 'chains',
+    label: 'Chains',
+    kind: /./,
+    tool: /chain|carrier|spread|propagat|link/i,
+  },
+  {
+    id: 'disaster',
+    label: 'Disaster',
+    kind: /disaster|emergency|incident|aid|recovery|indemnity/i,
+    tool: /disaster|aid|incident|emergency|recovery|respond|grant/i,
+  },
   { id: 'history', label: 'History' },
   { id: 'records', label: 'All records' },
 ];
@@ -226,13 +240,24 @@ function CounterpartyDesk({ context, actions, onOpenAction }: DeskProps) {
   );
 }
 
+function ChainDesk({ context }: DeskProps) {
+  return (
+    <ChainViewPanel
+      records={context.records}
+      currentYearIndex={context.session.yearIndex}
+    />
+  );
+}
+
 const DESKS: Readonly<Record<string, ComponentType<DeskProps>>> = {
   counterparty: CounterpartyDesk,
+  chains: ChainDesk,
   fields: FieldDesk,
   land: LandDesk,
   animals: AnimalsDesk,
   apiary: ApiaryDesk,
   dairy: DairyDesk,
+  disaster: DisasterDesk,
   perennial: PerennialDesk,
   equipment: EquipmentDesk,
   people: PeopleDesk,

@@ -128,3 +128,17 @@ Legend: yes = the surface fully supports it; partial = some support or only in o
 - State comparison reads canonical records; the UI diffs them but does not reconcile or repair them.
 - Recording the per-call translation pairs and exposing a comparison endpoint is a server/runner change; the UI can only show what is recorded.
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-04-information-integrity-interaction-validity.md`.
+- **Delivered since the report** (wave run, per the area plan): evidence drawer, release panel + `GET /release`, integrity and run-verify tabs (Boundaries/Records/Money), info workbench, scheduler fairness.
+- **Still open:**
+  - The only player-facing control is the cockpit's perturbation select (`AIScreen.tsx:97,253-262,305-316,628-650`); Guided Farm and Manual cannot choose a profile.
+  - The profile is visible only as a manifest row (`RunDetail.tsx:268-270`) and a read-only Settings row (`SettingsScreen.tsx:87-89`); the run header and timeline never mention it.
+  - The engine's translation is invisible: `perturbedToolName` appends a stable suffix (`perturbation.ts:111-119`), `canonicalToolName` strips it (`:121-135`), and `translatePerturbedCall` restores arguments, parameter order and area units (`:180-230`) - none of this is logged to a player-readable surface.
+  - There is no comparison of canonical state: `RunDetail.tsx:276` shows a single `stateHash`, and `CompareScreen` aligns NAV/cash series but has no fields, orders or cash row verdict.
+  - There is no mismatch report, no "profile not available for this run type" state, and no warning that a profile renames labels only.
+  - Alias leakage cannot be checked from the UI; the player must trust the redaction list rather than inspect a payload.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

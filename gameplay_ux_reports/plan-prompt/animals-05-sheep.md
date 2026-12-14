@@ -146,3 +146,22 @@ Legend: yes = the flow exists and is legible end to end; partial = a generic or 
 - Lamb and wool prices and buyer grading are catalog/engine truth.
 - Flystrike, parasite and heat probabilities come from engine disease and weather models.
 - Shearing labour availability is a worker/contractor system detail.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-05-livestock-and-wildlife.md`):
+  - complete herd projection
+  - shop species cards
+  - herd standstill/withdrawal
+- **Still open** (this report's own Gaps):
+  - No Wool tab and no wool clip view: shearing is a flat button (`action-catalog.ts:373-382`) while the engine mints a graded wool lot with a fleece grade and heat relief (`livestock-husbandry.ts:1946-2063`). - still open
+  - No fleece age or second-shear state: `daysSinceLastShear` and the rejection reason exist in the engine (`livestock-husbandry.ts:1946-2035`) but the dashboard shows only the code text (`language.ts:32-38`). - still open
+  - No mineral safety: `mineral.copperBand` is projected (`observe-alerts.ts:3663-3666`; `observe.ts:1320-1323`) but nothing warns before a cattle-mineral feed; the form is the generic ration picker (`animals-desk.tsx:701-710`). - _likely addressed - verify_ (wave: "complete herd projection")
+  - No FAMACHA/scrapie/lameness rows: the aliases are documented only in the tool description (`livestock.ts:92`) and appear nowhere in `action-catalog.ts`. - still open
+  - No flystrike banner: the engine band (`observe-views.ts:3681`) and heat flags (`observe.ts:1276-1278`) never reach a screen. - still open
+  - No lambing watch or ewe rows: the herd is aggregate (`observe.ts:1254`) and reproduction is a single timeline (`herd-plan.ts:241-273`). - still open
+  - Wool/lamb/cull sales are one generic form; the quality schedule and cull quote are not shown before confirm. - still open
+  - No copper event card; a toxicity would arrive as a journal line at best. - still open
+  - No shearing contractor booking from the flock, and the crew panel has no chore coverage (`workforce-panel.tsx:36-147`). - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

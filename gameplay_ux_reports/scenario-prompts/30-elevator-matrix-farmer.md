@@ -135,3 +135,20 @@ Legend: yes = reachable and complete for the requirement; partial = reachable bu
 - Delivery-miss penalties, standing and reputation effects on later price and terms are engine rules.
 - Elevator settlement, paid bushels and cash posting are engine settlement; the UI displays them and never recomputes them.
 - Any value the engine does not publish (for example a buyer's future bid) keeps an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - open (`gameplay_ux_reports/LEDGER.json`).
+- **Delivered since the report** (from `gameplay_ux_reports/_rerun/partials/partial_plan_of_attack-15-scenario-personas-business.md`): desk KPI chrome; inbox receipt with state hash/NAV/entity refs.
+- **Still open:**
+  - `market-depth.tsx:284-321` is a buyer-standing table, not an elevator matrix: it has no bid, basis, moisture disposition, shrink, drying, freight, queue or capacity column, so the prompt's central comparison cannot be made.
+  - The elevator queue is one aggregate card (`market-depth.tsx:337-376`); slots are truncated to six (`348`) and are not tied to the selected lot or to a booking.
+  - `grain-sale-wizard.tsx:31-35` filters channels to `sell_spot|sell_direct|sell_product` and never shows destination net, freight or queue; the only destination-ish preview is in the haul wizard.
+  - `haul-plan.ts:31-74` estimates quantity x net quote minus handling - no shrink, drying, dockage or freight line, so the ticket preview cannot teach why the posted bid differs from the net.
+  - `settlement-preview.ts` and `market-depth.tsx:397-457` can display a full itemized ticket when the engine sends one, but there is no scale-ticket card with a settled stamp or a remaining-lot quantity line.
+  - There is no missed-window tray and no standing-change history; a penalty can only appear as a record field or a journal line.
+  - `language.ts:3-30` does not translate `SLOT_FULL`, `NOT_AT_ELEVATOR` or `DELIVERY_REQUIRED`, so a refusal reads as "Slot full." at best and never names the next valid action.
+  - No season view compares realized net per load with the best alternative that was on the board.
+  - `glossary.ts:281-287` explains basis, and `344-353` explains elevator, but moisture disposition, shrink, dockage and test weight are only partly covered.
+  - `AIScreen.tsx:98-101` has no job view; rejections are raw log text.
+- **Verification:** wave audit only; this doc was not re-checked against source in this pass.

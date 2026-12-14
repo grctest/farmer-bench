@@ -125,3 +125,18 @@ Legend: yes = the surface fully supports it; partial = some support or only in o
 - Whether a purchase changes a real decision is an engine-path question; the UI can only show the trail the player and engine actually produced.
 - The ROI aggregate and baseline comparison need an engine or server projection; until it exists the UI shows receipts and "not computed".
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-04-information-integrity-interaction-validity.md`.
+- **Delivered since the report** (wave run, per the area plan): evidence drawer, release panel + `GET /release`, integrity and run-verify tabs (Boundaries/Records/Money), info workbench, scheduler fairness.
+- **Still open:**
+  - There is no Info shop. `info-desk.tsx:270-281` renders up to 14 filtered quick-action buttons; prices live only inside the generic form after the button is pressed.
+  - `info-desk.tsx:474-478` tells the player to "Buy one from the Shop" for sensors, but `shop-dialog.tsx:8-14` sells seeds, inputs, animals, equipment and people - the cross-reference leads to a dead end.
+  - `get_value_of_information` (`info-value.ts:78-218`) is a ready-made descriptive estimate with per-item prices and enabling tools, and no component calls it.
+  - No receipt exists: inbox entries are text and raw detail (`journal-panel.tsx:281-345`), with no price stamp, output summary or "used in" list.
+  - The decision trail is a transcript grouping (`decision-trace-panel.tsx:163-238`), not a purchase -> decision -> settlement chain; nothing records that a decision was made *because of* a purchase.
+  - There is no season ledger, and therefore no baseline column, no ROI verdict and no "not computed" state.
+  - No worker attribution appears beside a scouting visit, even though the engine records owner hours (`info-state.ts:78-90`).
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

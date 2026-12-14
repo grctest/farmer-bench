@@ -523,4 +523,44 @@ describe('forward signing price authority', () => {
       (state.market?.contracts ?? []).length,
     );
   });
+
+  test('walking away from an open negotiation is a tool, not a dead status', async () => {
+    const run = await createRun({ seed: 'slice09b-withdraw' });
+    const session = outputSession({
+      id: 'N-SLICE09B-WITHDRAW',
+      status: 'open',
+      fairPriceCents: 500,
+      offers: [acceptedOffer(700, 10, 'bu')],
+    });
+    const state: FarmState = {
+      ...run.state,
+      negotiation: { sessions: [session] },
+    };
+    const result = invoke(
+      'withdraw_negotiation',
+      state,
+      { sessionId: session.id },
+      { catalog: run.catalog },
+    );
+    expect(result.code).toBe('OK');
+    expect(result.state.negotiation?.sessions?.[0]?.status).toBe('withdrawn');
+    expect(
+      (result.data as { session?: { status?: string } }).session?.status,
+    ).toBe('withdrawn');
+    const again = invoke(
+      'withdraw_negotiation',
+      result.state,
+      { sessionId: session.id },
+      { catalog: run.catalog },
+    );
+    expect(again.code).toBe('SESSION_NOT_OPEN');
+    const reopened = invoke(
+      'reopen_negotiation',
+      result.state,
+      { sessionId: session.id },
+      { catalog: run.catalog },
+    );
+    expect(reopened.code).toBe('OK');
+    expect(reopened.state.negotiation?.sessions?.[0]?.status).toBe('open');
+  });
 });

@@ -127,3 +127,19 @@ Legend: yes = supported end to end; partial = reachable but unshaped; no = not r
 - The exact annual rate, duty day, term, early-exit clawback share and NAV bucket are engine/catalog rules (`land-enterprises.ts:63-140`).
 - Payment posting happens in the engine's enrollment and Night settlement; the UI displays it.
 - Whether stacked conservation programs are allowed on separate acres is engine policy.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-11-finance-programs-land-and-competitors.md`):
+  - No delivered highlight clearly matches this report's surfaces. Area wave delivered: certification/program matching, capacity ownership split, lien release card, typed readouts, position book, lender/tax cards.
+- **Still open** (this report's own Gaps):
+  - The easement contract is effectively invisible. Enrollments live in `extendedSystems.landEnterprises.enrollments` and appear in the generic Records dialog as an `enrollment` row, but neither the Land desk (`land-desk.tsx:20-21`) nor the Programs desk (`programs-desk.tsx:29-32`) matches that kind; the Easements card only lists records already typed as easements. - still open
+  - No contract card: no acres, rate, annual amount, start and end dates, duty chips or clawback meter in one place. - still open
+  - No acres-removed indicator. `croppingAcresForLandEnterprise` (`land-enterprises.ts:40-46`) and `enrolledAcres` are engine-only; the field card and map still show the full acres, and the planting picker does not explain a missing parcel. - still open
+  - No duty checklist or reminder. A missed duty posts a clawback in the Night pass (`land-enterprises.ts:500-600`), arriving as a fine the player did not see coming. - still open
+  - No payment calendar or history; the payment is a silent cash change at enrollment. - still open
+  - No exit dialog: terminating is a raw tool call; Cancel is not the default because no dialog exists. - still open
+  - No parcel picker for unheld parcels; the enroll form's field selector is generic (`entity-options.ts:46-140`). - still open
+  - `PRECONDITION_FAILED`, `RECORD_CAP_EXCEEDED` and the breach notice have no plain-language mapping or next step (`language.ts:3-38`). - still open
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

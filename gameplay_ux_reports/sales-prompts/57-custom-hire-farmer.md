@@ -139,3 +139,19 @@ Legend: yes = the surface exists and is named; partial = the capability exists o
 - Standing and dominance guard rules come from the community/reputation system.
 - Machine capacity, crew availability and owner hours come from the machinery/labour systems.
 - The offer and booking lifecycle is engine state; the UI renders it.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: in-progress.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`.
+- **Delivered since the report:** market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - The `customHire` slice is passed through `sliceFacts` (`market-depth.tsx:594-611`), which turns the `offers` array into "offers N rows" and stops at 12 facts, so no offer id, rate, units or deadline ever reaches the screen.
+  - The one verb, "Accept a custom job" (`action-catalog.ts:872-877`), opens the generic action dialog; `offerId` is free text because custom offers are not entity options (`entity-options.ts:34-115`).
+  - The cap that actually binds is the ancillary per-phase cap (`ancillary-income.ts:21-27`), not the season ceiling the slice publishes; no meter names the phase or the reset.
+  - The margin the engine knows - rate × units, contractor capacity cost, late deduction - has no table, no total and no units anywhere.
+  - There is no publish-offer path even though the engine and the Manual tool both support it.
+  - Lateness is invisible until it has already posted: no deadline chip, no penalty preview, no standing delta.
+  - The Contractor desk (you hiring contractors) and custom hire (neighbours hiring you) share the word "contractor", a dangerous ambiguity with opposite cash-flow meaning.
+  - `suggestions.ts:97-341` never proposes posting an offer, accepting a job or watching a deadline.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

@@ -173,11 +173,38 @@ function PowerSeamBlock({
       <dl className="grid grid-cols-2 gap-x-3 gap-y-0.5 text-xs tabular-nums">
         <dt className={MUTED}>Generator fuel (engine)</dt>
         <dd className="text-right">{seam.generatorFuelL} L</dd>
+        <dt className={MUTED}>Generator capacity</dt>
+        <dd className="text-right">
+          {seam.generatorKw === undefined
+            ? 'Not published'
+            : `${seam.generatorKw} kW`}
+        </dd>
         <dt className={MUTED}>Automation load</dt>
         <dd className="text-right">{seam.installedAutomationLoadKw} kW</dd>
         <dt className={MUTED}>Reserve at this load</dt>
         <dd className="text-right">{seam.generatorReserveHours} h</dd>
+        <dt className={MUTED}>Transfer switch</dt>
+        <dd className="text-right">
+          {seam.autoTransfer === undefined
+            ? 'Not published'
+            : seam.autoTransfer
+              ? 'installed'
+              : 'none'}
+        </dd>
       </dl>
+      {seam.generatorKw === undefined ||
+      seam.installedAutomationLoadKw <= seam.generatorKw ? null : (
+        <p className="text-xs text-destructive">
+          Automation load {seam.installedAutomationLoadKw} kW exceeds the
+          generator&apos;s {seam.generatorKw} kW; the excess draws nothing on
+          backup and those machines stop.
+        </p>
+      )}
+      <p className={`text-[11px] ${MUTED}`}>
+        The generator makes electricity; the transfer switch moves the load to
+        it. The switch itself produces nothing - the machines above are what
+        keep running.
+      </p>
       {nights === undefined ? (
         <p className={`text-xs ${MUTED}`}>
           Nights of backup: Not published - reserve hours are zero (no fuel or

@@ -127,3 +127,20 @@ Legend: yes = dedicated player-facing surface; partial = reachable through a gen
 - Whether a hail swath reaches panels as well as crops is engine work; until it does, the UI must not imply a panel was hit.
 - Repair pricing and posting are engine-owned (`machinery-repair.ts:500-650`); the UI reconciles the quote against the receipt.
 - Any value the engine does not publish keeps an honest unavailable state with a reason.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: open.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-02-weather-water-environment.md`.
+- **Delivered since the report:** regime-aware 7-day weather strip; band gauge; field environment board; storage threshold honesty; weather recap. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - **No Structures desk.** Structures appear piecemeal on Storage (`storage-desk.tsx:320`), Water (`water-desk.tsx:366`) and Equipment, and the Office tabs have no structures section (`office-dialog.tsx:69-183`).
+  - **The damage stamp is projected but not attributed.** `stormDamagePct` and `cause` are in the observation (`observe-views.ts:2276-2290`), yet the only surfaces that read structures do not show the cause or the lost value.
+  - **The storm outlook strip does not exist.** Weather is a forecast in the field stand card (`field-stand-card.tsx:69-150`) and the info desk; nothing maps the hazard band onto the estate.
+  - **The hail swath is engine-only.** Crop hail damage reaches a field alert (`observe-alerts.ts:1244`); structures and assets inside the swath are invisible on the map.
+  - **Repair is buried and gated.** `repair_structure` needs a completed loader construct order (`machinery-repair.ts:530-570`), and the Guided catalog offers only `repair_machine` (`action-catalog.ts:520-524`).
+  - **No damage report card.** The engine posts one notice line (`infrastructure-assets.ts:1440-1447`); nothing renders per-event what was and was not damaged.
+  - **NAV attribution is absent.** The write-down lands in a bucket total (`finance-desk.tsx:773-795`), so a storm drop looks like a market move.
+  - **Energy capacity loss is hidden.** A damaged solar structure derates metered kWh (`src/farmbench/engine/diversified-enterprises.ts:895-906`) and no card shows the capacity factor.
+  - **No season resilience summary.** Repaired, replaced and neglected assets are never compared (`season-recap.ts`).
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

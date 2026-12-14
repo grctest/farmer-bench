@@ -126,3 +126,20 @@ Legend: yes = the surface exists and is named; partial = the capability exists o
 - The nitrogen-to-protein response surface and germination decay in storage are engine calibration; the UI shows their reported effects.
 - Lab sampling turnaround and drying physics are engine rules.
 - Maltster contract quotas and buyer-specific specs depend on the contract model; the UX assumes they arrive as published terms.
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported - status: in-progress.
+- **Partial plan:** `_rerun/partials/partial_plan_of_attack-13-sales-and-markets.md`.
+- **Delivered since the report:** market board v2; typed engine-slice cards; contract book (contracts/receivables/negotiation); settlement receipts; buyer cards; sale-flow shell. These are area-level wave highlights from the partial plan, not a per-report re-verdict.
+- **Still open:**
+  - No quality report with bands. `maltingBarleyQuality` (`crop-quality.ts:1892-1941`) enforces protein 9-12.5% (`:1866`), moisture <= 13.5%, germination >= 95% and cumulative quality >= 0.75, but the UI never draws a band or names which spec failed.
+  - Germination is not even projected: `SaleableLotObservation` carries `proteinPct`, `testWeightLbPerBu` and `moisturePct` (`observe.ts:1880-1915`) but no `germinationPct`, although the lot carries it (`crop-completion-harvest.ts:1308`).
+  - The harvest cause is invisible: `maltingFactor`, `maltingGrade` and `maltingProteinPct` are computed at harvest (`crop-completion-harvest.ts:752-788`) and stamped on the lot, but no card explains "N at 140 lb/ac pushed protein to 13.1%".
+  - No two-price view. The malting branch computes `contractPrice = price + 150¢` and `feedPrice = price - 40¢` (`market-sale-paths.ts:713-714`, `markets-specialty.ts:1538-1545`), yet only the spot quote is visible.
+  - The claim gate is post-hoc: a missing spec returns `MALTING_SPEC_REQUIRED` with a `specBand` payload (`markets-specialty.ts:1446-1465`) that the inbox reduces to primitives (`manager.ts:272-286`), so the band is never seen.
+  - `specsMet` also requires the harvested grade to be `malting`, cumulative quality >= 0.75 and every identity gate (`markets-specialty.ts:1489-1500`); none of these preconditions is shown before the player commits a lot.
+  - Drying is a generic form: no target-moisture band, no cost estimate, no "this would bring the lot into spec" sentence.
+  - `suggestions.ts:97-341` has no barley, malting or drying suggestion; `glossary.ts` defines `protein` (`:99`) but not malting, germination or cleanout.
+  - No settlement ticket: the malting result (`maltingSettlementCents`, `maltingSpecsMet`, `feedPriceCentsPerBu`) is not persisted anywhere the UI can reconcile.
+- **Verification:** Wave audit 2026-12-13; no source spot-check in this pass.

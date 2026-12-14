@@ -132,3 +132,21 @@ Legend: yes = the mode exposes the task end to end; partial = something exists b
 - Whether population fully persists into the crop stand is an engine guarantee; the UI must not claim a stand it cannot show.
 - Seed SKU coverage and the realism tables behind prices are catalog data.
 - Saved-seed and relicensing rules are engine rules where they exist (`input-market.ts:513-530`; `varieties.ts:334-358`).
+
+## Progress (2026-12-13)
+
+- **Ledger:** Partially supported · in-progress (`LEDGER.json`).
+- **Delivered since the report** (relevant wave highlights, `_rerun/partials/partial_plan_of_attack-07-inputs-water-and-sensors.md`):
+  - variety chooser
+- **Still open** (this report's own Gaps):
+  - Variety is invisible in the game: `VARIETIES` and the catalog variety file exist (`varieties.ts:30-186`, `catalog/varieties.ts:22-70`), but no screen lists a variety, its traits or its price. - _likely addressed - verify_ (wave: "variety chooser")
+  - The ranking is unreachable: `get_variety_ranking` (`observe.ts:1582-1695`) is a tool-index entry only, and `rankedVarieties` returned by a planting call (`registry-work-order-planting.ts:1685-1692`) is buried in raw result data. - _likely addressed - verify_ (wave: "variety chooser")
+  - The population gauge is not a population: `input-plan`-style rate × acres gives total seed (`crop-desk.tsx:289-303`) and the bar's maximum is simply the largest crop row (`304-307`), so it has no band, no per-acre meaning and always looks nearly full for the biggest crop. The label even strips `/ac` from the unit (`491-495`). - still open
+  - The planting form never offers `seedLotId`, `variety` or `targetPopulation`, because they are neither required nor declared extras (`action-catalog.ts:44-52`; `deriveInputs` `1157-1186`); they live only in Manual's full schema and the Expert JSON editor (`action-dialog.tsx:200-210`). - _likely addressed - verify_ (wave: "variety chooser")
+  - The band warning is a machine string `population_out_of_band:...` in the tool result (`registry-work-order-planting.ts:1042-1048`) and is not translated by `explainCode` (`language.ts:32-38`). - still open
+  - `SEED_LICENSE_REQUIRED` and `SEED_CHAIN_REQUIRED` have no plain-language text in the dashboard code map (`language.ts:3-30`). - still open
+  - A named seed lot bypasses the crop/variety match, so the review must show the lot's crop before confirm; today the review is the generic dry-run banner. - _likely addressed - verify_ (wave: "variety chooser")
+  - No lot quantity is shown against the seed needed, so the "lot cannot cover this field" error arrives after submit. - still open
+  - No variety report exists even though harvest lots persist `varietyId`; the field performance table stops at product, quantity, grade and moisture (`crop-desk.tsx:627-695`). - _likely addressed - verify_ (wave: "variety chooser")
+  - The Shop seeds tab does not separate seed from other products for search, and `Order` sends only `productId` (`shop-dialog.tsx:170-181`) - no quantity, variety, saved-seed or germination options that `order_input` accepts (`registry/inputs.ts:187-400`). - _likely addressed - verify_ (wave: "variety chooser")
+- **Verification:** 2026-12-13 wave audit; not spot-checked in source.

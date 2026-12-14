@@ -124,3 +124,19 @@ Legend: yes = present and complete; partial = present but incomplete, generic, o
 - The engine owns the Night phase window and the mutation gate at dispatch; the UI reflects the gate and never re-implements it.
 - Dry runs are engine-supported previews; which tools accept them is a tool-registry fact the UI reads.
 - The four-phase clock and its phase order are engine authority; the Night desk displays the current phase as published.
+
+## Progress (2026-12-13)
+
+- **Ledger:** **Partially supported** · status `open` (`gameplay_ux_reports/LEDGER.json`).
+- **Area plan:** `_rerun/partials/partial_plan_of_attack-03-observability-operations-spatial.md`.
+- **Delivered since the report** (wave run, per the area plan): notices/domains/capacity/cash-flow/spatial projections, Farm Desk shell, Zone Board with quality, Work Orders desk with coverage receipt, Grid telemetry drawer, Day Clock/sleep dialog, Night desk, spatial evidence card.
+- **Still open:**
+  - `src/_astro/src/islands/GameScreen.tsx` has no Night state at all: the same action tray, map and desks render at Night, with mutating buttons merely disabled instead of explained.
+  - `src/_astro/src/game/action-catalog.ts:1239-1244` collapses every phase-blocked action into "Not available in this phase"; the player cannot tell which phase blocks it or when it unlocks.
+  - `src/_astro/src/components/game/outcome-banner.tsx:111-125` explains the phase after a refusal, but only inside a dialog that a player cannot open for a disabled action; the only path to that copy is a batch submission.
+  - `src/_astro/src/game/language.ts` has no `PHASE_NOT_ALLOWED` text, so the banner's headline sentence reads "Phase not allowed." and only the appended lock line is specific.
+  - `src/_astro/src/components/game/plan-tray.tsx` has no per-step phase check, so a plan staged in the morning and run at Night sends every call and collects one refusal per step.
+  - No preview panel is reachable at Night: previews exist in the action dialog (`action-dialog.tsx:65,146`), which requires an enabled action to open.
+  - `src/_astro/src/components/game/day-recap-dialog.tsx` does not distinguish overnight settlement from ordinary day deltas, so the "morning receipt" has no home.
+  - The AI cockpit shows job logs (`AIScreen.tsx:160-180`) but no per-call "allowed at night / blocked at night" row with the engine code.
+- **Verification:** 2026-12-13 wave audit (area plan wave status); not spot-checked in source in this pass.

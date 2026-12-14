@@ -99,7 +99,6 @@ import {
 } from './reflection.ts';
 import { sessionSpatialTelemetry } from './session-commit.ts';
 import {
-  restoreSessionMutable,
   snapshotPhaseFor,
   snapshotSessionMutable,
 } from './session-snapshot.ts';
@@ -116,7 +115,6 @@ import {
   DAYS_PER_CROP_YEAR,
   MAX_ARGS_BYTES,
   MAX_CALL_ID_CHARS,
-  MAX_TOOL_CALLS_PER_ROUND,
 } from './limits.ts';
 import {
   type ObservabilityLevel,
@@ -1744,16 +1742,6 @@ export async function invokeBatch(
   session: ToolSession,
   calls: readonly BatchCall[],
 ): Promise<readonly ToolEnvelope[]> {
-  if (calls.length > MAX_TOOL_CALLS_PER_ROUND) {
-    return [
-      rejectedToolEnvelope(
-        session,
-        'BATCH_TOO_LARGE',
-        { received: calls.length, limit: MAX_TOOL_CALLS_PER_ROUND },
-        { chargeRound: false },
-      ),
-    ];
-  }
   const misplacedIndex = calls.findIndex(
     (call, index) =>
       (call.name === 'end_phase' || call.name === 'end_day') &&
@@ -1793,54 +1781,35 @@ export async function invokeBatch(
   );
   const hasUncachedCall = preCached.some((cached) => !cached);
   const results: ToolEnvelope[] = [];
+  // Calls apply independently in order: an earlier reservation is visible to
+  // later calls, and one rejection never discards the others' effects. The
+  // farm's crew, machine, cash and storage budgets limit what can succeed.
   for (const call of calls) {
-    const result = await invokeToolInternal(
-      session,
-      call.name,
-      call.args,
-      call.callId,
-      false,
+    results.push(
+      await invokeToolInternal(
+        session,
+        call.name,
+        call.args,
+        call.callId,
+        false,
+      ),
     );
-    results.push(result);
-    if (!result.ok) {
-      if (calls.length === 1 && result.code === 'CERT_EXAM_FAILED') {
-        const maxRounds = maxRoundsForPhase(snapshotPhase);
-        if (
-          hasUncachedCall &&
-          (maxRounds === 0 || snapshot.roundsUsed < maxRounds)
-        ) {
-          chargeSessionRound(session);
-        }
-        break;
-      }
-      restoreSessionMutable(session, snapshot);
-      const maxRounds = maxRoundsForPhase(snapshotPhase);
-      if (
-        hasUncachedCall &&
-        (maxRounds === 0 || snapshot.roundsUsed < maxRounds)
-      ) {
-        chargeSessionRound(session);
-      }
-      // Roll back the batch's store writes and transcript tail together so a
-      // failed batch leaves memory and the database in agreement (no phantom
-      // phases). Ledger/event rows are content-addressed and converge on retry.
-      break;
-    }
   }
-  if (results.every((result) => result.ok) && hasUncachedCall) {
+  if (hasUncachedCall) {
+    const maxRounds = maxRoundsForPhase(snapshotPhase);
     const advancedPhase =
       session.run.state.clock.ticks !== snapshotRun.state.clock.ticks ||
       sessionPhase(session) !== snapshotPhase;
-    if (!advancedPhase) chargeSessionRound(session);
+    if (
+      !advancedPhase &&
+      (maxRounds === 0 || snapshot.roundsUsed < maxRounds)
+    ) {
+      chargeSessionRound(session);
+    }
   }
   const phaseClosed = hasUncachedCall
     ? closePhaseAtRoundLimit(session)
     : undefined;
-  const failedIndex = results.findIndex(
-    (result) =>
-      !result.ok && !(calls.length === 1 && result.code === 'CERT_EXAM_FAILED'),
-  );
-  const restored = failedIndex === -1 ? undefined : snapshotCached(session);
   const seenKeys = new Set<string>();
   return results.map((result, index) => {
     const call = calls[index];
@@ -1858,37 +1827,7 @@ export async function invokeBatch(
       phaseClosed === undefined
         ? withCurrentRoundMetadata(result, session)
         : envelopeAfterBudgetClosure(session, result, phaseClosed);
-    if (failedIndex === -1) {
-      session.idempotency.set(cacheKey, updated);
-      return { ...updated, dedupe: updated.dedupe ?? 'fresh' };
-    }
-    // Every row of a failed batch is witnessed against the restored state, so
-    // the ticket can prove the batch left no net change.
-    const corrected =
-      restored === undefined
-        ? updated
-        : {
-            ...updated,
-            stateHash: restored.stateHash,
-            navCents: restored.navCents,
-            stateHashBefore: restored.stateHash,
-            navCentsBefore: restored.navCents,
-          };
-    if (index >= failedIndex) {
-      return { ...corrected, dedupe: corrected.dedupe ?? 'fresh' };
-    }
-    return {
-      ...corrected,
-      ok: false,
-      status: 'rejected' as const,
-      code: 'VALIDATION_ERROR' as const,
-      dedupe: 'fresh' as const,
-      data: {
-        ...asRecord(corrected.data),
-        reason: 'ROLLED_BACK',
-        rolledBack: true,
-        failedIndex,
-      },
-    };
+    if (result.ok) session.idempotency.set(cacheKey, updated);
+    return { ...updated, dedupe: updated.dedupe ?? 'fresh' };
   });
 }
