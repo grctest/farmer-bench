@@ -35,4 +35,4 @@ That launches the Elysia API and the Astro web client in development. Open <http
 
 ## Built with SubQ Savant
 
-The FarmBench knowledge graph is the project's map of itself: engine, catalog, runner, season, validity and dashboard. This work was built with [SubQ Savant](https://subq.ai) in OpenCode for The Contextmaxxing Competition, reading the whole graph in one working context — a fitting model for a benchmark about long horizons.
+The FarmBench knowledge graph is the project's map of itself: engine, catalog, runner, season, validity and dashboard. This work was built with [SubQ Savant](https://subq.ai) in OpenCode for [The Contextmaxxing Competition](https://x.com/FarmingBench/status/2132720600200159642?s=20), reading the whole graph in one working context — a fitting model for a benchmark about long horizons.
